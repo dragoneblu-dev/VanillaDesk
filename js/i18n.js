@@ -94,6 +94,13 @@ obsidian_importer: {
     import_error_prefix: "Errore durante l'importazione del Vault: "
 },
 calendar_view: {
+    color_by_label: "Colora eventi per:",
+    color_by_title: "Colora per: {name}",
+    color_none: "Nessun colore",
+    no_select_color_hint: "Aggiungi una colonna \"Select Singola\" per colorare i record sul calendario",
+    no_select_color_edit_hint: "Aggiungi una colonna \"Select Singola\" per colorare i record (Clicca per crearla)",
+    workweek: "Sett. Lav.",
+    jump_to_date: "Vai a una data specifica...",
     today: "Oggi",
     year: "Anno",
     month: "Mese",
@@ -864,6 +871,9 @@ adv_col_menu: {
     autoincrement_digits_prompt: "Numero minimo di cifre per l'ID (0 per nessuna formattazione, 3 per 001, 4 per 0001):"
 },
 adv_board: {
+    other_views_unavailable: "Altre viste...",
+    no_timeline_end_date: "Richiede una colonna \"Data\" con Data di Fine attiva",
+    click_to_create_col: "Clicca per aggiungere la colonna necessaria",
     select_view_title: "Seleziona Vista",
     view_table: "Vista formato Tabella",
     tree_wbs_title: "Gerarchia ad Albero (WBS)",
@@ -2095,6 +2105,13 @@ obsidian_importer: {
     import_error_prefix: "Error during Vault import: "
 },
 calendar_view: {
+    color_by_label: "Color events by:",
+    color_by_title: "Color by: {name}",
+    color_none: "No color",
+    no_select_color_hint: "Add a \"Single Select\" column to color records on the calendar",
+    no_select_color_edit_hint: "Add a \"Single Select\" column to color records (Click to create)",
+    workweek: "Work Week",
+    jump_to_date: "Jump to a specific date...",
     today: "Today",
     year: "Year",
     month: "Month",
@@ -2862,6 +2879,9 @@ adv_col_menu: {
     autoincrement_digits_prompt: "Minimum number of digits for the ID (0 for no padding, 3 for 001, 4 for 0001):"
 },
 adv_board: {
+    other_views_unavailable: "More views...",
+    no_timeline_end_date: "Requires a \"Date\" column with End Date enabled",
+    click_to_create_col: "Click to add the required column",
     select_view_title: "Select View",
     view_table: "Table View",
     tree_wbs_title: "WBS Tree Hierarchy",
@@ -4091,6 +4111,13 @@ obsidian_importer: {
     import_error_prefix: "Error durante la importación del Vault: "
 },
 calendar_view: {
+    color_by_label: "Colorear eventos por:",
+    color_by_title: "Colorear por: {name}",
+    color_none: "Sin color",
+    no_select_color_hint: "Añade una columna \"Selección única\" para colorear los registros en el calendario",
+    no_select_color_edit_hint: "Añade una columna \"Selección única\" para colorear los registros (Haz clic para crearla)",
+    workweek: "Sem. Lab.",
+    jump_to_date: "Ir a una fecha específica...",
     today: "Hoy",
     year: "Año",
     month: "Mes",
@@ -4858,6 +4885,9 @@ adv_col_menu: {
     autoincrement_digits_prompt: "Número mínimo de dígitos para el ID (0 sin relleno, 3 para 001, 4 para 0001):"
 },
 adv_board: {
+    other_views_unavailable: "Otras vistas...",
+    no_timeline_end_date: "Requiere una columna \"Fecha\" con Fecha de fin activada",
+    click_to_create_col: "Haz clic para añadir la columna necesaria",
     select_view_title: "Seleccionar Vista",
     view_table: "Vista formato Tabla",
     tree_wbs_title: "Jerarquía en Árbol (WBS)",
@@ -6086,6 +6116,13 @@ obsidian_importer: {
     import_error_prefix: "Fehler beim Importieren des Vaults: "
 },
 calendar_view: {
+    color_by_label: "Ereignisse einfärben nach:",
+    color_by_title: "Einfärben nach: {name}",
+    color_none: "Keine Farbe",
+    no_select_color_hint: "Fügen Sie eine Spalte \"Einzelauswahl\" hinzu, um Einträge im Kalender einzufärben",
+    no_select_color_edit_hint: "Fügen Sie eine Spalte \"Einzelauswahl\" hinzu, um Einträge einzufärben (Klicken zum Erstellen)",
+    workweek: "Arbeitswoche",
+    jump_to_date: "Zu einem bestimmten Datum springen...",
     today: "Heute",
     year: "Jahr",
     month: "Monat",
@@ -6853,6 +6890,9 @@ adv_col_menu: {
     autoincrement_digits_prompt: "Mindestanzahl an Ziffern für die ID (0 für keine Formatierung, 3 für 001, 4 für 0001):"
 },
 adv_board: {
+    other_views_unavailable: "Weitere Ansichten...",
+    no_timeline_end_date: "Erfordert eine \"Datum\"-Spalte mit aktiviertem Enddatum",
+    click_to_create_col: "Klicken, um die erforderliche Spalte hinzuzufügen",
     select_view_title: "Ansicht auswählen",
     view_table: "Tabellenansicht",
     tree_wbs_title: "WBS-Baumhierarchie",

@@ -10,6 +10,10 @@
  * e padding 5px in vista Giorno, scrollbar coerenti col tema e isolamento Drag & Drop su date con intervallo.
  * FEAT CHRONO & DAY JUMP: Ordinamento cronologico rigoroso per ora in tutte le viste, apertura del giorno al click su
  * etichetta/header in vista Mensile e Settimanale, e auto-scroll intelligente sugli orari degli eventi in vista Settimanale e Giornaliera.
+ * FEAT WORKWEEK & DATE JUMP & NOW LINE: Aggiunta vista Settimana Lavorativa (Lun-Ven), salto rapido contestuale
+ * (Anno / Mese / Settimana ISO / Giorno) cliccando sul titolo del periodo e linea dell'ora corrente ("Adesso").
+ * FEAT COLOR PICKER & SYSTEM DATES: Selettore compatto nella toolbar superiore per scegliere quale colonna Select colora gli eventi
+ * (delegando i filtri ai controlli standard) e supporto alle colonne automatiche Data Creazione / Ultima Modifica.
  */
 
 const AdvancedCalendar = {
@@ -38,7 +42,7 @@ const AdvancedCalendar = {
             focusDate = new Date();
         } else if (mode === 'month') {
             focusDate.setMonth(focusDate.getMonth() + direction);
-        } else if (mode === 'week') {
+        } else if (mode === 'week' || mode === 'workweek') {
             focusDate.setDate(focusDate.getDate() + (direction * 7));
         } else if (mode === 'day') {
             focusDate.setDate(focusDate.getDate() + direction);
@@ -49,6 +53,142 @@ const AdvancedCalendar = {
         state.calendarFocusDate = focusDate.getTime();
         AdvancedCalendar._resetScrollOnNextRender = true;
         AdvancedTable.setState(tableId, state);
+        AdvancedTable.renderTable(tableId);
+    },
+
+    openDatePicker: (e, tableId) => {
+        if (e) e.stopPropagation();
+        const state = AdvancedTable.getState(tableId);
+        if (!state) return;
+
+        const mode = state.calendarMode || 'month';
+        if (mode === 'year') {
+            const currentMs = state.calendarFocusDate ? Number(state.calendarFocusDate) : Date.now();
+            const curYear = new Date(currentMs).getFullYear();
+            const chk = ' <span style="color:var(--accent-color); font-weight:bold; float:right; margin-left:10px;">✓</span>';
+            const items = [];
+            for (let y = curYear - 5; y <= curYear + 5; y++) {
+                items.push({
+                    label: String(y) + (y === curYear ? chk : ''),
+                    onClick: () => {
+                        const s = AdvancedTable.getState(tableId);
+                        if (!s) return;
+                        s.calendarFocusDate = new Date(y, 0, 1).getTime();
+                        AdvancedCalendar._resetScrollOnNextRender = true;
+                        AdvancedTable.setState(tableId, s);
+                        AdvancedTable.renderTable(tableId);
+                    }
+                });
+            }
+            const anchor = e && e.currentTarget && e.currentTarget.id ? e.currentTarget.id : `adv-cal-title-btn-${tableId}`;
+            if (typeof UI !== 'undefined' && UI.Menu) {
+                UI.Menu.buildContextMenu(anchor, items);
+            }
+            return;
+        }
+
+        const input = document.getElementById(`adv-cal-date-picker-${tableId}`);
+        if (!input) return;
+
+        if (typeof input.showPicker === 'function') {
+            try {
+                input.showPicker();
+            } catch (_) {
+                input.focus();
+                input.click();
+            }
+        } else {
+            input.focus();
+            input.click();
+        }
+    },
+
+    jumpToDate: (e, tableId, rawStr) => {
+        if (e) e.stopPropagation();
+        if (!rawStr) return;
+
+        let targetMs = NaN;
+        const monthMatch = rawStr.match(/^(\d{4})-(\d{2})$/);
+        const weekMatch = rawStr.match(/^(\d{4})-W(\d{2})$/);
+        const dateMatch = rawStr.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+
+        if (monthMatch) {
+            targetMs = new Date(parseInt(monthMatch[1], 10), parseInt(monthMatch[2], 10) - 1, 1).getTime();
+        } else if (weekMatch) {
+            const year = parseInt(weekMatch[1], 10);
+            const week = parseInt(weekMatch[2], 10);
+            const jan4 = new Date(year, 0, 4);
+            const jan4Day = jan4.getDay() || 7;
+            targetMs = new Date(year, 0, 4 - (jan4Day - 1) + (week - 1) * 7).getTime();
+        } else if (dateMatch) {
+            targetMs = new Date(parseInt(dateMatch[1], 10), parseInt(dateMatch[2], 10) - 1, parseInt(dateMatch[3], 10)).getTime();
+        }
+
+        if (isNaN(targetMs)) return;
+
+        let state = AdvancedTable.getState(tableId);
+        if (!state) return;
+
+        state.calendarFocusDate = targetMs;
+        AdvancedCalendar._resetScrollOnNextRender = true;
+        AdvancedTable.setState(tableId, state);
+        AdvancedTable.renderTable(tableId);
+    },
+
+    openColorMenu: (e, tableId) => {
+        if (e) e.stopPropagation();
+        const state = AdvancedTable.getState(tableId);
+        if (!state) return;
+
+        const selectCols = (state.columns || []).filter(c => c.type === 'select');
+        if (selectCols.length === 0) {
+            if (AppState.isEditMode && !tableId.includes('_cited_') && !state.isLinkedView && AdvancedTable._resolveSourceId(tableId) !== 'SYS_PROPERTIES_DB') {
+                if (typeof AdvancedBoard !== 'undefined' && typeof AdvancedBoard.activateMissingViewField === 'function') {
+                    AdvancedBoard.activateMissingViewField(tableId, 'board');
+                }
+            } else if (typeof UI !== 'undefined' && UI.showToast) {
+                UI.showToast(I18n.t('calendar_view.no_select_color_hint'), 'info');
+            }
+            return;
+        }
+
+        const activeColorColId = state.calendarColorCol === '__none__'
+            ? '__none__'
+            : ((state.calendarColorCol && selectCols.some(c => c.id === state.calendarColorCol))
+                ? state.calendarColorCol
+                : selectCols[0].id);
+
+        const chk = ' <span style="color:var(--accent-color); font-weight:bold; float:right; margin-left:10px;">✓</span>';
+        const menuItems = [
+            { type: 'custom', html: `<div class="adv-dropdown-title" style="padding:0 4px; margin-bottom:2px;">${I18n.t('calendar_view.color_by_label')}</div>` }
+        ];
+
+        selectCols.forEach(c => {
+            menuItems.push({
+                icon: Icons.select,
+                label: UI.escapeHTML(c.name) + (activeColorColId === c.id ? chk : ''),
+                onClick: () => AdvancedCalendar.setColorCol(tableId, c.id)
+            });
+        });
+
+        menuItems.push({ type: 'divider' });
+        menuItems.push({
+            icon: Icons.eyeOff,
+            label: I18n.t('calendar_view.color_none') + (activeColorColId === '__none__' ? chk : ''),
+            onClick: () => AdvancedCalendar.setColorCol(tableId, '__none__')
+        });
+
+        const anchor = e && e.currentTarget && e.currentTarget.id ? e.currentTarget.id : `adv-cal-color-btn-${tableId}`;
+        UI.Menu.buildContextMenu(anchor, menuItems);
+    },
+
+    setColorCol: (tableId, colId) => {
+        let state = AdvancedTable.getState(tableId);
+        if (!state) return;
+        state.calendarColorCol = colId;
+        AdvancedTable.setState(tableId, state);
+        Store.triggerAutoSave();
+        UI.Menu.closeAll(true);
         AdvancedTable.renderTable(tableId);
     },
 
@@ -73,25 +213,6 @@ const AdvancedCalendar = {
             if (diffX < 0) AdvancedCalendar.navigate(null, tableId, 1);
             if (diffX > 0) AdvancedCalendar.navigate(null, tableId, -1);
         }
-    },
-
-    toggleLegendFilter: (tableId, option) => {
-        let state = AdvancedTable.getState(tableId);
-        if (!state.calendarLegendFilter) state.calendarLegendFilter = [];
-        
-        const idx = state.calendarLegendFilter.indexOf(option);
-        if (idx > -1) state.calendarLegendFilter.splice(idx, 1);
-        else state.calendarLegendFilter.push(option);
-        
-        AdvancedTable.setState(tableId, state);
-        AdvancedTable.renderTable(tableId);
-    },
-
-    clearLegendFilter: (tableId) => {
-        let state = AdvancedTable.getState(tableId);
-        state.calendarLegendFilter = [];
-        AdvancedTable.setState(tableId, state);
-        AdvancedTable.renderTable(tableId);
     },
 
     expandDayView: (e, tableId, ms) => {
@@ -205,7 +326,7 @@ const AdvancedCalendar = {
             if (!row) return;
 
             const dateCol = state.columns.find(c => c.id === viewState.calendarDateCol);
-            if (!dateCol) return;
+            if (!dateCol || ['created_time', 'last_edited_time'].includes(dateCol.type)) return;
 
             const parseLocalMs = (val) => {
                 if (!val) return null;
@@ -473,7 +594,7 @@ const AdvancedCalendar = {
             // Nella visualizzazione settimanale tronca i testi oltre 200 caratteri (il testo integrale resta in tooltip e pannello record)
             let cellValToRender = pVal;
             let cellColToRender = pCol;
-            if (mode === 'week' && isTextualType && !isErrorToken && displayStr.length > 200) {
+            if ((mode === 'week' || mode === 'workweek') && isTextualType && !isErrorToken && displayStr.length > 200) {
                 cellValToRender = displayStr.slice(0, 200).trimEnd() + '...';
                 if (pCol.type === 'url') {
                     cellColToRender = { ...pCol, type: 'text' };
@@ -487,16 +608,16 @@ const AdvancedCalendar = {
 
             if (isLongTextProp) {
                 rowsHtml += `
-                    <div style="display:flex; flex-direction:column; align-items:stretch; gap:2px; font-size:0.65rem;">
-                        <span style="opacity:0.7; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${safePColName}</span>
-                        <div style="width:100%; text-align:left; overflow:hidden;">${rendered}</div>
+                    <div class="adv-cal-prop-row-long">
+                        <span class="adv-cal-prop-label">${safePColName}</span>
+                        <div class="adv-cal-prop-val-long">${rendered}</div>
                     </div>
                 `;
             } else {
                 rowsHtml += `
-                    <div style="display:flex; justify-content:space-between; align-items:center; gap:5px; font-size:0.65rem;">
-                        <span style="opacity:0.7; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:40%;">${safePColName}</span>
-                        <div style="flex:1; text-align:right; overflow:hidden; display:flex; justify-content:flex-end; align-items:center;">${rendered}</div>
+                    <div class="adv-cal-prop-row">
+                        <span class="adv-cal-prop-label">${safePColName}</span>
+                        <div class="adv-cal-prop-val">${rendered}</div>
                     </div>
                 `;
             }
@@ -509,7 +630,7 @@ const AdvancedCalendar = {
         const dateColId = state.calendarDateCol;
         const dateCol = state.columns.find(c => c.id === dateColId);
 
-        if (!dateCol || !['date', 'datetime'].includes(dateCol.type)) {
+        if (!dateCol || !['date', 'datetime', 'created_time', 'last_edited_time'].includes(dateCol.type)) {
             state.viewType = 'table';
             AdvancedTable.setState(tableId, state);
             return AdvancedTable._renderAsTable(wrapper, state, tableId);
@@ -518,6 +639,8 @@ const AdvancedCalendar = {
         const currentLocale = (typeof I18n !== 'undefined' && I18n.currentLang) ? I18n.currentLang : 'it';
         const isCited = tableId.includes('_cited_');
         const isEdit = AppState.isEditMode && !isCited;
+        const isReadOnlyDateCol = ['created_time', 'last_edited_time'].includes(dateCol.type);
+        const canDrag = isEdit && !isReadOnlyDateCol;
 
         let bodyContainer = wrapper.querySelector('.widget-body');
         if (!bodyContainer) {
@@ -538,7 +661,7 @@ const AdvancedCalendar = {
         if (AdvancedCalendar._resetScrollOnNextRender) {
             AdvancedCalendar._resetScrollOnNextRender = false;
         } else {
-            const existingScroll = bodyContainer.querySelector('.adv-scroll-container, .adv-cal-week-container .adv-scroll-container,[style*="overflow-y:auto"]');
+            const existingScroll = bodyContainer.querySelector('.adv-scroll-container, .adv-cal-week-container');
             if (existingScroll) {
                 prevScrollX = existingScroll.scrollLeft;
                 prevScrollY = existingScroll.scrollTop;
@@ -548,7 +671,42 @@ const AdvancedCalendar = {
         const mode = state.calendarMode || 'month';
         const currentMs = state.calendarFocusDate ? Number(state.calendarFocusDate) : Date.now();
         const focusDate = new Date(currentMs);
-        const isTimeCol = dateCol.type === 'datetime';
+        const isTimeCol = ['datetime', 'created_time', 'last_edited_time'].includes(dateCol.type);
+
+        // Valore e tipo dell'input selettore adattati alla vista attiva (Mese / Settimana ISO / Giorno)
+        const focusYear = focusDate.getFullYear();
+        const focusMonthStr = String(focusDate.getMonth() + 1).padStart(2, '0');
+        const focusDayStr = String(focusDate.getDate()).padStart(2, '0');
+        let pickerInputType = 'date';
+        let pickerInputValue = `${focusYear}-${focusMonthStr}-${focusDayStr}`;
+        if (mode === 'month') {
+            pickerInputType = 'month';
+            pickerInputValue = `${focusYear}-${focusMonthStr}`;
+        } else if (mode === 'week' || mode === 'workweek') {
+            pickerInputType = 'week';
+            const tmp = new Date(focusYear, focusDate.getMonth(), focusDate.getDate());
+            const dayNr = (tmp.getDay() + 6) % 7;
+            tmp.setDate(tmp.getDate() - dayNr + 3);
+            const isoYear = tmp.getFullYear();
+            const firstThursday = tmp.valueOf();
+            tmp.setMonth(0, 1);
+            if (tmp.getDay() !== 4) {
+                tmp.setMonth(0, 1 + ((4 - tmp.getDay()) + 7) % 7);
+            }
+            const weekNo = 1 + Math.ceil((firstThursday - tmp) / 604800000);
+            pickerInputValue = `${isoYear}-W${String(weekNo).padStart(2, '0')}`;
+        }
+
+        // Risoluzione colonna Select per la colorazione degli eventi (scelta utente o prima Select disponibile)
+        const selectCols = state.columns.filter(c => c.type === 'select');
+        let selectCol = null;
+        if (selectCols.length > 0 && state.calendarColorCol !== '__none__') {
+            if (state.calendarColorCol) {
+                selectCol = selectCols.find(c => c.id === state.calendarColorCol) || selectCols[0];
+            } else {
+                selectCol = selectCols[0];
+            }
+        }
 
         const hasFilter = state.filters && Object.keys(state.filters).some(k => state.filters[k].trim() !== '');
         const hasSort = state.sorts && state.sorts.length > 0;
@@ -557,6 +715,36 @@ const AdvancedCalendar = {
         if (typeof WidgetManager !== 'undefined') {
             const tools = [];
             tools.push({ id: `adv-view-btn-${tableId}`, icon: Icons.viewCalendar, label: I18n.t('adv_board.calendar_view'), onClick: AdvancedBoard.openViewMenu });
+
+            // Controllo compatto per la colorazione Select nella riga superiore (tra Calendario e Automazioni)
+            if (selectCols.length > 0) {
+                const colorTitle = I18n.t('calendar_view.color_by_title', {
+                    name: selectCol ? selectCol.name : I18n.t('calendar_view.color_none')
+                });
+                tools.push({
+                    id: `adv-cal-color-btn-${tableId}`,
+                    icon: Icons.palette,
+                    label: selectCol ? UI.escapeHTML(selectCol.name) : '',
+                    iconOnly: !selectCol,
+                    title: colorTitle,
+                    active: !!selectCol,
+                    onClick: AdvancedCalendar.openColorMenu
+                });
+            } else {
+                const canQuickCreateSelect = isEdit && !state.isLinkedView && AdvancedTable._resolveSourceId(tableId) !== 'SYS_PROPERTIES_DB';
+                const hintMsg = canQuickCreateSelect
+                    ? I18n.t('calendar_view.no_select_color_edit_hint')
+                    : I18n.t('calendar_view.no_select_color_hint');
+                tools.push({
+                    id: `adv-cal-color-btn-${tableId}`,
+                    icon: Icons.palette,
+                    iconOnly: true,
+                    title: hintMsg,
+                    active: false,
+                    onClick: AdvancedCalendar.openColorMenu
+                });
+            }
+
             if (!state.isLinkedView) {
                 tools.push({ icon: Icons.lightning, active: hasActiveAuto, editOnly: true, title: I18n.t('table.automations'), onClick: AdvancedAutomations.openPanel });
             }
@@ -584,6 +772,14 @@ const AdvancedCalendar = {
                 onDragStart: AdvancedTable.onTableDragStart,
                 onDragEnd: AdvancedTable.onTableDragEnd
             });
+
+            // Attenuazione visiva del tasto Colori quando non esistono colonne Select
+            if (selectCols.length === 0) {
+                const colorToolBtn = document.getElementById(`adv-cal-color-btn-${tableId}`);
+                if (colorToolBtn) {
+                    colorToolBtn.style.opacity = '0.45';
+                }
+            }
         }
 
         let html = '';
@@ -592,8 +788,10 @@ const AdvancedCalendar = {
         html += AdvancedTable.renderQuickSearchBar(tableId, state);
 
         const parseCalendarDateMs = (val) => {
-            if (!val) return NaN;
+            if (val === undefined || val === null || val === '') return NaN;
+            if (typeof val === 'number') return val;
             const str = String(val).trim();
+            if (/^\d{11,}$/.test(str)) return Number(str);
             const dateOnly = str.match(/^(\d{4})-(\d{2})-(\d{2})$/);
             if (dateOnly) {
                 return new Date(parseInt(dateOnly[1], 10), parseInt(dateOnly[2], 10) - 1, parseInt(dateOnly[3], 10)).getTime();
@@ -608,15 +806,18 @@ const AdvancedCalendar = {
             if (!r.virtualCells) r.virtualCells = vRow.virtualCells;
 
             let rawDate = vRow.virtualCells[dateColId];
+            if (dateCol.type === 'created_time') rawDate = vRow.createdAt || r.createdAt;
+            else if (dateCol.type === 'last_edited_time') rawDate = vRow.updatedAt || r.updatedAt;
+
             let parsedStart = null, parsedEnd = null;
 
-            if (rawDate && typeof rawDate === 'string') {
-                parsedStart = parseCalendarDateMs(rawDate);
-                parsedEnd = parsedStart;
-            } else if (rawDate && typeof rawDate === 'object') {
+            if (rawDate && typeof rawDate === 'object') {
                 if (rawDate.start) parsedStart = parseCalendarDateMs(rawDate.start);
                 if (rawDate.end) parsedEnd = parseCalendarDateMs(rawDate.end);
                 else parsedEnd = parsedStart;
+            } else if (rawDate !== undefined && rawDate !== null && rawDate !== '') {
+                parsedStart = parseCalendarDateMs(rawDate);
+                parsedEnd = parsedStart;
             }
 
             if (parsedStart && !isNaN(parsedStart)) {
@@ -631,17 +832,6 @@ const AdvancedCalendar = {
 
         viewRows = AdvancedTable.filterRows(viewRows, state);
         viewRows = AdvancedTable.sortRows(viewRows, state);
-
-        const selectCol = state.columns.find(c => c.type === 'select');
-        
-        if (selectCol && state.calendarLegendFilter && state.calendarLegendFilter.length > 0) {
-            viewRows = viewRows.filter(r => {
-                const val = r.virtualCells[selectCol.id];
-                if (!val) return false;
-                if (Array.isArray(val)) return val.some(v => state.calendarLegendFilter.includes(v));
-                return state.calendarLegendFilter.includes(val);
-            });
-        }
 
         const eventsByDate = {};
         let unscheduledRows = [];
@@ -670,64 +860,50 @@ const AdvancedCalendar = {
         let monthName = focusDate.toLocaleString(currentLocale, { month: 'long', year: 'numeric' }).toUpperCase();
         if (mode === 'year') {
             monthName = I18n.t('calendar_view.year_header', { year: focusDate.getFullYear() });
-        } else if (mode === 'week') {
+        } else if (mode === 'week' || mode === 'workweek') {
             const startOfWeek = new Date(focusDate);
             const day = startOfWeek.getDay();
             const diff = startOfWeek.getDate() - day + (day === 0 ? -6 : 1);
             startOfWeek.setDate(diff);
             const endOfWeek = new Date(startOfWeek);
-            endOfWeek.setDate(startOfWeek.getDate() + 6);
-            const rangeStr = `${startOfWeek.getDate()} ${startOfWeek.toLocaleString(currentLocale, { month: 'short' })} - ${endOfWeek.getDate()} ${endOfWeek.toLocaleString(currentLocale, { month: 'short', year: 'numeric' })}`;
-            monthName = I18n.t('calendar_view.week_header', { range: rangeStr });
+            endOfWeek.setDate(startOfWeek.getDate() + (mode === 'workweek' ? 4 : 6));
+            monthName = `${startOfWeek.getDate()} ${startOfWeek.toLocaleString(currentLocale, { month: 'short' })} - ${endOfWeek.getDate()} ${endOfWeek.toLocaleString(currentLocale, { month: 'short', year: 'numeric' })}`;
         } else if (mode === 'day') {
             monthName = focusDate.toLocaleString(currentLocale, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).toUpperCase();
         }
 
         let zoomControls = '';
-        if ((mode === 'week' || mode === 'day') && isTimeCol) {
+        if ((mode === 'week' || mode === 'workweek' || mode === 'day') && isTimeCol) {
             zoomControls = `
-                <button class="adv-add-btn" style="border:1px solid var(--border-color); padding:2px 8px; margin-right:10px; color:currentColor;" onclick="AdvancedCalendar.changeZoom(event, '${tableId}', -10)" title="${I18n.t('calendar_view.zoom_out_hours')}">${Icons.zoomOut}</button>
-                <button class="adv-add-btn" style="border:1px solid var(--border-color); padding:2px 8px; margin-right:10px; color:currentColor;" onclick="AdvancedCalendar.changeZoom(event, '${tableId}', 10)" title="${I18n.t('calendar_view.zoom_in_hours')}">${Icons.zoomIn}</button>
+                <button class="adv-add-btn adv-cal-zoom-btn" onclick="AdvancedCalendar.changeZoom(event, '${tableId}', -10)" title="${I18n.t('calendar_view.zoom_out_hours')}">${Icons.zoomOut}</button>
+                <button class="adv-add-btn adv-cal-zoom-btn" onclick="AdvancedCalendar.changeZoom(event, '${tableId}', 10)" title="${I18n.t('calendar_view.zoom_in_hours')}">${Icons.zoomIn}</button>
             `;
         }
 
         html += `<div class="adv-cal-nav-bar">
             <div class="adv-cal-nav-group">
-                <button class="adv-add-btn" style="padding:4px 8px; border:1px solid var(--border-color); color:currentColor;" onclick="AdvancedCalendar.navigate(event, '${tableId}', -1)">${Icons.chevronLeft}</button>
-                <button class="adv-add-btn" style="padding:4px 10px; border:1px solid var(--border-color);" onclick="AdvancedCalendar.navigate(event, '${tableId}', 0)">${I18n.t('calendar_view.today')}</button>
-                <button class="adv-add-btn" style="padding:4px 8px; border:1px solid var(--border-color); color:currentColor;" onclick="AdvancedCalendar.navigate(event, '${tableId}', 1)">${Icons.chevronRight}</button>
-                <span style="margin-left:10px; font-weight:bold; font-size:1.1rem; color:var(--text-primary);">${monthName}</span>
+                <button class="adv-add-btn adv-cal-nav-btn" onclick="AdvancedCalendar.navigate(event, '${tableId}', -1)">${Icons.chevronLeft}</button>
+                <button class="adv-add-btn adv-cal-today-btn" onclick="AdvancedCalendar.navigate(event, '${tableId}', 0)">${I18n.t('calendar_view.today')}</button>
+                <button class="adv-add-btn adv-cal-nav-btn" onclick="AdvancedCalendar.navigate(event, '${tableId}', 1)">${Icons.chevronRight}</button>
+                <span class="adv-cal-title-wrap">
+                    <button type="button" id="adv-cal-title-btn-${tableId}" class="adv-cal-title-btn"
+                            onclick="AdvancedCalendar.openDatePicker(event, '${tableId}')"
+                            title="${I18n.t('calendar_view.jump_to_date')}">${monthName}</button>
+                    ${mode !== 'year' ? `<input type="${pickerInputType}" id="adv-cal-date-picker-${tableId}" class="adv-cal-date-picker-hidden" value="${pickerInputValue}"
+                           onchange="AdvancedCalendar.jumpToDate(event, '${tableId}', this.value)">` : ''}
+                </span>
             </div>
             <div class="adv-cal-view-group">
                 ${zoomControls}
-                <button class="adv-add-btn" style="border-radius:0; border:none; ${mode === 'year' ? 'background:var(--item-active); color:var(--accent-color); font-weight:bold;' : ''}" onclick="AdvancedCalendar.changeMode(event, '${tableId}', 'year')">${I18n.t('calendar_view.year')}</button>
-                <button class="adv-add-btn" style="border-radius:0; border:none; border-left:1px solid var(--border-color); border-right:1px solid var(--border-color); ${mode === 'month' ? 'background:var(--item-active); color:var(--accent-color); font-weight:bold;' : ''}" onclick="AdvancedCalendar.changeMode(event, '${tableId}', 'month')">${I18n.t('calendar_view.month')}</button>
-                <button class="adv-add-btn" style="border-radius:0; border:none; border-right:1px solid var(--border-color); ${mode === 'week' ? 'background:var(--item-active); color:var(--accent-color); font-weight:bold;' : ''}" onclick="AdvancedCalendar.changeMode(event, '${tableId}', 'week')">${I18n.t('calendar_view.week')}</button>
-                <button class="adv-add-btn" style="border-radius:0; border:none; ${mode === 'day' ? 'background:var(--item-active); color:var(--accent-color); font-weight:bold;' : ''}" onclick="AdvancedCalendar.changeMode(event, '${tableId}', 'day')">${I18n.t('calendar_view.day')}</button>
+                <button class="adv-add-btn adv-cal-mode-btn ${mode === 'year' ? 'active' : ''}" onclick="AdvancedCalendar.changeMode(event, '${tableId}', 'year')">${I18n.t('calendar_view.year')}</button>
+                <button class="adv-add-btn adv-cal-mode-btn ${mode === 'month' ? 'active' : ''}" onclick="AdvancedCalendar.changeMode(event, '${tableId}', 'month')">${I18n.t('calendar_view.month')}</button>
+                <button class="adv-add-btn adv-cal-mode-btn ${mode === 'week' ? 'active' : ''}" onclick="AdvancedCalendar.changeMode(event, '${tableId}', 'week')">${I18n.t('calendar_view.week')}</button>
+                <button class="adv-add-btn adv-cal-mode-btn ${mode === 'workweek' ? 'active' : ''}" onclick="AdvancedCalendar.changeMode(event, '${tableId}', 'workweek')">${I18n.t('calendar_view.workweek')}</button>
+                <button class="adv-add-btn adv-cal-mode-btn ${mode === 'day' ? 'active' : ''}" onclick="AdvancedCalendar.changeMode(event, '${tableId}', 'day')">${I18n.t('calendar_view.day')}</button>
             </div>
         </div>`;
 
-        if (selectCol && state.selectOptions[selectCol.id] && mode !== 'year') {
-            const activeFilters = state.calendarLegendFilter || [];
-            html += `<div style="display:flex; flex-wrap:wrap; gap:5px; padding:5px 10px; border:1px solid var(--border-color); border-bottom:none; background:var(--sidebar-bg); border-radius:6px 6px 0 0;">`;
-            html += `<span style="font-size:0.75rem; color:var(--text-secondary); margin-right:5px; align-self:center;">${I18n.t('calendar_view.filter_by', { name: selectCol.name })}</span>`;
-
-            state.selectOptions[selectCol.id].forEach(opt => {
-                const isActive = activeFilters.includes(opt);
-                const colorClass = (state.selectColors && state.selectColors[selectCol.id]) ? state.selectColors[selectCol.id][opt] : '';
-                const opacity = (activeFilters.length === 0 || isActive) ? '1' : '0.4';
-                const outline = isActive ? 'outline: 2px solid var(--text-primary); outline-offset: 1px;' : '';
-                
-                const safeOpt = opt.replace(/'/g, "\\'");
-                html += `<span class="adv-select-pill ${colorClass}" style="cursor:pointer; opacity:${opacity}; ${outline}" onclick="AdvancedCalendar.toggleLegendFilter('${tableId}', '${safeOpt}')">${opt}</span>`;
-            });
-            if (activeFilters.length > 0) {
-                 html += `<span style="font-size:0.75rem; color:var(--danger-color); cursor:pointer; align-self:center; margin-left:5px;" onclick="AdvancedCalendar.clearLegendFilter('${tableId}')">${I18n.t('calendar_view.clear_filters')}</span>`;
-            }
-            html += `</div>`;
-        }
-
-        html += `<div class="adv-cal-wrapper" style="touch-action: pan-y; ${selectCol && mode !== 'year' ? 'border-top-left-radius:0; border-top-right-radius:0;' : ''}" onpointerdown="AdvancedCalendar.handlePointerDown(event)" onpointerup="AdvancedCalendar.handlePointerUp(event, '${tableId}')">`;
+        html += `<div class="adv-cal-wrapper" onpointerdown="AdvancedCalendar.handlePointerDown(event)" onpointerup="AdvancedCalendar.handlePointerUp(event, '${tableId}')">`;
 
         // Calcolo delle colonne visibili
         const viewId = 'calendar_' + dateColId;
@@ -741,7 +917,7 @@ const AdvancedCalendar = {
             const year = focusDate.getFullYear();
             const daysInitials = (I18n.dict[currentLocale]?.calendar_view?.days_initials) || ['L', 'M', 'M', 'G', 'V', 'S', 'D'];
             
-            html += `<div class="adv-scroll-container adv-cal-year-grid" style="display:grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 15px; padding: 15px; background: var(--bg-color); max-height: 600px; overflow-y: auto; position: relative;">`;
+            html += `<div class="adv-scroll-container adv-cal-year-grid">`;
 
             for (let m = 0; m < 12; m++) {
                 const firstDay = new Date(year, m, 1);
@@ -751,15 +927,15 @@ const AdvancedCalendar = {
                 let startOffset = firstDay.getDay() - 1;
                 if (startOffset === -1) startOffset = 6;
 
-                html += `<div data-cal-month="${m}" style="border: 1px solid var(--border-color); border-radius: 6px; background: var(--sidebar-bg); overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">`;
+                html += `<div data-cal-month="${m}" class="adv-cal-year-card">`;
                 
                 const targetMs = firstDay.getTime();
-                html += `<div onclick="AdvancedCalendar.expandMonthView(event, '${tableId}', ${targetMs})" title="${I18n.t('calendar_view.switch_to_month')}" style="text-align:center; font-weight:bold; font-size: 0.9rem; padding: 6px; background: rgba(0,0,0,0.03); border-bottom: 1px solid var(--border-color); color: var(--accent-color); cursor: pointer; transition: background 0.2s, opacity 0.2s;" onmouseenter="this.style.opacity='0.7'" onmouseleave="this.style.opacity='1'">${capitalMonthTitle}</div>`;
+                html += `<div class="adv-cal-year-card-header" onclick="AdvancedCalendar.expandMonthView(event, '${tableId}', ${targetMs})" title="${I18n.t('calendar_view.switch_to_month')}">${capitalMonthTitle}</div>`;
                 
-                html += `<div style="display:grid; grid-template-columns: repeat(7, 1fr); text-align:center; font-size:0.6rem; color:var(--text-secondary); padding: 4px 0; border-bottom: 1px solid var(--border-color);">
+                html += `<div class="adv-cal-year-weekdays">
                             ${daysInitials.map(di => `<div>${di}</div>`).join('')}
                          </div>`;
-                html += `<div style="display:grid; grid-template-columns: repeat(7, 1fr); padding: 4px; gap: 2px;">`;
+                html += `<div class="adv-cal-year-days">`;
 
                 // Spazi vuoti per inizio mese
                 for (let i = 0; i < startOffset; i++) {
@@ -773,30 +949,21 @@ const AdvancedCalendar = {
                     const events = eventsByDate[currentGridDate] || [];
                     const eventCount = events.length;
 
-                    let bgStyle = 'transparent';
-                    let textStyle = 'var(--text-primary)';
-                    let fw = isToday ? 'bold' : 'normal';
-                    let borderStyle = isToday ? '1px solid var(--accent-color)' : '1px solid transparent';
-                    let cursorStyle = 'default';
-                    let clickEvent = '';
+                    let dayClasses = 'adv-cal-year-day';
+                    if (isToday) dayClasses += ' is-today';
+                    if (eventCount > 0) dayClasses += ' has-events';
 
-                    if (eventCount > 0) {
-                        bgStyle = 'rgba(37, 99, 235, 0.1)';
-                        textStyle = 'var(--accent-color)';
-                        fw = 'bold';
-                        cursorStyle = 'pointer';
-                        clickEvent = `onclick="AdvancedCalendar.expandDayView(event, '${tableId}', ${currentGridDate})"`;
-                        
-                        // Heatmap effect: se ci sono più di 3 eventi, lo sfondo diventa più scuro
-                        if (eventCount > 3) bgStyle = 'rgba(37, 99, 235, 0.2)';
-                        if (eventCount > 6) bgStyle = 'rgba(37, 99, 235, 0.3)';
-                    }
+                    let heatmapBg = '';
+                    if (eventCount > 6) heatmapBg = 'style="background:rgba(37, 99, 235, 0.3);"';
+                    else if (eventCount > 3) heatmapBg = 'style="background:rgba(37, 99, 235, 0.2);"';
+                    else if (eventCount > 0) heatmapBg = 'style="background:rgba(37, 99, 235, 0.1);"';
+
+                    const clickEvent = eventCount > 0 ? `onclick="AdvancedCalendar.expandDayView(event, '${tableId}', ${currentGridDate})"` : '';
 
                     html += `
-                        <div ${clickEvent} style="aspect-ratio: 1; display:flex; flex-direction:column; align-items:center; justify-content:center; border-radius:4px; font-size:0.75rem; font-weight:${fw}; color:${textStyle}; background:${bgStyle}; border:${borderStyle}; cursor:${cursorStyle}; transition: transform 0.1s;"
-                             ${eventCount > 0 ? `onmouseenter="this.style.transform='scale(1.1)'" onmouseleave="this.style.transform='scale(1)'"` : ''}>
+                        <div class="${dayClasses}" ${heatmapBg} ${clickEvent}>
                             ${d}
-                            ${eventCount > 0 ? `<div style="font-size:0.5rem; background:var(--danger-color); color:white; border-radius:10px; padding:1px 4px; line-height:1; margin-top:1px;">${eventCount}</div>` : ''}
+                            ${eventCount > 0 ? `<div class="adv-cal-year-badge" style="padding: 2px;">${eventCount}</div>` : ''}
                         </div>
                     `;
                 }
@@ -851,34 +1018,33 @@ const AdvancedCalendar = {
                 if (colorClass.includes('c10')) { barColor = 'var(--tx-c10)'; barBg = 'var(--hl-c10)'; }
             }
 
-            const dragAttrs = isEdit ? `draggable="true" ondragstart="AdvancedCalendar.onDragStart(event, '${tableId}', '${r.id}')" ondragend="AdvancedCalendar.onDragEnd(event)"` : '';
-            const cursor = isEdit ? 'cursor:grab;' : 'cursor:pointer;';
+            const dragAttrs = canDrag ? `draggable="true" ondragstart="AdvancedCalendar.onDragStart(event, '${tableId}', '${r.id}')" ondragend="AdvancedCalendar.onDragEnd(event)"` : '';
+            const cursor = canDrag ? 'cursor:grab;' : 'cursor:pointer;';
 
             let timeLabelHtml = '';
             let timeLabelText = '';
             if (isTimeCol && r._timeStart) {
                 const d = new Date(r._timeStart);
                 timeLabelText = d.toLocaleTimeString(currentLocale, { hour: '2-digit', minute: '2-digit' });
-                timeLabelHtml = `<span style="opacity:0.6; margin-right:4px;">${timeLabelText}</span>`;
+                timeLabelHtml = `<span class="adv-cal-event-time-inline">${timeLabelText}</span>`;
             }
 
             const tooltipHtml = AdvancedCalendar._buildTooltipHTML(tVal, timeLabelText, r, propCols);
 
-            let wrapperStyle = (mode === 'month') 
-                ? 'white-space: nowrap; overflow: hidden; text-overflow: ellipsis;' 
-                : 'white-space: normal; word-break: break-word; line-height: 1.3; height: auto; display: block;';
-            if (mode === 'day') wrapperStyle += ' padding: 5px;';
+            let extraClasses = 'adv-cal-event-std';
+            if (mode !== 'month') extraClasses += ' is-multiline';
+            if (mode === 'day') extraClasses += ' is-day';
 
             let extraPropsHtml = '';
             if (mode !== 'month' && propCols.length > 0) {
                 const rowsInner = AdvancedCalendar._renderPropRowsHtml(tableId, r, propCols, state, mode);
                 if (rowsInner) {
-                    extraPropsHtml = `<div style="margin-top:4px; border-top:1px solid rgba(0,0,0,0.1); padding-top:4px; display:flex; flex-direction:column; gap:3px;">${rowsInner}</div>`;
+                    extraPropsHtml = `<div class="adv-cal-event-props">${rowsInner}</div>`;
                 }
             }
 
             return `
-                <div class="adv-cal-event-std" ${dragAttrs} style="background:${barBg}; border-left:3px solid ${barColor}; ${cursor} ${wrapperStyle}"
+                <div class="${extraClasses}" ${dragAttrs} style="background:${barBg}; border-left:3px solid ${barColor}; ${cursor}"
                      onclick="AdvancedTable.openRecordView('${tableId}', '${r.id}')" data-tooltip="${tooltipHtml}">
                     ${timeLabelHtml}${tVal}
                     ${extraPropsHtml}
@@ -930,11 +1096,11 @@ const AdvancedCalendar = {
             widthPct = `calc(${widthPct}% - 2px)`;
             leftPct = `calc(${leftPct}% + 1px)`;
 
-            const dragAttrs = isEdit ? `draggable="true" ondragstart="AdvancedCalendar.onDragStart(event, '${tableId}', '${r.id}')" ondragend="AdvancedCalendar.onDragEnd(event)"` : '';
-            const cursor = isEdit ? 'cursor:grab;' : 'cursor:pointer;';
-            const paddingOverride = mode === 'day' ? 'padding:5px;' : '';
-            const resizeHandle = (isEdit && dateCol.hasEndDate && eMs === r._timeEnd) ?
-                `<div style="position:absolute; bottom:0; left:0; right:0; height:8px; cursor:ns-resize; z-index:20;" onmousedown="AdvancedCalendar.startResize(event, '${tableId}', '${r.id}')"></div>` : '';
+            const dragAttrs = canDrag ? `draggable="true" ondragstart="AdvancedCalendar.onDragStart(event, '${tableId}', '${r.id}')" ondragend="AdvancedCalendar.onDragEnd(event)"` : '';
+            const cursor = canDrag ? 'cursor:grab;' : 'cursor:pointer;';
+            const dayClass = mode === 'day' ? ' is-day' : '';
+            const resizeHandle = (canDrag && dateCol.hasEndDate && eMs === r._timeEnd) ?
+                `<div class="adv-cal-resize-handle" onmousedown="AdvancedCalendar.startResize(event, '${tableId}', '${r.id}')"></div>` : '';
 
             const timeLabelText = new Date(sMs).toLocaleTimeString(currentLocale, { hour: '2-digit', minute: '2-digit' });
 
@@ -942,18 +1108,18 @@ const AdvancedCalendar = {
             if (propCols.length > 0) {
                 const rowsInner = AdvancedCalendar._renderPropRowsHtml(tableId, r, propCols, state, mode);
                 if (rowsInner) {
-                    extraPropsHtml = `<div style="margin-top:4px; border-top:1px solid rgba(0,0,0,0.1); padding-top:4px; display:flex; flex-direction:column; gap:3px; flex-shrink: 0; overflow: hidden;">${rowsInner}</div>`;
+                    extraPropsHtml = `<div class="adv-cal-event-props">${rowsInner}</div>`;
                 }
             }
 
             const tooltipHtml = AdvancedCalendar._buildTooltipHTML(tVal, timeLabelText, r, propCols);
 
             return `
-                <div class="adv-cal-event-abs" ${dragAttrs} style="top:${topPx}px; left:${leftPct}; width:${widthPct}; height:${heightPx}px; background:${barBg}; border:1px solid ${barColor}; color:${textCol}; ${cursor} ${paddingOverride} display: flex; flex-direction: column; overflow: hidden; justify-content: flex-start;"
+                <div class="adv-cal-event-abs${dayClass}" ${dragAttrs} style="top:${topPx}px; left:${leftPct}; width:${widthPct}; height:${heightPx}px; background:${barBg}; border:1px solid ${barColor}; color:${textCol}; ${cursor}"
                      data-base-height="${heightPx}"
                      onclick="AdvancedTable.openRecordView('${tableId}', '${r.id}')" data-tooltip="${tooltipHtml}">
-                    <div class="adv-cal-abs-time" style="flex-shrink:0;">${timeLabelText}</div>
-                    <div class="adv-cal-abs-title" style="white-space: normal; word-break: break-word; line-height: 1.2; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis;">${tVal}</div>
+                    <div class="adv-cal-abs-time">${timeLabelText}</div>
+                    <div class="adv-cal-abs-title">${tVal}</div>
                     ${extraPropsHtml}
                     ${resizeHandle}
                 </div>
@@ -987,28 +1153,39 @@ const AdvancedCalendar = {
         };
 
         const buildTimeGrid = (pxPerHour) => {
-            let gridHtml = `<div style="position:absolute; top:0; left:0; right:0; bottom:0; display:flex; flex-direction:column; pointer-events:none; opacity:0.3; z-index:1;">`;
+            let gridHtml = `<div class="adv-cal-time-grid">`;
             for (let h = 0; h < 24; h++) {
-                gridHtml += `<div style="height:${pxPerHour}px; min-height:${pxPerHour}px; border-bottom:1px dashed var(--border-color); box-sizing:border-box;"></div>`;
+                gridHtml += `<div class="adv-cal-time-slot" style="height:${pxPerHour}px; min-height:${pxPerHour}px;"></div>`;
             }
             gridHtml += `</div>`;
             return gridHtml;
         };
 
         const buildTimeAxis = (pxPerHour) => {
-            let axisHtml = `<div style="width:45px; border-right:1px solid var(--border-color); background:var(--sidebar-bg); flex-shrink:0; display:flex; flex-direction:column; min-height:100%;">`;
+            let axisHtml = `<div class="adv-cal-time-axis">`;
             for (let h = 0; h < 24; h++) {
-                axisHtml += `<div style="height:${pxPerHour}px; min-height:${pxPerHour}px; position:relative; box-sizing:border-box;">
-                                <span style="position:absolute; top:-7px; left:0; width:100%; text-align:center; font-size:0.65rem; color:var(--text-secondary);">${h === 0 ? '' : h + ':00'}</span>
+                axisHtml += `<div class="adv-cal-time-axis-slot" style="height:${pxPerHour}px; min-height:${pxPerHour}px;">
+                                <span class="adv-cal-time-axis-label">${h === 0 ? '' : h + ':00'}</span>
                              </div>`;
             }
             axisHtml += `</div>`;
             return axisHtml;
         };
 
+        const nowObj = new Date();
+        const todayMidnightMs = new Date(nowObj.getFullYear(), nowObj.getMonth(), nowObj.getDate()).getTime();
+        const nowHourFloat = nowObj.getHours() + (nowObj.getMinutes() / 60);
+        const buildNowIndicator = (dayMs, pxPerHour) => {
+            if (!isTimeCol || dayMs !== todayMidnightMs) return '';
+            const nowTopPx = nowHourFloat * pxPerHour;
+            return `<div class="adv-cal-now-line" style="top:${nowTopPx}px;">
+                        <div class="adv-cal-now-dot"></div>
+                    </div>`;
+        };
+
         const daysShort = (I18n.dict[currentLocale]?.calendar_view?.days_short) || ['LUN', 'MAR', 'MER', 'GIO', 'VEN', 'SAB', 'DOM'];
 
-        // Intervallo orario complessivo degli eventi nel periodo visualizzato (per auto-scroll intelligente in week/day)
+        // Intervallo orario complessivo degli eventi nel periodo visualizzato (per auto-scroll intelligente in week/workweek/day)
         let periodMinHour = Infinity;
         let periodMaxHour = -Infinity;
         const trackDayHourBounds = (dayEvents, dayStartMs) => {
@@ -1047,14 +1224,14 @@ const AdvancedCalendar = {
                 currentGridDate.setHours(0, 0, 0, 0);
 
                 const isCurrentMonth = currentGridDate.getMonth() === month;
-                const isToday = currentGridDate.getTime() === new Date().setHours(0, 0, 0, 0);
-                const bg = isCurrentMonth ? 'var(--bg-color)' : 'rgba(0,0,0,0.03)';
-                const dayStr = isToday ? `<span style="background:var(--accent-color); color:var(--accent-color-tx); border-radius:50%; width:24px; height:24px; display:inline-flex; align-items:center; justify-content:center;">${currentGridDate.getDate()}</span>` : currentGridDate.getDate();
+                const isToday = currentGridDate.getTime() === todayMidnightMs;
+                const dayStr = `<span class="adv-cal-day-num${isToday ? ' is-today' : ''}">${currentGridDate.getDate()}</span>`;
 
                 const events = eventsByDate[currentGridDate.getTime()] || [];
                 
-                const dblClick = isEdit ? `ondblclick="AdvancedCalendar.createRecord(event, '${tableId}', '${currentGridDate.getTime()}')"` : '';
-                const dropHandlers = isEdit ? `class="adv-cal-droppable" ondragover="AdvancedCalendar.onDragOver(event)" ondragleave="AdvancedCalendar.onDragLeave(event)" ondrop="AdvancedCalendar.onDrop(event, '${tableId}', '${currentGridDate.getTime()}')"` : '';
+                const dblClick = (isEdit && !isReadOnlyDateCol) ? `ondblclick="AdvancedCalendar.createRecord(event, '${tableId}', '${currentGridDate.getTime()}')"` : '';
+                const dropClass = canDrag ? ' adv-cal-droppable' : '';
+                const dropHandlers = canDrag ? `ondragover="AdvancedCalendar.onDragOver(event)" ondragleave="AdvancedCalendar.onDragLeave(event)" ondrop="AdvancedCalendar.onDrop(event, '${tableId}', '${currentGridDate.getTime()}')"` : '';
 
                 let eventsHtml = '';
                 for(let k = 0; k < Math.min(events.length, MAX_MONTH_EVENTS); k++) {
@@ -1062,11 +1239,11 @@ const AdvancedCalendar = {
                 }
                 
                 if (events.length > MAX_MONTH_EVENTS) {
-                    eventsHtml += `<div class="adv-cal-more-btn" style="font-size:0.75rem; color:var(--text-secondary); cursor:pointer; padding:2px; text-align:center; font-weight:bold; background: rgba(0,0,0,0.05); border-radius:3px; margin-top:2px;" onclick="AdvancedCalendar.expandDayView(event, '${tableId}', ${currentGridDate.getTime()})">${I18n.t('calendar_view.more_events', { count: events.length - MAX_MONTH_EVENTS })}</div>`;
+                    eventsHtml += `<div class="adv-cal-more-btn" onclick="AdvancedCalendar.expandDayView(event, '${tableId}', ${currentGridDate.getTime()})">${I18n.t('calendar_view.more_events', { count: events.length - MAX_MONTH_EVENTS })}</div>`;
                 }
 
-                html += `<div class="adv-cal-day-cell" ${dropHandlers} ${dblClick} style="background:${bg};">
-                            <div class="adv-cal-day-label" style="pointer-events:auto; cursor:pointer; color:${isCurrentMonth ? 'var(--text-primary)' : 'var(--text-secondary)'}; font-weight:${isToday ? 'bold' : 'normal'};" onclick="AdvancedCalendar.expandDayView(event, '${tableId}', ${currentGridDate.getTime()})" title="${I18n.t('calendar_view.day')}">${dayStr}</div>
+                html += `<div class="adv-cal-day-cell ${isCurrentMonth ? 'is-current-month' : 'is-other-month'}${dropClass}" ${dropHandlers} ${dblClick}>
+                            <div class="adv-cal-day-label${isCurrentMonth ? ' is-current-month' : ''}${isToday ? ' is-today' : ''}" onclick="AdvancedCalendar.expandDayView(event, '${tableId}', ${currentGridDate.getTime()})" title="${I18n.t('calendar_view.day')}">${dayStr}</div>
                             <div class="adv-cal-day-content adv-scroll-container">
                                 ${eventsHtml}
                             </div>
@@ -1074,7 +1251,8 @@ const AdvancedCalendar = {
             }
             html += `</div>`;
         }
-        else if (mode === 'week') {
+        else if (mode === 'week' || mode === 'workweek') {
+            const weekDaysCount = mode === 'workweek' ? 5 : 7;
             const pxPerHour = state.calendarZoom || 40;
             const startOfWeek = new Date(focusDate);
             const day = startOfWeek.getDay();
@@ -1082,48 +1260,50 @@ const AdvancedCalendar = {
             startOfWeek.setDate(diff);
             startOfWeek.setHours(0, 0, 0, 0);
 
-            html += `<div class="adv-cal-week-container">`;
+            html += `<div class="adv-scroll-container adv-cal-week-container">`;
 
             html += `<div class="adv-cal-week-header">`;
-            if (isTimeCol) html += `<div style="width:45px; flex-shrink:0; border-right:1px solid var(--border-color);"></div>`;
-            html += `<div class="adv-cal-week-days">`;
+            if (isTimeCol) html += `<div class="adv-cal-week-corner"></div>`;
+            html += `<div class="adv-cal-week-days" style="grid-template-columns: repeat(${weekDaysCount}, 1fr);">`;
 
             const daysNames = (I18n.dict[currentLocale]?.calendar_view?.days_long) || ['Lunedì', 'Martedì', 'Mercoledì', 'Giovedì', 'Venerdì', 'Sabato', 'Domenica'];
-            for (let i = 0; i < 7; i++) {
+            for (let i = 0; i < weekDaysCount; i++) {
                 const currentGridDate = new Date(startOfWeek);
                 currentGridDate.setDate(startOfWeek.getDate() + i);
-                const isToday = currentGridDate.getTime() === new Date().setHours(0, 0, 0, 0);
-                const dayStr = isToday ? `<span style="background:var(--accent-color); color:var(--accent-color-tx); border-radius:50%; width:28px; height:28px; display:inline-flex; align-items:center; justify-content:center;">${currentGridDate.getDate()}</span>` : currentGridDate.getDate();
+                const isToday = currentGridDate.getTime() === todayMidnightMs;
+                const dayStr = isToday ? `<span class="adv-cal-week-day-num-badge">${currentGridDate.getDate()}</span>` : currentGridDate.getDate();
 
-                html += `<div onclick="AdvancedCalendar.expandDayView(event, '${tableId}', ${currentGridDate.getTime()})" title="${I18n.t('calendar_view.day')}" style="padding:10px; text-align:center; background:var(--sidebar-bg); cursor:pointer;" onmouseenter="this.style.background='var(--item-hover)'" onmouseleave="this.style.background='var(--sidebar-bg)'">
-                            <div style="font-size:0.75rem; font-weight:bold; color:var(--text-secondary); text-transform:uppercase;">${daysNames[i]}</div>
-                            <div style="font-size:1.2rem; font-weight:${isToday ? 'bold' : 'normal'}; color:${isToday ? 'var(--accent-color)' : 'var(--text-primary)'}; display:flex; justify-content:center; align-items:center; margin-top:2px;">${dayStr}</div>
+                html += `<div class="adv-cal-week-day-head" onclick="AdvancedCalendar.expandDayView(event, '${tableId}', ${currentGridDate.getTime()})" title="${I18n.t('calendar_view.day')}">
+                            <div class="adv-cal-week-day-name">${daysNames[i]}</div>
+                            <div class="adv-cal-week-day-num${isToday ? ' is-today' : ''}">${dayStr}</div>
                          </div>`;
             }
             html += `</div></div>`;
 
-            html += `<div class="adv-scroll-container" style="display:flex; flex:1; overflow-y:auto; background:var(--bg-color); position:relative;">`;
+            html += `<div class="adv-cal-week-scroll">`;
             if (isTimeCol) html += buildTimeAxis(pxPerHour);
 
-            html += `<div class="adv-cal-week-body" style="${isTimeCol ? `height:${pxPerHour * 24}px;` : 'height:100%;'}">`;
+            html += `<div class="adv-cal-week-body" style="grid-template-columns: repeat(${weekDaysCount}, 1fr); ${isTimeCol ? `height:${pxPerHour * 24}px;` : 'height:100%;'}">`;
 
-            for (let i = 0; i < 7; i++) {
+            for (let i = 0; i < weekDaysCount; i++) {
                 const currentGridDate = new Date(startOfWeek);
                 currentGridDate.setDate(startOfWeek.getDate() + i);
                 const dayMs = currentGridDate.getTime();
                 const events = eventsByDate[dayMs] || [];
                 if (isTimeCol && events.length > 0) trackDayHourBounds(events, dayMs);
                 
-                const dblClick = isEdit ? `ondblclick="AdvancedCalendar.createRecord(event, '${tableId}', '${dayMs}', ${isTimeCol ? pxPerHour : 'null'})"` : '';
-                const dropHandlers = isEdit ? `class="adv-cal-droppable" ondragover="AdvancedCalendar.onDragOver(event)" ondragleave="AdvancedCalendar.onDragLeave(event)" ondrop="AdvancedCalendar.onDrop(event, '${tableId}', '${dayMs}')"` : '';
+                const dblClick = (isEdit && !isReadOnlyDateCol) ? `ondblclick="AdvancedCalendar.createRecord(event, '${tableId}', '${dayMs}', ${isTimeCol ? pxPerHour : 'null'})"` : '';
+                const dropClass = canDrag ? ' adv-cal-droppable' : '';
+                const dropHandlers = canDrag ? `ondragover="AdvancedCalendar.onDragOver(event)" ondragleave="AdvancedCalendar.onDragLeave(event)" ondrop="AdvancedCalendar.onDrop(event, '${tableId}', '${dayMs}')"` : '';
 
-                html += `<div ${dropHandlers} ${dblClick} style="background:var(--bg-color); position:relative; transition:box-shadow 0.2s;">`;
+                html += `<div class="adv-cal-week-col${dropClass}" ${dropHandlers} ${dblClick}>`;
                 if (isTimeCol) {
                     html += buildTimeGrid(pxPerHour);
+                    html += buildNowIndicator(dayMs, pxPerHour);
                     const formattedEvents = layoutDayEvents(events);
-                    html += `<div style="position:relative; width:100%; height:100%; z-index:5;">${formattedEvents.map(e => renderEventAbsolute(e.record, dayMs, pxPerHour, e.colIdx, e.colCount)).join('')}</div>`;
+                    html += `<div class="adv-cal-abs-layer">${formattedEvents.map(e => renderEventAbsolute(e.record, dayMs, pxPerHour, e.colIdx, e.colCount)).join('')}</div>`;
                 } else {
-                    html += `<div class="adv-scroll-container" style="padding:10px; height:100%; overflow-y:auto;">${events.map(e => renderEventStandard(e)).join('')}</div>`;
+                    html += `<div class="adv-scroll-container adv-cal-week-std-list">${events.map(e => renderEventStandard(e)).join('')}</div>`;
                 }
                 html += `</div>`;
             }
@@ -1135,23 +1315,26 @@ const AdvancedCalendar = {
             const events = eventsByDate[targetTime] || [];
             if (isTimeCol && events.length > 0) trackDayHourBounds(events, targetTime);
 
-            html += `<div class="adv-scroll-container" style="display:flex; flex-direction:row; height:600px; overflow-y:auto; border-top:1px solid var(--border-color);">`;
+            html += `<div class="adv-scroll-container adv-cal-day-scroll">`;
 
             if (isTimeCol) html += buildTimeAxis(pxPerHour);
 
-            const dblClick = isEdit ? `ondblclick="AdvancedCalendar.createRecord(event, '${tableId}', '${targetTime}', ${isTimeCol ? pxPerHour : 'null'})"` : '';
+            const dblClick = (isEdit && !isReadOnlyDateCol) ? `ondblclick="AdvancedCalendar.createRecord(event, '${tableId}', '${targetTime}', ${isTimeCol ? pxPerHour : 'null'})"` : '';
+            const dropClass = canDrag ? ' adv-cal-droppable' : '';
+            const dropHandlers = canDrag ? `ondragover="AdvancedCalendar.onDragOver(event)" ondragleave="AdvancedCalendar.onDragLeave(event)" ondrop="AdvancedCalendar.onDrop(event, '${tableId}', '${targetTime}')"` : '';
 
-            html += `<div style="flex:1; position:relative; background:var(--bg-color);" ${dblClick} ${isEdit ? `class="adv-cal-droppable" ondragover="AdvancedCalendar.onDragOver(event)" ondragleave="AdvancedCalendar.onDragLeave(event)" ondrop="AdvancedCalendar.onDrop(event, '${tableId}', '${targetTime}')"` : ''}>`;
+            html += `<div class="adv-cal-day-body${dropClass}" ${dblClick} ${dropHandlers}>`;
 
             if (isTimeCol) {
                 html += buildTimeGrid(pxPerHour);
+                html += buildNowIndicator(targetTime, pxPerHour);
                 const formattedEvents = layoutDayEvents(events);
-                html += `<div style="position:relative; width:100%; height:${pxPerHour * 24}px; z-index:5;">${formattedEvents.map(e => renderEventAbsolute(e.record, targetTime, pxPerHour, e.colIdx, e.colCount)).join('')}</div>`;
+                html += `<div class="adv-cal-abs-layer" style="height:${pxPerHour * 24}px;">${formattedEvents.map(e => renderEventAbsolute(e.record, targetTime, pxPerHour, e.colIdx, e.colCount)).join('')}</div>`;
             } else {
                 if (events.length === 0) {
-                    html += `<div style="text-align:center; color:var(--text-secondary); margin-top:40px; pointer-events:none;">${I18n.t('calendar_view.no_events_day')}</div>`;
+                    html += `<div class="adv-cal-day-empty">${I18n.t('calendar_view.no_events_day')}</div>`;
                 } else {
-                    html += `<div style="display:flex; flex-direction:column; gap:10px; padding:5px; width:100%; box-sizing:border-box; pointer-events:auto;">${events.map(e => renderEventStandard(e)).join('')}</div>`;
+                    html += `<div class="adv-cal-day-events-std">${events.map(e => renderEventStandard(e)).join('')}</div>`;
                 }
             }
 
@@ -1161,8 +1344,8 @@ const AdvancedCalendar = {
         html += `</div>`;
 
         if (unscheduledRows.length > 0) {
-            html += `<div style="margin-top:15px; font-size:0.8rem; color:var(--text-secondary);">
-                        <b><span style="display:inline-flex; align-items:center; gap:5px;">${Icons.alertTriangle} ${I18n.t('calendar_view.unscheduled_records', { count: unscheduledRows.length })}</b></span> 
+            html += `<div class="adv-cal-unscheduled">
+                        <b class="adv-cal-unscheduled-title">${Icons.alertTriangle} ${I18n.t('calendar_view.unscheduled_records', { count: unscheduledRows.length })}</b> 
                         ${unscheduledRows.map(r => {
                             let tTitle = r.virtualCells[titleCol.id] || I18n.t('editor.untitled');
                             if (titleCol.type === 'record_note') {
@@ -1171,9 +1354,9 @@ const AdvancedCalendar = {
                             }
                             tTitle = String(tTitle).replace(/</g, '&lt;').replace(/>/g, '&gt;');
                             
-                            return `<span draggable="${isEdit ? 'true' : 'false'}" 
-                                  ${isEdit ? `ondragstart="AdvancedCalendar.onDragStart(event, '${tableId}', '${r.id}')" ondragend="AdvancedCalendar.onDragEnd(event)"` : ''}
-                                  style="cursor:${isEdit ? 'grab' : 'pointer'}; color:var(--accent-color); margin-right:8px; display:inline-block;" 
+                            return `<span class="adv-cal-unscheduled-item" draggable="${canDrag ? 'true' : 'false'}" 
+                                  ${canDrag ? `ondragstart="AdvancedCalendar.onDragStart(event, '${tableId}', '${r.id}')" ondragend="AdvancedCalendar.onDragEnd(event)"` : ''}
+                                  style="cursor:${canDrag ? 'grab' : 'pointer'};" 
                                   onclick="AdvancedTable.openRecordView('${tableId}', '${r.id}')">
                                 ${tTitle}
                             </span>`;
@@ -1183,12 +1366,12 @@ const AdvancedCalendar = {
 
         bodyContainer.innerHTML = html;
 
-        const targetScroll = bodyContainer.querySelector('.adv-scroll-container, .adv-cal-week-container .adv-scroll-container,[style*="overflow-y:auto"]');
+        const targetScroll = bodyContainer.querySelector('.adv-scroll-container, .adv-cal-week-container');
         if (targetScroll) {
             if (prevScrollX > 0 || prevScrollY > 0) {
                 targetScroll.scrollLeft = prevScrollX;
                 targetScroll.scrollTop = prevScrollY;
-            } else if ((mode === 'week' || mode === 'day') && isTimeCol && periodMinHour < Infinity) {
+            } else if ((mode === 'week' || mode === 'workweek' || mode === 'day') && isTimeCol && periodMinHour < Infinity) {
                 const pxPerHour = state.calendarZoom || 40;
                 const viewHeight = targetScroll.clientHeight || 550;
                 const visibleHours = viewHeight / pxPerHour;

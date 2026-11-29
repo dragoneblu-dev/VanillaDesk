@@ -444,6 +444,13 @@ Object.assign(EventsGlobal, {
                 return;
             }
 
+            // Ignora rilasci provenienti da un trascinamento interno delle schede Kanban
+            if (typeof AdvancedBoard !== 'undefined' && AdvancedBoard.draggedCardRowId) {
+                e.preventDefault();
+                e.stopPropagation();
+                return;
+            }
+
             EventsGlobal.hideDropIndicator();
             
             if (AppState.draggedBlockId && AppState.isEditMode) {

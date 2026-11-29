@@ -3,7 +3,7 @@
    Visualizzazione a schede per RDBMS.
    ========================================================================= */
 
-.adv-board-container { 
+.adv-scroll-container.adv-board-container { 
     display: flex; 
     overflow-x: auto; 
     gap: 15px; 
@@ -28,8 +28,13 @@
     max-height: 80vh; 
 }
 
-.adv-board-col-header { 
-    padding: 10px 15px; 
+.adv-board-col-wrapper.adv-board-col-empty {
+    min-width: 200px;
+    width: 200px;
+}
+
+.adv-board-container .adv-board-col-header { 
+    padding: 5px 15px; 
     border-bottom: 1px solid var(--border-color); 
     display: flex; 
     align-items: center; 

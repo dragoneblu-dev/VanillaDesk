@@ -589,6 +589,7 @@ const AdvancedTable = {
             treeRelationDirection: state.treeRelationDirection,
             treeCollapsedNodes: state.treeCollapsedNodes || [],
             calendarDateCol: state.calendarDateCol,
+            calendarColorCol: state.calendarColorCol,
             calendarMode: state.calendarMode,
             calendarFocusDate: state.calendarFocusDate,
             calendarZoom: state.calendarZoom,
