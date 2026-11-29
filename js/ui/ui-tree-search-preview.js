@@ -7,24 +7,182 @@
  *   appunti inline, commenti dei segnalibri, descrizioni immagini e diari (extractSearchableText).
  * - Valutazione multi-termine AND tramite ';' e stringhe letterali '"..."' per ambito
  *   (Stesso paragrafo, Stesso capitolo con titolo compreso, Tutta la nota).
- * - Generazione delle card di anteprima con paginazione dinamica in base alla viewport
- *   e micro-badge con icona sul bordo inferiore destro per blocchi speciali/nascosti.
- * - Navigazione tra occorrenze tramite ALT + Rotella e scroll mirato su elementi protetti/nascosti.
+ * - Portale interattivo dedicato (#searchPreviewPortal) con Hover Bridge (tolleranza traiettoria diagonale),
+ *   card direttamente cliccabili per il salto immediato all'occorrenza, rotella diretta su pagina/card
+ *   con ancoraggio verticale sul puntatore al cambio pagina, e supporto continuo a ALT + Rotella dalla sidebar.
  */
 
 Object.assign(UI, {
     _searchPreviewTimer: null,
+    _searchPreviewHideTimer: null,
     _searchPreviewState: null,
     _searchPreviewDismissPos: null,
     _searchPreviewLastQueryKey: '',
     _searchPreviewLastIndexByNote: new Map(),
     _pendingSearchTarget: null,
+    _searchPreviewGlobalListenersReady: false,
 
     _decodeHtmlEntities: (raw) => {
         if (!raw) return '';
         const el = UI._decodeNode || (UI._decodeNode = document.createElement('div'));
         el.innerHTML = raw.replace(/<br\s*[\/]?>/gi, ' ').replace(/<[^>]*>?/gm, ' ');
         return el.textContent || '';
+    },
+
+    _cancelHideSearchPreview: () => {
+        clearTimeout(UI._searchPreviewHideTimer);
+        UI._searchPreviewHideTimer = null;
+    },
+
+    // Nasconde solo il DOM del portale senza cancellare un eventuale _searchPreviewTimer già avviato per un altro nodo
+    _hidePortalOnly: () => {
+        UI._cancelHideSearchPreview();
+        UI._searchPreviewState = null;
+        const portal = document.getElementById('searchPreviewPortal');
+        if (portal) {
+            portal.style.cssText = 'display: none; pointer-events: none;';
+            portal.innerHTML = '';
+        }
+    },
+
+    _scheduleHideSearchPreview: (delay = 260) => {
+        clearTimeout(UI._searchPreviewHideTimer);
+        UI._searchPreviewHideTimer = setTimeout(() => {
+            UI._searchPreviewHideTimer = null;
+            UI._hidePortalOnly();
+        }, delay);
+    },
+
+    _getSearchPreviewPortal: () => {
+        let portal = document.getElementById('searchPreviewPortal');
+        if (!portal) {
+            portal = document.createElement('div');
+            portal.id = 'searchPreviewPortal';
+            portal.className = 'adv-custom-tooltip';
+            portal.style.display = 'none';
+            document.body.appendChild(portal);
+
+            // Ingresso nel portale: annulla la chiusura differita e blocca aperture spurie di nodi sfiorati in diagonale
+            portal.addEventListener('mouseenter', () => {
+                UI._cancelHideSearchPreview();
+                clearTimeout(UI._searchPreviewTimer);
+                UI._searchPreviewTimer = null;
+            });
+
+            portal.addEventListener('mousemove', () => {
+                UI._cancelHideSearchPreview();
+                clearTimeout(UI._searchPreviewTimer);
+                UI._searchPreviewTimer = null;
+            });
+
+            portal.addEventListener('mouseleave', (e) => {
+                if (e.relatedTarget && portal.contains(e.relatedTarget)) return;
+                UI._scheduleHideSearchPreview(220);
+            });
+
+            // Rotella dentro il riquadro: senza Alt scorre le pagine (o le card se pagina singola); con Alt scorre card per card
+            portal.addEventListener('wheel', (e) => {
+                const state = UI._searchPreviewState;
+                if (!state || state.isTitleOnly || !state.entries || state.entries.length <= 1) return;
+
+                e.preventDefault();
+                e.stopPropagation();
+
+                const delta = e.deltaY !== 0 ? e.deltaY : e.deltaX;
+                if (delta === 0) return;
+
+                const step = delta > 0 ? 1 : -1;
+                if (!e.altKey && state.pages && state.pages.length > 1) {
+                    UI._changePreviewPage(state, step, e.clientY);
+                } else {
+                    const curIdx = state.activeEntryIdx >= 0 ? state.activeEntryIdx : 0;
+                    const nextIdx = Math.max(0, Math.min(state.entries.length - 1, curIdx + step));
+                    UI._selectPreviewEntry(state, nextIdx, e.clientY);
+                }
+            }, { passive: false });
+        }
+
+        if (!UI._searchPreviewGlobalListenersReady) {
+            UI._searchPreviewGlobalListenersReady = true;
+
+            document.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape' && UI._searchPreviewState) {
+                    UI._hideSearchPreviewTooltip();
+                }
+            });
+
+            document.addEventListener('mousedown', (e) => {
+                if (!UI._searchPreviewState) return;
+                const target = e.target;
+                if (target && target.closest && (target.closest('#searchPreviewPortal') || target.closest('#treeContainer'))) {
+                    return;
+                }
+                UI._hideSearchPreviewTooltip();
+            });
+        }
+
+        return portal;
+    },
+
+    _changePreviewPage: (state, delta, pointerY = null) => {
+        if (!state || !state.pages || state.pages.length <= 1) return;
+        const targetPageIdx = Math.max(0, Math.min(state.pages.length - 1, state.currentPageIdx + delta));
+        if (targetPageIdx === state.currentPageIdx) return;
+
+        const targetEntryIdx = state.entryItems.findIndex(item => item.pageIdx === targetPageIdx);
+        if (targetEntryIdx !== -1) {
+            UI._selectPreviewEntry(state, targetEntryIdx, pointerY);
+        } else {
+            UI._renderPreviewPage(state, targetPageIdx, pointerY);
+        }
+    },
+
+    _activatePreviewEntry: (state, entry = null, clientX = null, clientY = null) => {
+        if (!state) return;
+
+        if (AppState.searchFilter && typeof UI._saveConsolidatedSearchHistory === 'function') {
+            UI._saveConsolidatedSearchHistory();
+        }
+
+        if (typeof clientX === 'number' && typeof clientY === 'number') {
+            UI._dismissSearchPreviewOnClick(clientX, clientY);
+        } else {
+            UI._hideSearchPreviewTooltip();
+        }
+
+        if (typeof state.chapterHeaderIndex === 'number') {
+            const localMarkOffset = (entry && typeof entry.firstGlobalMarkIdx === 'number')
+                ? entry.firstGlobalMarkIdx
+                : 0;
+            if (typeof UI.jumpToChapterSearchMatch === 'function') {
+                UI.jumpToChapterSearchMatch(state.noteId, state.chapterHeaderIndex, state.chapterAnchorText, localMarkOffset, entry);
+            }
+            return;
+        }
+
+        UI._pendingSearchTarget = null;
+        if (entry && entry.kind && entry.kind !== 'text' && entry.kind !== 'table') {
+            UI._pendingSearchTarget = {
+                noteId: state.noteId,
+                kind: entry.kind,
+                targetIndex: entry.targetIndex,
+                targetId: entry.targetId
+            };
+            if (AppState.currentNoteId === state.noteId) {
+                UI._focusPendingSearchTarget();
+                return;
+            }
+        } else if (entry && typeof entry.firstGlobalMarkIdx === 'number') {
+            AppState._currentHighlightIndex = entry.firstGlobalMarkIdx;
+            if (AppState.currentNoteId === state.noteId && AppState._totalHighlights > 0) {
+                const safeIdx = Math.min(entry.firstGlobalMarkIdx, AppState._totalHighlights - 1);
+                AppState._currentHighlightIndex = safeIdx;
+                AppState._focusHighlight(safeIdx);
+                return;
+            }
+        }
+
+        if (typeof UI.selectNote === 'function') UI.selectNote(state.noteId);
     },
 
     _extractChapterHTMLByIndex: (htmlContent, headerIndex) => {
@@ -603,7 +761,7 @@ Object.assign(UI, {
         rowsHtml += UI._getPreviewKindBadge(lineObj);
 
         const cardEl = document.createElement('div');
-        cardEl.style.cssText = 'position:relative; background:color-mix(in srgb, var(--bg-color) 55%, transparent); border:1px solid var(--border-color); border-radius:6px; padding:8px 10px; transition:border-color 0.1s ease, box-shadow 0.1s ease;';
+        cardEl.style.cssText = 'position:relative; cursor:pointer; background:color-mix(in srgb, var(--bg-color) 55%, transparent); border:1px solid var(--border-color); border-radius:6px; padding:8px 10px; transition:border-color 0.1s ease, box-shadow 0.1s ease;';
         cardEl.innerHTML = rowsHtml;
         return cardEl;
     },
@@ -619,7 +777,7 @@ Object.assign(UI, {
         }
     },
 
-    _renderPreviewPage: (state, pageIdx) => {
+    _renderPreviewPage: (state, pageIdx, pointerY = null) => {
         const { tooltip, cardsContainer, footerEl, pages, totalEntries } = state;
         const pageCards = pages[pageIdx] || [];
 
@@ -641,8 +799,22 @@ Object.assign(UI, {
             }
         }
 
-        // Riallinea il bordo inferiore del tooltip per evitare sforamenti dallo schermo al cambio pagina
-        if (state.anchorEl && document.body.contains(state.anchorEl)) {
+        // Cambio pagina tramite rotella sopra il riquadro: adatta top al minimo necessario per mantenere il puntatore dentro il box
+        if (typeof pointerY === 'number') {
+            const newHeight = tooltip.offsetHeight;
+            let newTop = parseFloat(tooltip.style.top);
+            if (isNaN(newTop)) newTop = 10;
+
+            if (pointerY < newTop + 16) {
+                newTop = pointerY - 24;
+            } else if (pointerY > newTop + newHeight - 16) {
+                newTop = pointerY - newHeight + 24;
+            }
+
+            newTop = Math.max(10, Math.min(window.innerHeight - newHeight - 10, newTop));
+            tooltip.style.top = Math.round(newTop) + 'px';
+        } else if (state.anchorEl && document.body.contains(state.anchorEl)) {
+            // Apertura o navigazione dalla sidebar: posizionamento standard ancorato al nodo di origine
             const rect = state.anchorEl.getBoundingClientRect();
             let topPos = rect.top;
             if (topPos + tooltip.offsetHeight > window.innerHeight - 10) {
@@ -652,7 +824,7 @@ Object.assign(UI, {
         }
     },
 
-    _selectPreviewEntry: (state, targetIdx) => {
+    _selectPreviewEntry: (state, targetIdx, pointerY = null) => {
         if (!state || state.isTitleOnly || !state.entryItems || state.entryItems.length === 0) return;
         if (targetIdx < 0 || targetIdx >= state.entryItems.length) return;
         if (targetIdx === state.activeEntryIdx && state.activeCardEl) return;
@@ -665,7 +837,7 @@ Object.assign(UI, {
 
         // Cambia schermata di anteprima solo quando la card attiva appartiene a un'altra pagina
         if (targetItem.pageIdx !== state.currentPageIdx) {
-            UI._renderPreviewPage(state, targetItem.pageIdx);
+            UI._renderPreviewPage(state, targetItem.pageIdx, pointerY);
         }
 
         // Aggiorna in-place esclusivamente lo stile della card precedente e di quella corrente
@@ -682,7 +854,8 @@ Object.assign(UI, {
     },
 
     _showSearchPreviewTooltip: (note, rawFilter, anchorEl, chapterOpts = null) => {
-        const tooltip = document.getElementById('advCustomTooltip');
+        UI._cancelHideSearchPreview();
+        const tooltip = UI._getSearchPreviewPortal();
         if (!tooltip || !anchorEl || !document.body.contains(anchorEl)) return;
 
         const terms = (typeof AppState !== 'undefined' && typeof AppState.parseSearchTerms === 'function')
@@ -815,19 +988,33 @@ Object.assign(UI, {
         const MAX_CARD_CHARS = 520;
 
         const rect = anchorEl.getBoundingClientRect();
-        const rightSpace = window.innerWidth - rect.right - 24;
-        const leftSpace = rect.left - 24;
+        const rightSpace = window.innerWidth - rect.right - 22;
+        const leftSpace = rect.left - 22;
         const useRight = rightSpace >= 260 || rightSpace >= leftSpace;
         const availableWidth = Math.max(260, Math.min(1000, useRight ? rightSpace : leftSpace));
         const maxHeightPx = Math.max(220, Math.floor(window.innerHeight * 0.82));
-        const leftPos = Math.max(10, useRight ? (rect.right + 10) : (rect.left - availableWidth - 10));
+        const leftPos = Math.max(10, useRight ? (rect.right + 8) : (rect.left - availableWidth - 8));
 
-        tooltip.style.cssText = `display: block; visibility: hidden; height: auto; min-height: 0; max-height: ${maxHeightPx}px; overflow: hidden; padding: 10px 14px; box-sizing: border-box; width: ${availableWidth}px; max-width: ${availableWidth}px; position: fixed; top: 10px; left: ${leftPos}px; opacity: 1; transition: none; z-index: 100000; pointer-events: none; line-height: 1.45;`;
+        tooltip.style.cssText = `display: block; visibility: hidden; height: auto; min-height: 0; max-height: ${maxHeightPx}px; overflow: hidden; padding: 10px 14px; box-sizing: border-box; width: ${availableWidth}px; max-width: ${availableWidth}px; position: fixed; top: 10px; left: ${leftPos}px; opacity: 1; transition: none; z-index: 100000; pointer-events: auto; line-height: 1.45;`;
+
+        // Fallback automatico per temi in cui lo stile fosse associato all'ID #advCustomTooltip anziché alla classe .adv-custom-tooltip
+        const csPortal = window.getComputedStyle(tooltip);
+        if (csPortal.backgroundColor === 'rgba(0, 0, 0, 0)' || csPortal.backgroundColor === 'transparent') {
+            const refTooltip = document.getElementById('advCustomTooltip');
+            if (refTooltip) {
+                const csRef = window.getComputedStyle(refTooltip);
+                tooltip.style.backgroundColor = csRef.backgroundColor;
+                tooltip.style.color = csRef.color;
+                tooltip.style.border = csRef.border;
+                tooltip.style.borderRadius = csRef.borderRadius;
+                tooltip.style.boxShadow = csRef.boxShadow;
+            }
+        }
 
         if (matchEntries.length > 0) {
             const headerHintText = typeof I18n !== 'undefined'
                 ? I18n.t('tree.preview_multipage_hint')
-                : 'Alt + Rotella: scorri risultati';
+                : 'Clicca per aprire • Rotella / Alt+Rotella: scorri';
             const multiTermTipText = (!isMultiTerm && typeof I18n !== 'undefined')
                 ? I18n.t('tree.preview_multiterm_tip')
                 : '';
@@ -847,7 +1034,22 @@ Object.assign(UI, {
                 if (footerEl) footerEl.style.display = 'flex';
             }
 
-            const cardElements = matchEntries.map((entry) => UI._createPreviewCardElement(entry, lines, terms, isMultiTerm));
+            const cardElements = matchEntries.map((entry, globalIdx) => {
+                const cardEl = UI._createPreviewCardElement(entry, lines, terms, isMultiTerm);
+                cardEl.addEventListener('mouseenter', () => {
+                    if (UI._searchPreviewState) {
+                        UI._selectPreviewEntry(UI._searchPreviewState, globalIdx);
+                    }
+                });
+                cardEl.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (UI._searchPreviewState) {
+                        UI._activatePreviewEntry(UI._searchPreviewState, entry, e.clientX, e.clientY);
+                    }
+                });
+                return cardEl;
+            });
 
             const paginateCards = () => {
                 cardsContainer.innerHTML = '';
@@ -884,6 +1086,7 @@ Object.assign(UI, {
                 noteId: note.id,
                 previewKey,
                 chapterHeaderIndex: isChapterPreview ? chapterOpts.headerIndex : null,
+                chapterAnchorText: isChapterPreview ? (chapterOpts.anchorText || '') : '',
                 isTitleOnly: false,
                 anchorEl,
                 tooltip,
@@ -924,7 +1127,14 @@ Object.assign(UI, {
                 return;
             }
 
-            tooltip.innerHTML = `<div style="width:100%; white-space:normal; font-size:0.78rem; line-height:1.45; opacity:0.85;">${headLines.join('<br>')}</div>`;
+            tooltip.innerHTML = `<div style="width:100%; white-space:normal; font-size:0.78rem; line-height:1.45; opacity:0.85; cursor:pointer;">${headLines.join('<br>')}</div>`;
+            tooltip.firstElementChild.onclick = (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (UI._searchPreviewState) {
+                    UI._activatePreviewEntry(UI._searchPreviewState, null, e.clientX, e.clientY);
+                }
+            };
 
             let topPos = rect.top;
             if (topPos + tooltip.offsetHeight > window.innerHeight - 10) {
@@ -937,6 +1147,7 @@ Object.assign(UI, {
                 noteId: note.id,
                 previewKey,
                 chapterHeaderIndex: isChapterPreview ? chapterOpts.headerIndex : null,
+                chapterAnchorText: isChapterPreview ? (chapterOpts.anchorText || '') : '',
                 isTitleOnly: true,
                 anchorEl,
                 tooltip
@@ -947,12 +1158,7 @@ Object.assign(UI, {
     _hideSearchPreviewTooltip: () => {
         clearTimeout(UI._searchPreviewTimer);
         UI._searchPreviewTimer = null;
-        UI._searchPreviewState = null;
-        const tooltip = document.getElementById('advCustomTooltip');
-        if (tooltip) {
-            tooltip.style.cssText = '';
-            tooltip.innerHTML = '';
-        }
+        UI._hidePortalOnly();
     },
 
     _dismissSearchPreviewOnClick: (clientX, clientY) => {

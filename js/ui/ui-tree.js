@@ -13,7 +13,7 @@
  * - Pillola estesa in sovraimpressione per titoli e capitoli (TOC) troncati nella sidebar, con ritrazione immediata
  *   al passaggio sul pulsante '+' o all'uscita dal pannello laterale e allineamento esatto al pixel.
  * - TOC dinamico per capitoli H1, H2, H3 (scrollToHeader) con micro-pillole numeriche basate sui blocchi di occorrenza,
- *   anteprima contestuale su hover (250ms) e salto diretto all'occorrenza selezionata (jumpToChapterSearchMatch).
+ *   anteprima interattiva con Hover Bridge su hover (220ms) e salto diretto all'occorrenza selezionata (jumpToChapterSearchMatch).
  * - Evidenziazione del nodo attivo nella sidebar (highlightTreeNode).
  * - Feedback esplicito e pulsanti di reset quando ricerca e filtri tag non producono riscontri.
  * - Ricorsione gerarchica sui figli delle record note con ereditarietà dell'icona verde di database.
@@ -264,7 +264,7 @@ Object.assign(UI, {
         const container = document.getElementById('treeContainer');
         if (!container) return;
 
-        // Ascolto ALT + Rotella del mouse per scorrere le occorrenze/pagine nell'anteprima della ricerca
+        // Ascolto ALT + Rotella del mouse per scorrere le occorrenze/pagine nell'anteprima della ricerca dalla sidebar
         if (!container._hasPreviewWheelHandler) {
             container._hasPreviewWheelHandler = true;
             container.addEventListener('wheel', (e) => {
@@ -286,14 +286,26 @@ Object.assign(UI, {
             }, { passive: false });
         }
 
-        // Chiusura immediata della pillola titolo su scroll o uscita dal contenitore laterale
+        // Chiusura della pillola titolo e dell'anteprima su scroll o uscita dal contenitore laterale (con grazia per Hover Bridge)
         if (!container._hasTitlePillScrollHandler) {
             container._hasTitlePillScrollHandler = true;
             container.addEventListener('scroll', () => {
                 UI._hideTitleOverflowPill();
+                if (UI._searchPreviewState) {
+                    UI._hideSearchPreviewTooltip();
+                }
             }, { passive: true });
-            container.addEventListener('mouseleave', () => {
+            container.addEventListener('mouseleave', (e) => {
                 UI._hideTitleOverflowPill();
+                const portal = document.getElementById('searchPreviewPortal');
+                if (portal && e.relatedTarget && (e.relatedTarget === portal || portal.contains(e.relatedTarget))) {
+                    return;
+                }
+                if (UI._searchPreviewState || UI._searchPreviewTimer) {
+                    clearTimeout(UI._searchPreviewTimer);
+                    UI._searchPreviewTimer = null;
+                    UI._scheduleHideSearchPreview(260);
+                }
             });
         }
 
@@ -715,16 +727,14 @@ Object.assign(UI, {
                 UI._hideTitleOverflowPill();
                 if (hasTerms) UI._saveConsolidatedSearchHistory();
 
-                UI._pendingSearchTarget = null;
-                let targetMarkIdx = null;
-                let activeEntry = null;
                 if (hasSearchPreview && UI._searchPreviewState && UI._searchPreviewState.noteId === node.id && UI._searchPreviewState.chapterHeaderIndex === null) {
                     const st = UI._searchPreviewState;
-                    if (st.activeEntryIdx >= 0 && st.entries && st.entries[st.activeEntryIdx]) {
-                        activeEntry = st.entries[st.activeEntryIdx];
-                        if (typeof activeEntry.firstGlobalMarkIdx === 'number') {
-                            targetMarkIdx = activeEntry.firstGlobalMarkIdx;
-                        }
+                    const activeEntry = (st.activeEntryIdx >= 0 && st.entries && st.entries[st.activeEntryIdx])
+                        ? st.entries[st.activeEntryIdx]
+                        : null;
+                    if (activeEntry) {
+                        UI._activatePreviewEntry(st, activeEntry, e.clientX, e.clientY);
+                        return;
                     }
                 }
 
@@ -732,27 +742,7 @@ Object.assign(UI, {
                     UI._dismissSearchPreviewOnClick(e.clientX, e.clientY);
                 }
 
-                if (activeEntry && activeEntry.kind && activeEntry.kind !== 'text' && activeEntry.kind !== 'table') {
-                    UI._pendingSearchTarget = {
-                        noteId: node.id,
-                        kind: activeEntry.kind,
-                        targetIndex: activeEntry.targetIndex,
-                        targetId: activeEntry.targetId
-                    };
-                    if (AppState.currentNoteId === node.id) {
-                        UI._focusPendingSearchTarget();
-                        return;
-                    }
-                } else if (targetMarkIdx !== null) {
-                    AppState._currentHighlightIndex = targetMarkIdx;
-                    if (AppState.currentNoteId === node.id && AppState._totalHighlights > 0) {
-                        const safeIdx = Math.min(targetMarkIdx, AppState._totalHighlights - 1);
-                        AppState._currentHighlightIndex = safeIdx;
-                        AppState._focusHighlight(safeIdx);
-                        return;
-                    }
-                }
-
+                UI._pendingSearchTarget = null;
                 if (typeof UI.selectNote !== 'undefined') UI.selectNote(node.id);
             }
         };
@@ -836,7 +826,14 @@ Object.assign(UI, {
             content.onmouseenter = (e) => {
                 UI._hideTitleOverflowPill();
                 if (e.target.closest('.node-add-btn, .toggle-btn')) {
-                    UI._hideSearchPreviewTooltip();
+                    clearTimeout(UI._searchPreviewTimer);
+                    UI._searchPreviewTimer = null;
+                    UI._scheduleHideSearchPreview(260);
+                    return;
+                }
+                const st = UI._searchPreviewState;
+                if (st && st.noteId === node.id && st.chapterHeaderIndex === null) {
+                    UI._cancelHideSearchPreview();
                     return;
                 }
                 if (UI._isSearchPreviewDismissed(e.clientX, e.clientY)) return;
@@ -844,28 +841,36 @@ Object.assign(UI, {
                 UI._searchPreviewTimer = setTimeout(() => {
                     UI._searchPreviewTimer = null;
                     UI._showSearchPreviewTooltip(node, rawFilter, content);
-                }, 250);
+                }, 220);
             };
             content.onmousemove = (e) => {
                 if (e.target.closest('.node-add-btn, .toggle-btn')) {
-                    UI._hideSearchPreviewTooltip();
+                    clearTimeout(UI._searchPreviewTimer);
+                    UI._searchPreviewTimer = null;
+                    UI._scheduleHideSearchPreview(260);
                     return;
                 }
                 if (UI._isSearchPreviewDismissed(e.clientX, e.clientY)) return;
 
                 const st = UI._searchPreviewState;
-                if ((!st || st.noteId !== node.id || st.chapterHeaderIndex !== null) && !UI._searchPreviewTimer) {
+                if (st && st.noteId === node.id && st.chapterHeaderIndex === null) {
+                    UI._cancelHideSearchPreview();
+                    return;
+                }
+                if (!UI._searchPreviewTimer) {
                     UI._searchPreviewTimer = setTimeout(() => {
                         UI._searchPreviewTimer = null;
                         UI._showSearchPreviewTooltip(node, rawFilter, content);
-                    }, 250);
+                    }, 220);
                 }
             };
             content.onmouseleave = (e) => {
                 UI._hideTitleOverflowPill();
                 if (e.relatedTarget && content.contains(e.relatedTarget)) return;
                 UI._searchPreviewDismissPos = null;
-                UI._hideSearchPreviewTooltip();
+                clearTimeout(UI._searchPreviewTimer);
+                UI._searchPreviewTimer = null;
+                UI._scheduleHideSearchPreview(260);
             };
         } else {
             content.onmouseleave = () => {
@@ -933,6 +938,7 @@ Object.assign(UI, {
         addBtn.onclick = (e) => {
             e.stopPropagation();
             UI._hideTitleOverflowPill();
+            UI._hideSearchPreviewTooltip();
             node.expanded = true;
             if (typeof UI.addNote !== 'undefined') UI.addNote(node.id);
         };
@@ -987,28 +993,39 @@ Object.assign(UI, {
                     if (matchCount > 0 && hasTerms) {
                         tocEl.onmouseenter = (e) => {
                             UI._hideTitleOverflowPill();
+                            const st = UI._searchPreviewState;
+                            if (st && st.noteId === node.id && st.chapterHeaderIndex === hIndex) {
+                                UI._cancelHideSearchPreview();
+                                return;
+                            }
                             if (UI._isSearchPreviewDismissed(e.clientX, e.clientY)) return;
                             clearTimeout(UI._searchPreviewTimer);
                             UI._searchPreviewTimer = setTimeout(() => {
                                 UI._searchPreviewTimer = null;
-                                UI._showSearchPreviewTooltip(node, rawFilter, tocEl, { headerIndex: hIndex });
-                            }, 250);
+                                UI._showSearchPreviewTooltip(node, rawFilter, tocEl, { headerIndex: hIndex, anchorText: hText });
+                            }, 220);
                         };
                         tocEl.onmousemove = (e) => {
                             if (UI._isSearchPreviewDismissed(e.clientX, e.clientY)) return;
                             const st = UI._searchPreviewState;
-                            if ((!st || st.noteId !== node.id || st.chapterHeaderIndex !== hIndex) && !UI._searchPreviewTimer) {
+                            if (st && st.noteId === node.id && st.chapterHeaderIndex === hIndex) {
+                                UI._cancelHideSearchPreview();
+                                return;
+                            }
+                            if (!UI._searchPreviewTimer) {
                                 UI._searchPreviewTimer = setTimeout(() => {
                                     UI._searchPreviewTimer = null;
-                                    UI._showSearchPreviewTooltip(node, rawFilter, tocEl, { headerIndex: hIndex });
-                                }, 250);
+                                    UI._showSearchPreviewTooltip(node, rawFilter, tocEl, { headerIndex: hIndex, anchorText: hText });
+                                }, 220);
                             }
                         };
                         tocEl.onmouseleave = (e) => {
                             UI._hideTitleOverflowPill();
                             if (e.relatedTarget && tocEl.contains(e.relatedTarget)) return;
                             UI._searchPreviewDismissPos = null;
-                            UI._hideSearchPreviewTooltip();
+                            clearTimeout(UI._searchPreviewTimer);
+                            UI._searchPreviewTimer = null;
+                            UI._scheduleHideSearchPreview(260);
                         };
                     } else {
                         tocEl.onmouseenter = () => UI._showTocOverflowPill(tocEl);
@@ -1102,7 +1119,7 @@ Object.assign(UI, {
             }, 1200);
         };
 
-        // Se l'utente ha selezionato con ALT+Rotella un elemento speciale/nascosto del capitolo
+        // Se l'utente ha selezionato con ALT+Rotella o click un elemento speciale/nascosto del capitolo
         if (activeEntry && activeEntry.kind && activeEntry.kind !== 'text' && activeEntry.kind !== 'table') {
             let specialEl = null;
             if (activeEntry.targetId) {

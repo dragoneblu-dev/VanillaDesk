@@ -179,7 +179,7 @@ const AdvancedPivot = {
 
     createOrUpdate: (tableId, sourceId, groupByArr, aggregations, title = null, chartConfig = null) => {
         const sourceState = AdvancedTable.getTableState(sourceId);
-        if (!sourceState) return;
+        if (!sourceState) return null;
 
         let pivotState = {
             title: title || (I18n.t('adv_pivot.title_prefix') + (sourceState.title || I18n.t('editor.database'))),
@@ -255,6 +255,7 @@ const AdvancedPivot = {
         AdvancedTable.setState(tableId, pivotState);
         AdvancedPivot.render(tableId);
         Store.triggerAutoSave();
+        return tableId;
     },
 
     buildTimeSeriesChartData: (tableId) => {

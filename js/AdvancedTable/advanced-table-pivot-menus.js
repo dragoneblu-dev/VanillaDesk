@@ -16,6 +16,7 @@
  * limite Top-N + Altri, opzione beginAtZero e scala 100% per grafici impilati.
  * FEAT VISUAL ICON CONTROLS: Sostituzione dei dropdown di Ordine, Legenda e Altezza con selettori
  * visivi ad icone SVG dotati di tooltip, griglia palette responsive (2/3 colonne) e visibilità contestuale per Ciambella/Stacking.
+ * FEAT AUTO-FOCUS TITLE ON CREATE: Selezione automatica del titolo del widget alla creazione fisica di una vista collegata o pivot.
  */
 
 const AdvancedPivotMenus = {
@@ -42,6 +43,29 @@ const AdvancedPivotMenus = {
         timeWindow: 'auto',
         fillTimeGaps: true
     }),
+
+    _focusWidgetTitle: (tableId) => {
+        if (!tableId) return;
+        setTimeout(() => {
+            const wrapperEl = document.getElementById(tableId);
+            const titleEl = wrapperEl ? wrapperEl.querySelector('.widget-title, .adv-table-title') : null;
+            if (titleEl && titleEl.getAttribute('contenteditable') === 'true') {
+                if (titleEl.scrollIntoView) {
+                    titleEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                }
+                titleEl.focus();
+                try {
+                    const currentSel = window.getSelection();
+                    if (currentSel) {
+                        const range = document.createRange();
+                        range.selectNodeContents(titleEl);
+                        currentSel.removeAllRanges();
+                        currentSel.addRange(range);
+                    }
+                } catch (_) {}
+            }
+        }, 60);
+    },
 
     openOptions: (e, tableId) => {
         if (e) e.stopPropagation();
@@ -1253,6 +1277,7 @@ const AdvancedPivotMenus = {
         UI.closeDrawer();
         AdvancedTable.renderTable(tableId);
         Store.triggerAutoSave();
+        AdvancedPivotMenus._focusWidgetTitle(tableId);
     },
 
     populateSelectors: () => {

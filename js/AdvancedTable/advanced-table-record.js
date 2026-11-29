@@ -7,7 +7,7 @@
  * Risoluzione corretta tramite il metodo del Core.
  * Rendering e navigazione della colonna 'note_link' (Collegamento a Nota).
  * Utilizzo universale di AdvancedTable.getFormatDisplayValue.
- * DUPLICATE RECORD (CLONE ROW): Pulsante 'Duplica Record' nel footer del drawer.
+ * DUPLICATE RECORD (CLONE ROW): Pulsante icona 'Duplica Record' nel footer del drawer.
  * CONTEXT HEADER & BANNER: Intestazione drawer arricchita con il Titolo del Database di appartenenza
  * e banner informativo esplicito quando si visualizza un record collegato proveniente da un'altra tabella.
  * RECORD BUTTON MACRO: Rendering nativo del pulsante interattivo eseguibile per colonne di tipo 'button'.
@@ -697,11 +697,12 @@ Object.assign(AdvancedTable, {
             } else {
                 html += `<div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">`;
                 
-                // Bottone Duplica Record (Clone Row) - solo se non stiamo consultando un record esterno in sola lettura
+                // Bottone icona Duplica Record (Clone Row) - solo se non stiamo consultando un record esterno in sola lettura
                 if (!isReadOnlyForced) {
+                    const dupIcon = (typeof Icons !== 'undefined' && Icons.duplicate) ? Icons.duplicate : Icons.clipboard;
                     html += `
-                        <button class="adv-add-btn" style="border: 1px solid var(--border-color); background: var(--bg-color); font-weight:500;" onclick="AdvancedTable.duplicateRecord('${tableId}', '${rowId}')">
-                            <span style="margin-right:5px; display:inline-flex; align-items:center;">${Icons.clipboard}</span> ${I18n.t('adv_record.duplica_record')}
+                        <button class="adv-add-btn" style="border: 1px solid var(--border-color); background: var(--bg-color); padding: 6px 8px;" title="${I18n.t('adv_record.duplica_record')}" onclick="AdvancedTable.duplicateRecord('${tableId}', '${rowId}')">
+                            <span style="display:inline-flex; align-items:center;">${dupIcon}</span>
                         </button>
                     `;
                 }
