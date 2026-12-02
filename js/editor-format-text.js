@@ -180,6 +180,8 @@ Object.assign(Editor, {
         let subHeadingTag = null; // 'h2', 'h3', 'h4', 'h5', 'h6'
         let isQuote = false;
         let isCustomFont = false;
+        let isHighlight = false;
+        let isTextColor = false;
         let activeListType = null;
 
         if (sel && sel.rangeCount > 0) {
@@ -205,6 +207,19 @@ Object.assign(Editor, {
 
             const span = node ? node.closest('span[class*="ff-"], span[class*="fs-"]') : null;
             if (span) isCustomFont = true;
+
+            let currColorNode = node;
+            while (currColorNode && currColorNode.id !== 'noteContent' && currColorNode !== document.body) {
+                if (currColorNode.classList) {
+                    if (currColorNode.classList.contains('adv-select-pill')) break;
+                    for (const cls of currColorNode.classList) {
+                        if (/^hl-(u-)?c\d+$/.test(cls)) isHighlight = true;
+                        if (/^tx-c\d+$/.test(cls)) isTextColor = true;
+                    }
+                }
+                if (isHighlight && isTextColor) break;
+                currColorNode = currColorNode.parentNode;
+            }
 
             // Rilevamento contestuale del tipo di elenco attivo
             const checklist = node ? node.closest('ul.adv-checklist') : null;
@@ -249,6 +264,8 @@ Object.assign(Editor, {
 
         toggleBtn('btnFormatQuote', isQuote);
         toggleBtn('btnFormatTMenu', isCustomFont);
+        toggleBtn('btnColorHlMain', isHighlight);
+        toggleBtn('btnColorTxMain', isTextColor);
 
         // Aggiornamento visivo dell'icona, del tooltip e dello stato per lo Split-Button degli elenchi
         const btnList = document.getElementById('btnListMenu');

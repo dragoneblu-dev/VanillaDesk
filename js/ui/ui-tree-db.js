@@ -314,14 +314,20 @@ Object.assign(UI, {
         const toggle = document.createElement('div');
         toggle.className = 'toggle-btn';
         
-        const shouldBeExpanded = dbState.expandedInTree || forceExpandBecauseOfMatch || (forceExpandForActiveNote && hasMatchChild);
+        const isCollapsedBySearch = isFiltering && UI._searchCollapsedNodes && UI._searchCollapsedNodes.has(dbId);
+        const shouldBeExpanded = !isCollapsedBySearch && (dbState.expandedInTree || forceExpandBecauseOfMatch || (forceExpandForActiveNote && hasMatchChild));
 
         if (childElements.length > 0) {
             if (shouldBeExpanded) toggle.classList.add('expanded');
             toggle.innerHTML = Icons.chevronRight;
             toggle.onclick = (e) => {
                 e.stopPropagation();
-                dbState.expandedInTree = !dbState.expandedInTree;
+                if (isFiltering && UI._searchCollapsedNodes) {
+                    if (UI._searchCollapsedNodes.has(dbId)) UI._searchCollapsedNodes.delete(dbId);
+                    else UI._searchCollapsedNodes.add(dbId);
+                } else {
+                    dbState.expandedInTree = !dbState.expandedInTree;
+                }
                 UI.renderTree();
             };
         } else {

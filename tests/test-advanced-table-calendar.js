@@ -2,11 +2,11 @@
  * tests/test-advanced-table-calendar.js
  * Suite Modulare di Collaudo Unitario e di Integrazione.
  * Modulo testato: advanced-table-calendar
- * Conteggio test case: 16
+ * Conteggio test case: 15
  * Generato automaticamente il: 2026-09-25 11:19:11
  */
 
-describe("AdvancedTable Calendar: Mese, Settimana, Giorno & Heatmap (16 Test)", () => {
+describe("AdvancedTable Calendar: Mese, Settimana, Giorno & Heatmap (advanced-table-calendar.js)", () => {
 
     test("AdvancedCalendar: navigate modifica la data focus in base alla modalità", () => {
             const baseMs = new Date(2026, 4, 15).getTime(); // 15 Maggio 2026
@@ -85,35 +85,20 @@ describe("AdvancedTable Calendar: Mese, Settimana, Giorno & Heatmap (16 Test)", 
             Assert.strictEqual(focused.getFullYear(), now.getFullYear());
         });
 
-    test("Calendar: toggleLegendFilter aggiunge e rimuove i filtri categoria", () => {
-            const tableId = 'db_cal_legend';
+    test("Calendar: setColorCol aggiorna calendarColorCol nello stato del database", () => {
+            const tableId = 'db_cal_color_col';
             AppState.databases[tableId] = {
                 id: tableId,
-                calendarLegendFilter: ['Urgente'],
-                columns: [{ id: 'c_d', type: 'date' }],
+                calendarColorCol: null,
+                columns: [{ id: 'c_d', type: 'date' }, { id: 'c_s', type: 'select' }],
                 rows: []
             };
 
-            // Rimuove 'Urgente'
-            AdvancedCalendar.toggleLegendFilter(tableId, 'Urgente');
-            Assert.strictEqual(AppState.databases[tableId].calendarLegendFilter.length, 0);
+            AdvancedCalendar.setColorCol(tableId, 'c_s');
+            Assert.strictEqual(AppState.databases[tableId].calendarColorCol, 'c_s');
 
-            // Aggiunge 'Revisione'
-            AdvancedCalendar.toggleLegendFilter(tableId, 'Revisione');
-            Assert.deepEqual(AppState.databases[tableId].calendarLegendFilter, ['Revisione']);
-        });
-
-    test("Calendar: clearLegendFilter azzera completamente l'array dei filtri visivi", () => {
-            const tableId = 'db_cal_legend_clr';
-            AppState.databases[tableId] = {
-                id: tableId,
-                calendarLegendFilter: ['Tag1', 'Tag2', 'Tag3'],
-                columns: [{ id: 'c_d', type: 'date' }],
-                rows: []
-            };
-
-            AdvancedCalendar.clearLegendFilter(tableId);
-            Assert.deepEqual(AppState.databases[tableId].calendarLegendFilter, []);
+            AdvancedCalendar.setColorCol(tableId, '__none__');
+            Assert.strictEqual(AppState.databases[tableId].calendarColorCol, '__none__');
         });
 
     test("Calendar: changeMode aggiorna calendarMode nello stato del database", () => {

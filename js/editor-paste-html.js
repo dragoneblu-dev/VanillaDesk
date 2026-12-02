@@ -2,10 +2,13 @@
  * editor-paste-html.js
  * Sottomodulo di Editor.
  * Sanificazione profonda Rich Text HTML e inserimento DOM con fusione continua dei paragrafi:
- * - Riuso immediato delle immagini interne di VanillaDesk (via data-image-ref esistente o blob presente in Editor.imageCache).
+ * - Riuso immediato delle immagini interne di VanillaDesk (via data-image-ref esistente o blob presente in Editor.imageCache)
+ *   preservando dimensioni, allineamento, alt e onerror anche dopo cleanDOMTree.
  * - Acquisizione e salvataggio fisico immagini incorporate da HTML/RTF/Web (_sanitizePastedHTML).
+ * - Re-idratazione corretta di tutti i widget (Database, Pivot, Diario, Codice, Pulsanti, Colonne, Citazioni, Video, Audio, Tabelle Semplici)
+ *   con fallback sul DOM clonato per i blocchi di codice e rigenerazione ID univoci per segnalibri.
  * - Pulizia tag proprietari Office/Google Docs, conversione semantica stili e incapsulamento tabelle.
- * - Motore di inserimento DOM con fusione continua di testa e coda e ripristino esatto del cursore (_insertCleanedHTML).
+ * - Motore di inserimento DOM con fusione continua di testa/coda, preservazione di intestazioni/citazioni vuote e ripristino esatto del cursore (_insertCleanedHTML).
  */
 
 Object.assign(Editor, {
@@ -155,7 +158,11 @@ Object.assign(Editor, {
         });
 
         // FASE 0: RIMOZIONE TAG INTRUSIVI E PROPRIETARI OFFICE
-        doc.querySelectorAll('script, style, meta, link, iframe, object, embed, noscript, o\\:p, o-p, w\\:sdt').forEach(el => el.remove());
+        doc.querySelectorAll('script, style, meta, link, iframe, object, embed, noscript, o\\:p, o-p, w\\:sdt').forEach(el => {
+            // Preserva gli iframe video YouTube appartenenti ai widget copiati
+            if (el.tagName === 'IFRAME' && el.closest('.widget-type-video')) return;
+            el.remove();
+        });
 
         Array.from(doc.body.querySelectorAll('*')).forEach(el => {
             const t = el.tagName.toUpperCase();
@@ -207,30 +214,112 @@ Object.assign(Editor, {
         // FASE 0.8: Conversione elenchi Word in <ol> e <ul>
         Editor._convertWordListsToHTML(doc.body);
 
-        // Re-idratazione ID widget incollati
-        doc.querySelectorAll(WidgetManager.blockSelector).forEach(wrapper => {
-            const oldId = wrapper.id;
-            const type = wrapper.getAttribute('data-widget-type');
+        // Rigenerazione ID univoci per segnalibri copiati/incollati
+        doc.querySelectorAll('.adv-bookmark-marker').forEach(bkm => {
+            bkm.id = 'bkm_' + Store.generateId();
+        });
 
-            if (type === 'simple-table' || wrapper.classList.contains('simple-table-wrapper')) {
+        // Re-idratazione ID widget incollati con preservazione dei widget basati su markup DOM
+        doc.querySelectorAll(WidgetManager.blockSelector).forEach(wrapper => {
+            if (wrapper.parentElement && wrapper.parentElement.closest('.block-citation')) return;
+
+            const oldId = wrapper.id;
+            let type = wrapper.getAttribute('data-widget-type');
+            if (!type) {
+                if (wrapper.classList.contains('simple-table-wrapper')) type = 'simple-table';
+                else if (wrapper.classList.contains('adv-journal-wrapper')) type = 'journal';
+                else if (wrapper.classList.contains('code-wrapper')) type = 'code';
+                else if (wrapper.classList.contains('adv-action-button-wrapper')) type = 'buttonbar';
+                else if (wrapper.classList.contains('block-citation')) type = 'citation';
+                else if (wrapper.classList.contains('widget-type-columns')) type = 'columns';
+                else if (wrapper.classList.contains('widget-type-video')) type = 'video';
+                else if (wrapper.classList.contains('widget-type-audio')) type = 'audio';
+                else type = 'database';
+            }
+
+            if (type === 'simple-table') {
                 wrapper.id = 'stbl_' + Store.generateId();
                 return;
             }
 
-            const isJournal = wrapper.classList.contains('adv-journal-wrapper');
-            const prefix = isJournal ? 'adv_journal_' : 'adv_tbl_';
-            const newId = prefix + Store.generateId();
+            const prefixMap = {
+                journal: 'adv_journal_',
+                code: 'adv_code_',
+                buttonbar: 'adv_btnbar_',
+                columns: 'adv_cols_',
+                citation: 'cit_',
+                video: 'adv_vid_',
+                audio: 'adv_aud_',
+                pivot: 'adv_tbl_',
+                database: 'adv_tbl_'
+            };
+            const newId = (prefixMap[type] || 'adv_tbl_') + Store.generateId();
             wrapper.id = newId;
+
+            // Ripristina i nodi di servizio dell'header se rimossi in copia per i widget che conservano il DOM
+            if (type === 'video' || type === 'audio' || type === 'citation' || type === 'columns') {
+                const hdr = wrapper.querySelector(':scope > .widget-header');
+                if (hdr) {
+                    if (!hdr.querySelector('.widget-options-btn')) {
+                        const optBtn = doc.createElement('span');
+                        optBtn.className = 'widget-options-btn adv-drag-handle';
+                        optBtn.style.display = 'none';
+                        if (typeof Icons !== 'undefined') optBtn.innerHTML = Icons.dotsVertical;
+                        hdr.insertBefore(optBtn, hdr.firstChild);
+                    }
+                    if (!hdr.querySelector('.widget-drag-handle')) {
+                        const dragH = doc.createElement('span');
+                        dragH.className = 'widget-drag-handle adv-drag-handle';
+                        dragH.setAttribute('draggable', 'true');
+                        dragH.style.display = 'none';
+                        if (typeof Icons !== 'undefined') dragH.innerHTML = Icons.dragHandle;
+                        hdr.insertBefore(dragH, hdr.firstChild);
+                    }
+                    if (!hdr.querySelector('.widget-tools')) {
+                        const tools = doc.createElement('div');
+                        tools.className = 'widget-tools adv-tools';
+                        tools.style.flexShrink = '0';
+                        hdr.appendChild(tools);
+                    }
+                }
+                if (type === 'citation' && !wrapper.querySelector('.citation-body')) {
+                    const bodyDiv = doc.createElement('div');
+                    bodyDiv.className = 'widget-body citation-body adv-scroll-container editor-content';
+                    wrapper.appendChild(bodyDiv);
+                }
+            }
+
+            if (type === 'video' || type === 'audio' || type === 'citation') {
+                return;
+            }
 
             if (AppState.databases && AppState.databases[oldId]) {
                 let stateClone = JSON.parse(JSON.stringify(AppState.databases[oldId]));
-                if (!isJournal && !stateClone.isPivot && !stateClone.isLinkedView) {
+                if (type === 'database' && !stateClone.isPivot && !stateClone.isLinkedView) {
                     stateClone.title = (stateClone.title || "Database") + " (Copia)";
                 }
                 AppState.databases[newId] = stateClone;
+            } else if (type === 'code') {
+                // Fallback dal DOM clonato se l'originale non è in RAM (es. copia da altra sessione/istanza)
+                const preEl = wrapper.querySelector('pre.code-content');
+                const titleEl = wrapper.querySelector('.widget-title');
+                const lang = preEl ? (preEl.getAttribute('data-language') || 'none') : 'none';
+                let rawCode = '';
+                if (preEl) {
+                    rawCode = typeof Editor._getRawText === 'function' ? Editor._getRawText(preEl) : (preEl.textContent || '');
+                    if (rawCode.endsWith('\n')) rawCode = rawCode.slice(0, -1);
+                }
+                if (!AppState.databases) AppState.databases = {};
+                AppState.databases[newId] = {
+                    title: (titleEl && titleEl.textContent.trim()) || I18n.t('code_widget.default_title'),
+                    language: lang,
+                    content: rawCode
+                };
             }
             wrapper.removeAttribute('data-state');
-            wrapper.innerHTML = ''; 
+            if (type !== 'columns') {
+                wrapper.innerHTML = '';
+            }
         });
 
         // FASE 1: Conversione semantica stili di testo
@@ -417,10 +506,36 @@ Object.assign(Editor, {
             });
         });
 
+        // Preserva dimensioni, allineamento e metadati delle immagini prima della pulizia di cleanDOMTree
+        const imgLayoutBackup = new Map();
+        const safeImgProps = ['width', 'max-width', 'height', 'float', 'display', 'margin', 'margin-left', 'margin-right', 'margin-top', 'margin-bottom'];
+        doc.querySelectorAll('img').forEach(img => {
+            const keptStyles = [];
+            safeImgProps.forEach(prop => {
+                const val = img.style ? img.style.getPropertyValue(prop) : '';
+                if (!val) return;
+                if (prop === 'display' && val !== 'block' && val !== 'inline-block') return;
+                keptStyles.push(`${prop}: ${val}`);
+            });
+            imgLayoutBackup.set(img, {
+                alt: img.getAttribute('alt'),
+                style: keptStyles.join('; '),
+                hasRef: img.hasAttribute('data-image-ref')
+            });
+        });
+
         // FASE 4: SANIFICAZIONE PROFONDA UNIFICATA (Editor.cleanDOMTree normalizza anche i <br> in <p>)
         if (typeof Editor !== 'undefined' && typeof Editor.cleanDOMTree === 'function') {
             Editor.cleanDOMTree(doc.body);
         }
+
+        // Ripristina le proprietà di layout sicure e l'handler onerror sulle immagini sopravvissute
+        imgLayoutBackup.forEach((meta, img) => {
+            if (!doc.body.contains(img)) return;
+            if (meta.alt) img.setAttribute('alt', meta.alt);
+            if (meta.style) img.setAttribute('style', meta.style);
+            if (meta.hasRef) img.setAttribute('onerror', 'Editor.handleImageError(this)');
+        });
 
         // PULIZIA SELETTIVA DEI SOLI LINK FANTASMA VERAMENTE VUOTI:
         // Rimuove esclusivamente i tag <a> che non contengono testo e non contengono immagini/media
@@ -688,18 +803,53 @@ Object.assign(Editor, {
                                        !!targetBlock.querySelector('img, audio, iframe, input, svg, .adv-widget-shell, .adv-inline-shell');
 
                 if (!hasHeadContent && !hasTailContent) {
-                    // Blocco ospite vuoto: sostituisce interamente con i nuovi blocchi
-                    const frag = document.createDocumentFragment();
-                    let lastInsertedBlock = null;
-                    normalizedBlocks.forEach(b => {
-                        const adapted = adaptBlockForParent(b);
-                        frag.appendChild(adapted);
-                        lastInsertedBlock = adapted;
-                    });
-                    targetBlock.parentNode.replaceChild(frag, targetBlock);
-                    if (lastInsertedBlock) {
+                    // Blocco ospite vuoto: preserva il tag H1-H6 o BLOCKQUOTE se il contenuto incollato è compatibile
+                    const isHostHeading = /^H[1-6]$/i.test(targetBlock.tagName);
+                    const isHostQuote = targetBlock.tagName === 'BLOCKQUOTE';
+                    const hasProtectedWidget = normalizedBlocks.some(b => b.classList && (b.classList.contains('adv-widget-shell') || b.classList.contains('simple-table-wrapper')));
+
+                    if (isHostHeading && normalizedBlocks.length > 0 && ['P', 'DIV'].includes(normalizedBlocks[0].tagName) && isMergeableTextBlock(normalizedBlocks[0])) {
+                        const firstBlock = normalizedBlocks.shift();
+                        targetBlock.innerHTML = '';
+                        targetBlock.appendChild(extractInlineContent(firstBlock));
+                        if (targetBlock.childNodes.length === 0) targetBlock.innerHTML = '<br>';
+
+                        if (normalizedBlocks.length === 0) {
+                            caretTargetNode = targetBlock;
+                            caretPositionMode = 'end';
+                        } else {
+                            const frag = document.createDocumentFragment();
+                            let lastInsertedBlock = null;
+                            normalizedBlocks.forEach(b => {
+                                frag.appendChild(b);
+                                lastInsertedBlock = b;
+                            });
+                            targetBlock.parentNode.insertBefore(frag, targetBlock.nextSibling);
+                            caretTargetNode = lastInsertedBlock;
+                            caretPositionMode = 'end';
+                        }
+                    } else if (isHostQuote && normalizedBlocks.length > 0 && normalizedBlocks[0].tagName !== 'BLOCKQUOTE' && !hasProtectedWidget) {
+                        targetBlock.innerHTML = '';
+                        let lastInsertedBlock = null;
+                        normalizedBlocks.forEach(b => {
+                            targetBlock.appendChild(b);
+                            lastInsertedBlock = b;
+                        });
                         caretTargetNode = lastInsertedBlock;
                         caretPositionMode = 'end';
+                    } else {
+                        const frag = document.createDocumentFragment();
+                        let lastInsertedBlock = null;
+                        normalizedBlocks.forEach(b => {
+                            const adapted = adaptBlockForParent(b);
+                            frag.appendChild(adapted);
+                            lastInsertedBlock = adapted;
+                        });
+                        targetBlock.parentNode.replaceChild(frag, targetBlock);
+                        if (lastInsertedBlock) {
+                            caretTargetNode = lastInsertedBlock;
+                            caretPositionMode = 'end';
+                        }
                     }
                 } else if (normalizedBlocks.length === 1) {
                     const onlyBlock = normalizedBlocks[0];
@@ -886,9 +1036,13 @@ Object.assign(Editor, {
             }
         }
 
-        Editor._ensureLastLineBreak(document.getElementById('noteContent'));
+        const liveEditor = document.getElementById('noteContent');
+        Editor._ensureLastLineBreak(liveEditor);
         if (typeof Editor.healFontArtifacts === 'function') {
-            Editor.healFontArtifacts(document.getElementById('noteContent'));
+            Editor.healFontArtifacts(liveEditor);
+        }
+        if (liveEditor && typeof Editor.ensureInlineWidgetBuffers === 'function') {
+            Editor.ensureInlineWidgetBuffers(liveEditor);
         }
 
         // Sincronizzazione immediata della nota in RAM
@@ -903,6 +1057,9 @@ Object.assign(Editor, {
 
         if (typeof WidgetManager !== 'undefined') {
             WidgetManager.mountAll();
+        }
+        if (typeof CitationManager !== 'undefined' && typeof CitationManager.renderLiveCitations === 'function') {
+            CitationManager.renderLiveCitations();
         }
         if (typeof Store !== 'undefined') {
             Store.triggerAutoSave();

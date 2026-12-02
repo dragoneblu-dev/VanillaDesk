@@ -474,11 +474,20 @@ const WidgetManager = {
         if (typeof AppState === 'undefined' || typeof Store === 'undefined') return;
         
         if (AppState.currentNoteId === targetNoteId) {
+            AppState._draggedImageElement = null;
+            if (typeof EventsGlobal !== 'undefined' && typeof EventsGlobal.stopDragAssist === 'function') {
+                EventsGlobal.stopDragAssist();
+            }
             alert(I18n.t('widget_manager.already_in_note'));
             return;
         }
 
         let wrapper = document.getElementById(widgetId);
+        if (!wrapper && AppState._draggedImageElement &&
+            AppState._draggedImageElement.getAttribute('data-image-ref') === widgetId &&
+            document.body.contains(AppState._draggedImageElement)) {
+            wrapper = AppState._draggedImageElement;
+        }
         if (!wrapper) {
             wrapper = document.querySelector(`img[data-image-ref="${widgetId}"]`);
         }
@@ -497,7 +506,7 @@ const WidgetManager = {
 
         let htmlCopy = '';
         if (wrapper.tagName === 'IMG') {
-            htmlCopy = wrapper.outerHTML;
+            htmlCopy = `<p>${wrapper.outerHTML}</p>`;
         } else {
             htmlCopy = typeof Editor !== 'undefined' ? Editor.minifyHTMLForStorage(wrapper.outerHTML) : wrapper.outerHTML;
         }
@@ -507,7 +516,28 @@ const WidgetManager = {
         targetNote._isDirty = true;
         delete targetNote._isDraft;
 
+        const oldParent = wrapper.parentNode;
+        const wasImg = wrapper.tagName === 'IMG';
         wrapper.remove();
+
+        const editorEl = document.getElementById('noteContent');
+        if (wasImg && oldParent && editorEl && oldParent !== editorEl && oldParent.tagName === 'P' && !oldParent.closest('.adv-widget-shell')) {
+            const hasContent = oldParent.textContent.replace(/[\u200B\uFEFF\u00A0\s]/g, '').length > 0 ||
+                               !!oldParent.querySelector('img, audio, video, iframe, input, svg, .adv-widget-shell, .adv-inline-shell');
+            if (!hasContent) {
+                if (oldParent.parentNode && oldParent.parentNode.children.length > 1) {
+                    oldParent.remove();
+                } else {
+                    oldParent.innerHTML = '<br>';
+                }
+            }
+        }
+
+        AppState._draggedImageElement = null;
+        if (typeof EventsGlobal !== 'undefined') {
+            if (typeof EventsGlobal.hideDropIndicator === 'function') EventsGlobal.hideDropIndicator();
+            if (typeof EventsGlobal.stopDragAssist === 'function') EventsGlobal.stopDragAssist();
+        }
 
         if (typeof Editor !== 'undefined') {
             Editor.saveSnapshot();

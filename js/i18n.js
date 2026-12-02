@@ -542,6 +542,7 @@ table: {
     cancel_selection_tooltip: "Deseleziona tutti i record selezionati"
 },
 conflict: {
+    saved_at: "Salvata il: {date}",
     title: "Conflitto di Modifica Rilevato",
     desc: "La nota \"{title}\" è stata modificata e salvata su disco da un altro utente, processo o scheda dopo che l'avevi aperta.",
     disk_version: "Versione su Disco",
@@ -2550,6 +2551,7 @@ table: {
     cancel_selection_tooltip: "Deselect all selected records"
 },
 conflict: {
+    saved_at: "Saved on: {date}",
     title: "Edit Conflict Detected",
     desc: "The note \"{title}\" was modified and saved to disk by another user, process or tab after you opened it.",
     disk_version: "Disk Version",
@@ -4556,6 +4558,7 @@ table: {
     cancel_selection_tooltip: "Deseleccionar todos los registros seleccionados"
 },
 conflict: {
+    saved_at: "Guardado el: {date}",
     title: "Conflicto de Edición Detectado",
     desc: "La nota \"{title}\" ha sido modificada y guardada en disco por otro usuario, proceso o pestaña después de haberla abierto.",
     disk_version: "Versión en Disco",
@@ -6561,6 +6564,7 @@ table: {
     cancel_selection_tooltip: "Alle ausgewählten Datensätze abwählen"
 },
 conflict: {
+    saved_at: "Gespeichert am: {date}",
     title: "Bearbeitungskonflikt erkannt",
     desc: "Die Notiz \"{title}\" wurde nach dem Öffnen von einem anderen Benutzer, Prozess oder Tab auf der Festplatte geändert.",
     disk_version: "Version auf Festplatte",

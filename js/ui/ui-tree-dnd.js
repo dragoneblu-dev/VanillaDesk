@@ -25,6 +25,11 @@ Object.assign(UI, {
         AppState.dragPosition = null; 
         AppState.draggedBlockId = null;
         AppState.draggedBlockType = null;
+        AppState._draggedImageElement = null;
+        if (typeof EventsGlobal !== 'undefined') {
+            if (typeof EventsGlobal.hideDropIndicator === 'function') EventsGlobal.hideDropIndicator();
+            if (typeof EventsGlobal.stopDragAssist === 'function') EventsGlobal.stopDragAssist();
+        }
     },
 
     handleDragOverNode: (e, targetId) => {
@@ -103,6 +108,11 @@ Object.assign(UI, {
             }
             AppState.draggedBlockId = null;
             AppState.draggedBlockType = null;
+            AppState._draggedImageElement = null;
+            if (typeof EventsGlobal !== 'undefined') {
+                if (typeof EventsGlobal.hideDropIndicator === 'function') EventsGlobal.hideDropIndicator();
+                if (typeof EventsGlobal.stopDragAssist === 'function') EventsGlobal.stopDragAssist();
+            }
             return;
         }
 

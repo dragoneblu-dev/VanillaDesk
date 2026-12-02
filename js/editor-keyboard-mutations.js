@@ -352,15 +352,66 @@ Object.assign(Editor, {
         const selection = window.getSelection();
         if (!selection.rangeCount) return;
 
+        let node = selection.getRangeAt(0).commonAncestorContainer;
+        if (node.nodeType === 3) node = node.parentNode;
+
+        const preNode = node.closest('pre.code-content');
+        if (preNode) {
+            e.preventDefault();
+            Editor.saveSnapshot();
+
+            const range = selection.getRangeAt(0);
+            let startPos = Editor._getCodeOffset(preNode, range.startContainer, range.startOffset);
+            let endPos = Editor._getCodeOffset(preNode, range.endContainer, range.endOffset);
+            if (startPos > endPos) { const t = startPos; startPos = endPos; endPos = t; }
+            
+            // 1. Estrazione stringa pura
+            let rawText = Editor._getRawText(preNode);
+            // Spoglia l'a capo strutturale del motore grafico per lavorare sui veri dati utente
+            if (rawText.endsWith('\n')) rawText = rawText.slice(0, -1);
+
+            if (startPos > rawText.length) startPos = rawText.length;
+            if (endPos > rawText.length) endPos = rawText.length;
+
+            const textBeforeCaret = rawText.substring(0, startPos);
+            const lines = textBeforeCaret.split('\n');
+            const currentLine = lines[lines.length - 1] || '';
+            
+            const match = currentLine.match(/^[\s\t]+/);
+            const indent = match ? match[0] : '';
+            
+            // 2. Assemblaggio nuova stringa sostituendo eventuale testo selezionato
+            const newText = rawText.substring(0, startPos) + '\n' + indent + rawText.substring(endPos);
+
+            const wrapper = preNode.closest('.code-wrapper, [data-widget-type="code"]');
+            if (wrapper) {
+                const trueId = wrapper.id.split('_cited_')[0];
+                if (!AppState.databases) AppState.databases = {};
+                if (!AppState.databases[trueId]) AppState.databases[trueId] = { title: I18n.t('code_widget.default_title'), language: 'none', content: '' };
+                AppState.databases[trueId].content = newText;
+            }
+            
+            // 3. Esecuzione Forzata
+            if (typeof CodeManager !== 'undefined') {
+                CodeManager.highlightBlock(preNode, true, newText);
+            } else {
+                preNode.textContent = newText;
+            }
+            
+            // 4. Riposizionamento matematico
+            const newPos = startPos + 1 + indent.length; 
+            Editor._setCodeOffset(preNode, newPos, newPos);
+            
+            Store.triggerAutoSave();
+            return;
+        }
+
         if (!selection.isCollapsed) {
             if (!Editor.handleBulkWidgetDeletion()) {
                 e.preventDefault();
                 return;
             }
         }
-
-        let node = selection.getRangeAt(0).commonAncestorContainer;
-        if (node.nodeType === 3) node = node.parentNode;
 
         // --- GESTIONE INVIO SU SNIPPET COPIABILE (EVITA NESTING ERRATO DI BLOCCHI IN SPAN) ---
         const snippetText = node.closest('.snippet-text');
@@ -397,47 +448,6 @@ Object.assign(Editor, {
             Editor.saveSnapshot();
             document.execCommand('insertLineBreak', false, null); // Inserisce in modo pulito un solo <br>
             if (typeof Store !== 'undefined') Store.triggerAutoSave();
-            return;
-        }
-
-        const preNode = node.closest('pre.code-content');
-        if (preNode) {
-            e.preventDefault();
-            Editor.saveSnapshot();
-            
-            let currentPos = Editor._getCodeOffset(preNode, selection.anchorNode, selection.anchorOffset);
-            
-            // 1. Estrazione stringa pura
-            let rawText = Editor._getRawText(preNode);
-            // Spoglia l'a capo strutturale del motore grafico per lavorare sui veri dati utente
-            if (rawText.endsWith('\n')) rawText = rawText.slice(0, -1);
-
-            if (currentPos > rawText.length) {
-                currentPos = rawText.length;
-            }
-
-            const textBeforeCaret = rawText.substring(0, currentPos);
-            const lines = textBeforeCaret.split('\n');
-            const currentLine = lines[lines.length - 1] || '';
-            
-            const match = currentLine.match(/^[\s\t]+/);
-            const indent = match ? match[0] : '';
-            
-            // 2. Assemblaggio nuova stringa bypassando .textContent nativo
-            const newText = rawText.substring(0, currentPos) + '\n' + indent + rawText.substring(currentPos);
-            
-            // 3. Esecuzione Forzata
-            if (typeof CodeManager !== 'undefined') {
-                CodeManager.highlightBlock(preNode, true, newText);
-            } else {
-                preNode.textContent = newText;
-            }
-            
-            // 4. Riposizionamento matematico
-            const newPos = currentPos + 1 + indent.length; 
-            Editor._setCodeOffset(preNode, newPos, newPos);
-            
-            Store.triggerAutoSave();
             return;
         }
 

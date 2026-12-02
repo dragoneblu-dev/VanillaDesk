@@ -286,14 +286,21 @@ Object.assign(UI, {
 
         localStorage.setItem('pronotes_editor_font', targetFont);
 
-        const editor = document.getElementById('noteContent');
-        if (editor) {
-            editor.classList.remove('monospace', 'ff-default', 'ff-serif', 'ff-cursive', 'ff-easyreading');
+        const applyFontClass = (el) => {
+            if (!el) return;
+            el.classList.remove('monospace', 'ff-default', 'ff-serif', 'ff-cursive', 'ff-easyreading');
             if (targetFont === 'ff-default') {
-                editor.classList.add('monospace');
+                el.classList.add('monospace');
             } else {
-                editor.classList.add(targetFont);
+                el.classList.add(targetFont);
             }
+        };
+
+        applyFontClass(document.getElementById('noteContent'));
+
+        const homeCitations = document.getElementById('homeCitationsContainer');
+        if (homeCitations) {
+            homeCitations.querySelectorAll('.citation-body.editor-content').forEach(applyFontClass);
         }
 
         if (AppState.showMinimap && typeof UI.Minimap !== 'undefined') {

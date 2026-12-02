@@ -12,17 +12,56 @@
  */
 
 Object.assign(UI, {
-    // Cronologia di Navigazione Note e Dashboard (History Stack)
+    // Cronologia di Navigazione Note e Dashboard (History Stack): array di { id, chapter }
     _navHistory: [],
     _navHistoryIndex: -1,
     _lastLeavingRecord: null,
+
+    _getNavHistoryId: (entry) => (entry && typeof entry === 'object') ? entry.id : entry,
+    _getNavHistoryChapter: (entry) => (entry && typeof entry === 'object') ? (entry.chapter || null) : null,
+
+    getCurrentActiveChapterTitle: () => {
+        const editor = document.getElementById('noteContent');
+        const scrollArea = document.getElementById('editorScrollContent') || document.querySelector('.editor-scroll-content');
+        if (!editor || !scrollArea) return null;
+
+        const headers = Array.from(editor.querySelectorAll('h1, h2, h3')).filter(h => !h.closest('.adv-widget-shell'));
+        if (headers.length === 0) return null;
+
+        const areaRect = scrollArea.getBoundingClientRect();
+        const triggerLine = areaRect.top + (areaRect.height * 0.25);
+
+        let activeHeader = null;
+        for (let i = headers.length - 1; i >= 0; i--) {
+            if (headers[i].getBoundingClientRect().top <= triggerLine) {
+                activeHeader = headers[i];
+                break;
+            }
+        }
+        const text = activeHeader ? activeHeader.innerText.trim() : '';
+        return text || null;
+    },
+
+    _captureCurrentHistoryChapter: () => {
+        if (!AppState.currentNoteId || UI._navHistoryIndex < 0 || UI._navHistoryIndex >= UI._navHistory.length) return;
+        const entry = UI._navHistory[UI._navHistoryIndex];
+        if (UI._getNavHistoryId(entry) !== AppState.currentNoteId) return;
+
+        const chapter = UI.getCurrentActiveChapterTitle();
+        if (typeof entry === 'object' && entry !== null) {
+            entry.chapter = chapter;
+        } else {
+            UI._navHistory[UI._navHistoryIndex] = { id: entry, chapter };
+        }
+    },
 
     // Helper leggero per identificare la nota valida di destinazione senza mutare la cronologia
     _peekNavHistoryTarget: (direction) => {
         let idx = UI._navHistoryIndex + direction;
         while (idx >= 0 && idx < UI._navHistory.length) {
-            const id = UI._navHistory[idx];
-            if (id === null) return { id: null, title: I18n.t('home_dashboard.title') };
+            const entry = UI._navHistory[idx];
+            const id = UI._getNavHistoryId(entry);
+            if (id === null) return { id: null, title: I18n.t('home_dashboard.title'), chapter: null };
             const note = Store.getNote(id);
             if (note && !note.deletedAt) return note;
             idx += direction;
@@ -83,8 +122,10 @@ Object.assign(UI, {
 
     jumpToNavHistoryIndex: (targetIdx) => {
         if (targetIdx < 0 || targetIdx >= UI._navHistory.length) return;
+        UI._captureCurrentHistoryChapter();
         UI._navHistoryIndex = targetIdx;
-        const targetId = UI._navHistory[targetIdx];
+        const entry = UI._navHistory[targetIdx];
+        const targetId = UI._getNavHistoryId(entry);
         if (targetId === null) UI.goHome(true);
         else UI.selectNote(targetId, null, null, false, true);
     },
@@ -94,13 +135,22 @@ Object.assign(UI, {
         let idx = UI._navHistoryIndex + direction;
         while (idx >= 0 && idx < UI._navHistory.length && items.length < 15) {
             const targetIdx = idx;
-            const id = UI._navHistory[targetIdx];
+            const entry = UI._navHistory[targetIdx];
+            const id = UI._getNavHistoryId(entry);
+            const chapter = UI._getNavHistoryChapter(entry);
             const note = id !== null ? Store.getNote(id) : null;
             if (id === null || (note && !note.deletedAt)) {
                 const rawTitle = id === null ? I18n.t('home_dashboard.title') : (note.title || I18n.t('editor.untitled'));
                 const label = rawTitle.length > 45 ? rawTitle.slice(0, 42) + '...' : rawTitle;
                 const icon = id === null ? (Icons.book || Icons.file) : (note.isRecordNote ? Icons.recordPage : Icons.file);
-                items.push({ icon, label: UI.escapeHTML(label), onClick: () => UI.jumpToNavHistoryIndex(targetIdx) });
+
+                let labelHtml = UI.escapeHTML(label);
+                if (chapter) {
+                    const chLabel = chapter.length > 45 ? chapter.slice(0, 42) + '...' : chapter;
+                    labelHtml = `<div style="display:flex; flex-direction:column; line-height:1.25; overflow:hidden;"><span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${UI.escapeHTML(label)}</span><span style="font-size:0.74em; color:var(--text-secondary); opacity:0.85; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"># ${UI.escapeHTML(chLabel)}</span></div>`;
+                }
+
+                items.push({ icon, label: labelHtml, onClick: () => UI.jumpToNavHistoryIndex(targetIdx) });
             }
             idx += direction;
         }
@@ -187,11 +237,13 @@ Object.assign(UI, {
 
     navHistoryBack: () => {
         if (UI._navHistoryIndex <= 0) return;
+        UI._captureCurrentHistoryChapter();
 
         // Scorre a ritroso ignorando eventuali note eliminate nel frattempo
         while (UI._navHistoryIndex > 0) {
             UI._navHistoryIndex--;
-            const candidateId = UI._navHistory[UI._navHistoryIndex];
+            const entry = UI._navHistory[UI._navHistoryIndex];
+            const candidateId = UI._getNavHistoryId(entry);
 
             // Se lo stato nella cronologia è la Dashboard (null)
             if (candidateId === null) {
@@ -212,11 +264,13 @@ Object.assign(UI, {
 
     navHistoryForward: () => {
         if (UI._navHistoryIndex < 0 || UI._navHistoryIndex >= UI._navHistory.length - 1) return;
+        UI._captureCurrentHistoryChapter();
 
         // Scorre in avanti ignorando eventuali note eliminate nel frattempo
         while (UI._navHistoryIndex < UI._navHistory.length - 1) {
             UI._navHistoryIndex++;
-            const candidateId = UI._navHistory[UI._navHistoryIndex];
+            const entry = UI._navHistory[UI._navHistoryIndex];
+            const candidateId = UI._getNavHistoryId(entry);
 
             // Se lo stato successivo è la Dashboard (null)
             if (candidateId === null) {
@@ -253,6 +307,9 @@ Object.assign(UI, {
     },
 
     goHome: (isHistoryNavigation = false) => {
+        if (!isHistoryNavigation) {
+            UI._captureCurrentHistoryChapter();
+        }
         AppState.isSwitchingNote = true;
         if (typeof UI.updateCurrentNoteTimer !== 'undefined') clearTimeout(UI.updateCurrentNoteTimer);
 
@@ -287,8 +344,9 @@ Object.assign(UI, {
             if (UI._navHistoryIndex < UI._navHistory.length - 1) {
                 UI._navHistory = UI._navHistory.slice(0, UI._navHistoryIndex + 1);
             }
-            if (UI._navHistory.length === 0 || UI._navHistory[UI._navHistory.length - 1] !== null) {
-                UI._navHistory.push(null);
+            const lastId = UI._navHistory.length > 0 ? UI._getNavHistoryId(UI._navHistory[UI._navHistory.length - 1]) : undefined;
+            if (UI._navHistory.length === 0 || lastId !== null) {
+                UI._navHistory.push({ id: null, chapter: null });
                 if (UI._navHistory.length > 80) UI._navHistory.shift();
                 UI._navHistoryIndex = UI._navHistory.length - 1;
             }

@@ -8,7 +8,7 @@
  * isolamento sotto-note vergini e ripristino da banner.
  */
 
-describe("UI Notes Lifecycle, Navigation & Header Components", () => {
+describe("UI Notes Lifecycle, Navigation & Header Components (test-ui-notes-lifecycle.js)", () => {
 
     const setupLifecycleDOM = () => {
         let sandbox = document.getElementById('testSandBox');
@@ -211,7 +211,7 @@ describe("UI Notes Lifecycle, Navigation & Header Components", () => {
 
         Assert.strictEqual(AppState.currentNoteId, null);
         Assert.isFalse(AppState.isEditMode);
-        Assert.isTrue(UI._navHistory.includes(null));
+        Assert.isTrue(UI._navHistory.some(entry => UI._getNavHistoryId(entry) === null));
     });
 
     test("Lifecycle: Tracciamento dello stato di modifica (Dirty State Tracking)", async () => {

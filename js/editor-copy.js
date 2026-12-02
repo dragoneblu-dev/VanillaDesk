@@ -7,7 +7,7 @@
  * - Serializzazione tabulare TSV pulita per fogli di calcolo (inclusi frammenti con <tbody>/<tr> orfani).
  * - Riconoscimento blocchi di codice per esportazione pulita senza tag parassiti e ripristino esatto del cursore su taglio.
  * - Pulizia elementi di servizio e maniglie UI nel frammento clonato.
- * - Cancellazione controllata su taglio per fondere regolarmente i blocchi intersecati senza lasciare tag <p></p> orfani.
+ * - Blocco coerente del taglio (cut) anche da menu contestuale sui widget complessi protetti per prevenire perdite di dati in AppState.databases.
  * - Supporto a Copia/Taglio diretto su immagine selezionata tramite ImageManager.activeImage delegando a ImageManager.deleteActiveImage().
  */
 
@@ -40,15 +40,30 @@ Object.assign(Editor, {
             if (!sel || !sel.rangeCount || !editorEl.contains(sel.anchorNode)) return;
             if (sel.isCollapsed) return;
 
-            e.preventDefault();
-
             const range = sel.getRangeAt(0);
-            
-            // Se sto copiando o tagliando dentro un blocco codice, 
-            // formatto come testo puro ignorando gli spazi di formattazione HTML.
             const anchorNode = sel.anchorNode.nodeType === 3 ? sel.anchorNode.parentNode : sel.anchorNode;
             const codeBlock = anchorNode.closest('.code-content');
-            
+
+            // Protezione coerente del taglio (anche da menu contestuale) su widget complessi non-simple-table
+            if (e.type === 'cut' && !codeBlock && (typeof AppState === 'undefined' || AppState.isEditMode) && typeof WidgetManager !== 'undefined') {
+                const container = range.commonAncestorContainer;
+                const elementNode = container.nodeType === 3 ? container.parentNode : container;
+                const isComplexWidget = (n) => n && !n.classList.contains('simple-table-wrapper') && n.getAttribute('data-widget-type') !== 'simple-table';
+                const selectedProtectedNodes = elementNode.querySelectorAll ? elementNode.querySelectorAll(WidgetManager.blockSelector) : [];
+                const intersectsProtected = Array.from(selectedProtectedNodes).some(node => isComplexWidget(node) && sel.containsNode(node, true));
+                const isInsideProtected = WidgetManager.isProtectedBlock(elementNode) && !elementNode.closest('.simple-table-wrapper');
+
+                if (intersectsProtected || (isInsideProtected && !WidgetManager.isInsideEditableWidgetArea(elementNode))) {
+                    e.preventDefault();
+                    alert(I18n.t('editor_alerts.cut_blocked_widgets'));
+                    return;
+                }
+            }
+
+            e.preventDefault();
+
+            // Se sto copiando o tagliando dentro un blocco codice, 
+            // formatto come testo puro ignorando gli spazi di formattazione HTML.
             if (codeBlock) {
                 const tempDiv = document.createElement('div');
                 tempDiv.appendChild(range.cloneContents());
@@ -97,6 +112,11 @@ Object.assign(Editor, {
                     Store.triggerAutoSave();
                 }
                 return;
+            }
+
+            // Sincronizza eventuali blocchi di codice in RAM prima di clonare la selezione
+            if (typeof CodeManager !== 'undefined' && typeof CodeManager.forceSyncAll === 'function') {
+                CodeManager.forceSyncAll();
             }
 
             // GESTIONE COPIA STANDARD (Per testo normale, link e tabelle)
@@ -290,10 +310,6 @@ Object.assign(Editor, {
 
             // GESTIONE TAGLIO (CUT): Cancellazione controllata con preservazione unione paragrafi
             if (e.type === 'cut') {
-                if (typeof Editor !== 'undefined' && typeof Editor.handleBulkWidgetDeletion === 'function') {
-                    if (!Editor.handleBulkWidgetDeletion()) return;
-                }
-
                 Editor.saveSnapshot();
 
                 if (typeof TableManager !== 'undefined' && TableManager.Selection && TableManager.Selection.selectedCells && TableManager.Selection.selectedCells.length > 1) {

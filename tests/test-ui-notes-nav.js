@@ -246,7 +246,7 @@ describe("UI.NotesNav: Cronologia, Gerarchia, Home & JumpToWidget (test-ui-notes
             Assert.isTrue(AppState.notes[0].content.includes('Modifica prima di Home'));
             Assert.isTrue(AppState.notes[0]._isDirty);
             Assert.strictEqual(UI._navHistory.length, 2);
-            Assert.isNull(UI._navHistory[1]);
+            Assert.isNull(UI._getNavHistoryId(UI._navHistory[1]));
             Assert.strictEqual(UI._navHistoryIndex, 1);
 
             // Una seconda chiamata a goHome non duplica null consecutivo nella history

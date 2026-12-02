@@ -300,6 +300,9 @@ const CitationManager = {
         if (!AppState.homeCitations || AppState.homeCitations.length === 0) {
             container.innerHTML = `<div style="text-align:center; color:var(--text-secondary); margin:20px 0; font-style:italic;">${I18n.t('citation.empty_home_hint')}</div>`;
         } else {
+            const savedFont = localStorage.getItem('pronotes_editor_font') || 'ff-default';
+            const fontClass = ['ff-serif', 'ff-cursive', 'ff-easyreading'].includes(savedFont) ? savedFont : 'monospace';
+
             let html = '';
             AppState.homeCitations.forEach((cit, idx) => {
                 const targetNote = Store.getNote(cit.noteId);
@@ -324,7 +327,7 @@ const CitationManager = {
                                 <button class="adv-tool-btn active" title="${I18n.t('citation.btn_remove_home')}" onclick="CitationManager.removeHomeCitation(${idx})"><span style="display:inline-flex; align-items:center;">${Icons.close}</span></button>
                             </div>
                         </div>
-                        <div class="widget-body citation-body adv-scroll-container editor-content" style="overflow-x: auto; min-height: 50px;">
+                        <div class="widget-body citation-body adv-scroll-container editor-content ${fontClass}" style="overflow-x: auto; min-height: 50px;">
                             <span style="color:var(--text-secondary); font-style:italic;">${I18n.t('citation.live_loading')}</span>
                         </div>
                     </blockquote>

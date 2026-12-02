@@ -963,7 +963,7 @@ const AdvancedCalendar = {
                     html += `
                         <div class="${dayClasses}" ${heatmapBg} ${clickEvent}>
                             ${d}
-                            ${eventCount > 0 ? `<div class="adv-cal-year-badge" style="padding: 2px;">${eventCount}</div>` : ''}
+                            ${eventCount > 0 ? `<div class="adv-cal-year-badge" style="padding: 1px 4px;">${eventCount}</div>` : ''}
                         </div>
                     `;
                 }

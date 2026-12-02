@@ -569,6 +569,27 @@ select optgroup,
     border: 1px solid rgba(0,0,0,0.05);
 }
 
+.wf-pill.hl-c1 { background-color: var(--hl-c1); color: var(--hl-tc-c1); border: 1px solid rgba(0,0,0,0.1); }
+.wf-pill.hl-c2 { background-color: var(--hl-c2); color: var(--hl-tc-c2); border-color: transparent; }
+.wf-pill.hl-c3 { background-color: var(--hl-c3); color: var(--hl-tc-c3); border-color: transparent; }
+.wf-pill.hl-c4 { background-color: var(--hl-c4); color: var(--hl-tc-c4); border-color: transparent; }
+.wf-pill.hl-c5 { background-color: var(--hl-c5); color: var(--hl-tc-c5); border-color: transparent; }
+.wf-pill.hl-c6 { background-color: var(--hl-c6); color: var(--hl-tc-c6); border-color: transparent; }
+.wf-pill.hl-c7 { background-color: var(--hl-c7); color: var(--hl-tc-c7); border-color: transparent; }
+.wf-pill.hl-c8 { background-color: var(--hl-c8); color: var(--hl-tc-c8); border-color: transparent; }
+.wf-pill.hl-c9 { background-color: var(--hl-c9); color: var(--hl-tc-c9); border-color: transparent; }
+.wf-pill.hl-c10 { background-color: var(--hl-c10); color: var(--hl-tc-c10); border-color: transparent; }
+
+[data-theme="dark"] .wf-pill[class*="hl-"],
+[data-theme="notion-dark"] .wf-pill[class*="hl-"] {
+    border-color: transparent;
+}
+
+.wf-pill.default-color {
+    background-color: var(--item-active);
+    color: var(--text-primary);
+}
+
 .wf-date-badge {
     display: inline-flex;
     align-items: center;

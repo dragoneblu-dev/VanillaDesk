@@ -477,6 +477,7 @@ Object.assign(EventsGlobal, {
                 
                 if (!isCtrlOrCmd && !e.altKey && AppState.isEditMode) {
                     Editor.handleBracketAutoClose(e);
+                    if (e.defaultPrevented) return;
                     Editor.handleFormatEscape(e);
                 }
             }
@@ -661,6 +662,36 @@ Object.assign(EventsGlobal, {
                 }
             }
         }, true);
+
+        // Doppio click su parola nell'editor: esclude gli spazi finali dalla selezione nativa del browser
+        editorEl.addEventListener('dblclick', (e) => {
+            if (e.detail !== 2) return;
+            if (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
+
+            const sel = window.getSelection();
+            if (!sel || sel.isCollapsed || !sel.rangeCount) return;
+
+            const range = sel.getRangeAt(0);
+            if (!editorEl.contains(range.commonAncestorContainer)) return;
+
+            const selectedText = range.toString();
+            if (!selectedText || !/[ \t\u00A0]+$/.test(selectedText) || !selectedText.replace(/[ \t\u00A0\r\n]+/g, '')) {
+                return;
+            }
+
+            if (range.endContainer.nodeType === Node.TEXT_NODE) {
+                const endSlice = range.endContainer.nodeValue.slice(0, range.endOffset);
+                const trimmedLen = endSlice.replace(/[ \t\u00A0]+$/, '').length;
+                if (trimmedLen > 0 || range.startContainer !== range.endContainer) {
+                    range.setEnd(range.endContainer, trimmedLen);
+                    sel.removeAllRanges();
+                    sel.addRange(range);
+                    if (AppState.isEditMode && typeof Editor !== 'undefined') {
+                        Editor.savedRange = range.cloneRange();
+                    }
+                }
+            }
+        });
 
         // AUXCLICK (Middle Click sui Link)
         document.addEventListener('auxclick', (e) => {

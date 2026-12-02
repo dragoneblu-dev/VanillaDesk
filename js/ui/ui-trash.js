@@ -6,12 +6,24 @@
  * FEAT PHYSICAL DELETION PROGRESS: Notifica all'utente della cancellazione fisica da disco tramite UI.ProgressModal.
  * FEAT HARD DELETE BRANCH WARNING (4A): Quantificazione esatta delle sotto-note rimosse definitivamente.
  * FEAT ORPHAN ATTACHMENTS AUDITING & PURGE: Rilevamento trasparente degli allegati orfani (immagini/audio rimossi dalle note)
- * con calcolo dimensione risparmiabile e pulsante dedicato per la pulizia selettiva dal disco o da IndexedDB (idb_assets).
+ * con calcolo dimensione risparmiabile, lista espandibile dei file individuati e pulsante dedicato per la pulizia selettiva dal disco o da IndexedDB (idb_assets).
  * CLEAN I18N CALLS: Chiamate dirette a I18n.t() senza controlli ternari o stringhe di fallback duplicate.
  */
 
 Object.assign(UI, {
     Trash: {
+        toggleOrphansList: () => {
+            const listEl = document.getElementById('trashOrphansList');
+            const arrowEl = document.getElementById('trashOrphansToggleArrow');
+            if (!listEl) return;
+
+            const isHidden = listEl.style.display === 'none';
+            listEl.style.display = isHidden ? 'flex' : 'none';
+            if (arrowEl) {
+                arrowEl.style.transform = isHidden ? 'rotate(90deg)' : 'rotate(0deg)';
+            }
+        },
+
         open: async () => {
             const deletedNotes = AppState.notes.filter(n => n.deletedAt).sort((a, b) => b.deletedAt - a.deletedAt);
 
@@ -21,8 +33,10 @@ Object.assign(UI, {
                 orphanStats = await Store.getOrphanedAssets();
             }
 
-            let bodyHTML = `
-                <div class="ui-info-banner">
+            let bodyHTML = `<div style="display:flex; flex-direction:column; height:100%; min-height:0;">`;
+
+            bodyHTML += `
+                <div class="ui-info-banner" style="flex-shrink:0;">
                     ${I18n.t('trash.banner_info')}
                 </div>
             `;
@@ -33,29 +47,55 @@ Object.assign(UI, {
                 const descOrphans = I18n.t('trash.orphans_desc', { size: orphanStats.formattedSize });
                 const btnOrphans = I18n.t('trash.btn_clean_orphans');
 
-                bodyHTML += `
-                    <div style="background: rgba(37,99,235,0.06); border: 1px solid rgba(37,99,235,0.25); border-radius: 6px; padding: 12px 14px; margin-bottom: 15px; display: flex; justify-content: space-between; align-items: center; gap: 10px; box-sizing: border-box;">
-                        <div>
-                            <div style="font-weight: bold; font-size: 0.85rem; color: var(--text-primary); display: flex; align-items: center; gap: 6px;">
-                                <span>📦</span> <span>${titleOrphans}</span>
+                let filesListHTML = '';
+                (orphanStats.files || []).forEach(f => {
+                    const fileIcon = f.type === 'aud' ? Icons.play : Icons.image;
+                    const fileSize = typeof UI._formatBytes === 'function'
+                        ? UI._formatBytes(f.size || 0)
+                        : `${Math.round((f.size || 0) / 1024)} KB`;
+
+                    filesListHTML += `
+                        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding:4px 6px; border-radius:4px; background:var(--bg-color); border:1px solid var(--border-color); font-size:0.76rem;">
+                            <div style="display:flex; align-items:center; gap:6px; min-width:0; flex:1;">
+                                <span style="color:var(--accent-color); display:inline-flex; flex-shrink:0;">${fileIcon}</span>
+                                <span style="font-family:monospace; color:var(--text-primary); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${UI.escapeHTML(f.name)}">${UI.escapeHTML(f.name)}</span>
                             </div>
-                            <div style="font-size: 0.78rem; color: var(--text-secondary); margin-top: 2px;">
-                                ${descOrphans}
-                            </div>
+                            <span style="color:var(--text-secondary); font-family:monospace; font-size:0.72rem; flex-shrink:0;">${fileSize}</span>
                         </div>
-                        <button class="btn" style="padding: 5px 12px; font-size: 0.8rem; border-color: var(--border-color); color: var(--text-primary); cursor: pointer; flex-shrink: 0;" onclick="UI.Trash.cleanOrphanAttachments()">
-                            ${btnOrphans}
-                        </button>
+                    `;
+                });
+
+                bodyHTML += `
+                    <div style="background: rgba(37,99,235,0.06); border: 1px solid rgba(37,99,235,0.25); border-radius: 6px; margin-bottom: 15px; flex-shrink: 0; overflow: hidden; box-sizing: border-box;">
+                        <div style="padding: 12px 14px; display: flex; justify-content: space-between; align-items: center; gap: 10px; cursor: pointer; user-select: none;" onclick="UI.Trash.toggleOrphansList()">
+                            <div style="display: flex; align-items: center; gap: 8px; min-width: 0;">
+                                <span id="trashOrphansToggleArrow" style="display: inline-flex; color: var(--text-secondary); transition: transform 0.2s ease; flex-shrink: 0;">${Icons.chevronRight}</span>
+                                <div>
+                                    <div style="font-weight: bold; font-size: 0.85rem; color: var(--text-primary); display: flex; align-items: center; gap: 6px;">
+                                        <span>📦</span> <span>${titleOrphans}</span>
+                                    </div>
+                                    <div style="font-size: 0.78rem; color: var(--text-secondary); margin-top: 2px;">
+                                        ${descOrphans}
+                                    </div>
+                                </div>
+                            </div>
+                            <button class="btn" style="padding: 5px 12px; font-size: 0.8rem; border-color: var(--border-color); color: var(--text-primary); cursor: pointer; flex-shrink: 0;" onclick="event.stopPropagation(); UI.Trash.cleanOrphanAttachments()">
+                                ${btnOrphans}
+                            </button>
+                        </div>
+                        <div id="trashOrphansList" class="adv-scroll-container" style="display: none; flex-direction: column; gap: 4px; max-height: 180px; overflow-y: auto; padding: 8px 14px 10px 14px; border-top: 1px dashed rgba(37,99,235,0.25);">
+                            ${filesListHTML}
+                        </div>
                     </div>
                 `;
             }
 
             if (deletedNotes.length === 0 && orphanStats.count === 0) {
-                bodyHTML += `<div class="ui-empty-state">${I18n.t('trash.empty_state')}</div>`;
+                bodyHTML += `<div class="ui-empty-state" style="flex:1; display:flex; align-items:center; justify-content:center;">${I18n.t('trash.empty_state')}</div>`;
             } else if (deletedNotes.length === 0 && orphanStats.count > 0) {
-                bodyHTML += `<div class="ui-empty-state" style="padding: 20px; font-size: 0.85rem; color: var(--text-secondary);">${I18n.t('trash.empty_state')}</div>`;
+                bodyHTML += `<div class="ui-empty-state" style="flex:1; display:flex; align-items:center; justify-content:center; padding: 20px; font-size: 0.85rem; color: var(--text-secondary);">${I18n.t('trash.empty_state')}</div>`;
             } else {
-                bodyHTML += `<div class="ui-list-container">`;
+                bodyHTML += `<div class="ui-list-container adv-scroll-container" style="flex:1; min-height:0; max-height:none; overflow-y:auto;">`;
                 deletedNotes.forEach(n => {
                     const dateStr = new Date(n.deletedAt).toLocaleDateString('it-IT') + ' ' + new Date(n.deletedAt).toLocaleTimeString('it-IT', {hour:'2-digit', minute:'2-digit'});
                     const deletedLabel = I18n.t('trash.deleted_at', { date: dateStr });
@@ -78,6 +118,8 @@ Object.assign(UI, {
                 });
                 bodyHTML += `</div>`;
             }
+
+            bodyHTML += `</div>`;
 
             const canEmpty = deletedNotes.length > 0 || orphanStats.count > 0;
             const footerHTML = canEmpty ? `

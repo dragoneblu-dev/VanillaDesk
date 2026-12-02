@@ -127,6 +127,9 @@ Object.assign(UI, {
             AppState.isSwitchingNote = false;
             UI.closeDrawer();
             if (typeof UI.Menu !== 'undefined') UI.Menu.closeAll(true);
+            if (isHistoryNavigation && typeof UI.updateNavHistoryUI === 'function') {
+                UI.updateNavHistoryUI();
+            }
 
             // Sincronizza lo stato in RAM prima di spostare la vista (solo se non è una bozza vergine)
             if (AppState.isEditMode && typeof Editor !== 'undefined') {
@@ -163,6 +166,13 @@ Object.assign(UI, {
                 }
                 return;
             } else if (anchorText) {
+                if (UI._navHistoryIndex >= 0 && UI._navHistoryIndex < UI._navHistory.length) {
+                    const curEntry = UI._navHistory[UI._navHistoryIndex];
+                    if (typeof UI._getNavHistoryId === 'function' && UI._getNavHistoryId(curEntry) === id) {
+                        if (typeof curEntry === 'object' && curEntry !== null) curEntry.chapter = anchorText;
+                        else UI._navHistory[UI._navHistoryIndex] = { id, chapter: anchorText };
+                    }
+                }
                 if (typeof UI.scrollToHeader !== 'undefined') {
                     UI.scrollToHeader(anchorText);
                 }
@@ -173,6 +183,10 @@ Object.assign(UI, {
                 return;
             }
             return;
+        }
+
+        if (!isHistoryNavigation && typeof UI._captureCurrentHistoryChapter === 'function') {
+            UI._captureCurrentHistoryChapter();
         }
 
         AppState.isSwitchingNote = true;
@@ -258,8 +272,11 @@ Object.assign(UI, {
                 UI._navHistory = UI._navHistory.slice(0, UI._navHistoryIndex + 1);
             }
             // Evita duplicati consecutivi della stessa nota
-            if (UI._navHistory.length === 0 || UI._navHistory[UI._navHistory.length - 1] !== id) {
-                UI._navHistory.push(id);
+            const lastId = UI._navHistory.length > 0 && typeof UI._getNavHistoryId === 'function'
+                ? UI._getNavHistoryId(UI._navHistory[UI._navHistory.length - 1])
+                : (UI._navHistory.length > 0 ? UI._navHistory[UI._navHistory.length - 1] : undefined);
+            if (UI._navHistory.length === 0 || lastId !== id) {
+                UI._navHistory.push({ id, chapter: anchorText || null });
                 // Limite massimo di sicurezza per la cronologia in memoria
                 if (UI._navHistory.length > 80) UI._navHistory.shift();
                 UI._navHistoryIndex = UI._navHistory.length - 1;
@@ -457,6 +474,14 @@ Object.assign(UI, {
         if (contentEl) {
             contentEl.innerHTML = note.content || "<p><br></p>";
 
+            // AUTO-GUARIGIONE RESIDUI RICERCA: rimuove eventuali <mark class="search-highlight"> salvati su disco da versioni precedenti o chiusure improvvise
+            if (note.content && note.content.includes('search-highlight') && contentEl.querySelector('mark.search-highlight') && typeof Editor !== 'undefined' && typeof Editor.cleanHighlightsBeforeSave === 'function') {
+                Editor.cleanHighlightsBeforeSave();
+                note.content = Editor.minifyHTMLForStorage(contentEl.innerHTML);
+                note._isDirty = true;
+                if (typeof Store !== 'undefined') Store.triggerAutoSave();
+            }
+
             // AUTO-GUARIGIONE SELETTIVA DEI CUSCINETTI ALL'APERTURA DELLA NOTA
             const rawMarkup = contentEl.innerHTML;
             if (rawMarkup && rawMarkup.includes('\u200B')) {
@@ -564,10 +589,7 @@ Object.assign(UI, {
                         }
                         if (needsScroll) {
                             AppState.beginAutoScrollHighlight();
-                            setTimeout(() => {
-                                AppState.beginAutoScrollHighlight();
-                                targetMark.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                            }, 50);
+                            targetMark.scrollIntoView({ behavior: 'auto', block: 'center' });
                         }
                     }
                 } else {

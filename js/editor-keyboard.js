@@ -6,13 +6,51 @@
  * Previene l'inserimento accidentale di Segnalibri nei Blocchi Codice.
  * Gestore Smart Home per i blocchi di codice (handleHomeKey).
  * Intercettazione della digitazione "[[" per LinkManager.openInternalModal() e "![[" per CitationManager.openModal().
- * Supporto ai trigger ``` e ''' a inizio riga con neutralizzazione dell'autoclose moltiplicatore
- * degli apici singoli e corretto posizionamento in-place del widget codice.
+ * Supporto ai trigger ```, ''' e --- anche all'interno degli elenchi e dopo <br> (Shift+Invio).
  * Auto-close dell'apice singolo (') limitato esclusivamente ai blocchi di codice e formule.
  * Calcolo offset tramite _getCodeOffset/_setCodeOffset nei blocchi <pre> per evitare sfasamenti su <br>.
  */
 
 Object.assign(Editor, {
+
+    // Analizza la sola riga corrente delimitata da <br> all'interno di un blocco
+    _getCurrentLineBounds: (block, range) => {
+        const brs = Array.from(block.querySelectorAll('br')).filter(br => br.closest('p, div, h1, h2, h3, li') === block);
+        let lastBrBefore = null;
+        let firstBrAfter = null;
+
+        for (const br of brs) {
+            const rBr = document.createRange();
+            rBr.setStartAfter(br);
+            rBr.collapse(true);
+            if (rBr.compareBoundaryPoints(Range.START_TO_START, range) <= 0) {
+                lastBrBefore = br;
+            } else if (!firstBrAfter) {
+                firstBrAfter = br;
+            }
+        }
+
+        const preRange = range.cloneRange();
+        if (lastBrBefore) preRange.setStartAfter(lastBrBefore);
+        else preRange.selectNodeContents(block);
+        preRange.setEnd(range.startContainer, range.startOffset);
+
+        const postRange = range.cloneRange();
+        if (firstBrAfter) {
+            postRange.setStart(range.endContainer, range.endOffset);
+            postRange.setEndBefore(firstBrAfter);
+        } else {
+            postRange.selectNodeContents(block);
+            postRange.setStart(range.endContainer, range.endOffset);
+        }
+
+        return {
+            lastBrBefore,
+            firstBrAfter,
+            textBefore: preRange.toString().replace(/[\u200B\uFEFF]/g, '').replace(/\u00A0/g, ' '),
+            textAfter: postRange.toString().replace(/[\u200B\uFEFF]/g, '').replace(/\u00A0/g, ' ')
+        };
+    },
 
     // MOTORE SMART HOME: Alterna il cursore tra inizio riga e primo carattere valido
     handleHomeKey: (e) => {
@@ -175,7 +213,7 @@ Object.assign(Editor, {
                     }
                 }
             }
-            // Auto-Close per le quadre singole
+            // Auto-Close per le quadre singole (o wrapping se c'è selezione)
             const range = sel.getRangeAt(0);
             let targetNode = range.commonAncestorContainer;
             if (targetNode.nodeType === 3) targetNode = targetNode.parentNode;
@@ -185,6 +223,30 @@ Object.assign(Editor, {
                 if (block) {
                     e.preventDefault();
                     Editor.saveSnapshot();
+                    if (!range.collapsed) {
+                        const textContent = range.toString();
+                        if (textContent) {
+                            document.execCommand('insertText', false, '[' + textContent + ']');
+                            const curSel = window.getSelection();
+                            if (curSel.rangeCount > 0) {
+                                const newRange = curSel.getRangeAt(0);
+                                if (newRange.startContainer.nodeType === Node.TEXT_NODE) {
+                                    const txtNode = newRange.startContainer;
+                                    const endPos = newRange.startOffset - 1;
+                                    const startPos = endPos - textContent.length;
+                                    if (startPos >= 0 && endPos <= txtNode.nodeValue.length) {
+                                        const wordRange = document.createRange();
+                                        wordRange.setStart(txtNode, startPos);
+                                        wordRange.setEnd(txtNode, endPos);
+                                        curSel.removeAllRanges();
+                                        curSel.addRange(wordRange);
+                                    }
+                                }
+                            }
+                            if (typeof Store !== 'undefined' && Store.triggerAutoSave) Store.triggerAutoSave();
+                            return;
+                        }
+                    }
                     const currentPos = getBlockCaretPos(block, range);
                     document.execCommand('insertText', false, '[]');
                     setBlockCaretPos(block, currentPos + 1);
@@ -228,35 +290,31 @@ Object.assign(Editor, {
                 let targetNode = range.commonAncestorContainer;
                 if (targetNode.nodeType === 3) targetNode = targetNode.parentNode;
 
-                // Non scattare se ci troviamo già all'interno di un blocco codice o in liste
+                // Non scattare se ci troviamo già all'interno di un blocco codice
                 const isInsideCode = !!targetNode.closest('pre.code-content, .widget-type-code');
-                const isInsideList = !!targetNode.closest('li');
 
-                if (!isInsideCode && !isInsideList && (!WidgetManager.isProtectedBlock(targetNode) || WidgetManager.isInsideEditableWidgetArea(targetNode))) {
-                    const block = targetNode.closest('p, div, h1, h2, h3') || document.getElementById('noteContent');
+                if (!isInsideCode && (!WidgetManager.isProtectedBlock(targetNode) || WidgetManager.isInsideEditableWidgetArea(targetNode))) {
+                    const block = targetNode.closest('p, div, h1, h2, h3, li') || document.getElementById('noteContent');
                     if (block && block.id !== 'noteContent') {
-                        const preRange = range.cloneRange();
-                        preRange.selectNodeContents(block);
-                        preRange.setEnd(range.startContainer, range.startOffset);
-                        const textBefore = preRange.toString().replace(/[\u200B\uFEFF]/g, '');
-
-                        const postRange = range.cloneRange();
-                        postRange.selectNodeContents(block);
-                        postRange.setStart(range.endContainer, range.endOffset);
-                        const textAfter = postRange.toString().replace(/[\u200B\uFEFF]/g, '');
-
+                        const lineInfo = Editor._getCurrentLineBounds(block, range);
                         const targetPair = e.key === '`' ? '``' : "''";
 
-                        // Rileva se all'inizio della riga sono già presenti esattamente due caratteri identici
-                        if (textBefore.trim() === targetPair && textAfter.trim() === '') {
+                        // Rileva se all'inizio della riga corrente sono già presenti esattamente due caratteri identici
+                        if (lineInfo.textBefore.trim() === targetPair && lineInfo.textAfter.trim() === '') {
                             e.preventDefault();
                             Editor.saveSnapshot();
 
-                            // Ripulisce il blocco corrente dai due apici/backtick preliminari per renderlo vuoto
-                            block.innerHTML = '<br>';
-
                             const resetRange = document.createRange();
-                            resetRange.setStart(block, 0);
+                            if (lineInfo.lastBrBefore) {
+                                const delRange = document.createRange();
+                                delRange.setStartAfter(lineInfo.lastBrBefore);
+                                delRange.setEnd(range.endContainer, range.endOffset);
+                                delRange.deleteContents();
+                                resetRange.setStartAfter(lineInfo.lastBrBefore);
+                            } else {
+                                block.innerHTML = '<br>';
+                                resetRange.setStart(block, 0);
+                            }
                             resetRange.collapse(true);
                             sel.removeAllRanges();
                             sel.addRange(resetRange);
@@ -264,7 +322,7 @@ Object.assign(Editor, {
                             // Sincronizza esplicitamente la selezione salvata per impedire salti all'inizio della nota
                             Editor.savedRange = resetRange.cloneRange();
 
-                            // Inserisce il blocco di codice esattamente nella posizione del blocco corrente
+                            // Inserisce il blocco di codice esattamente nella posizione del cursore
                             Editor.insertCodeBlock();
                             return;
                         }
@@ -394,71 +452,76 @@ Object.assign(Editor, {
         if (WidgetManager.isProtectedBlock(block)) return;
 
         const isListElement = block.tagName === 'LI';
-        const textRaw = block.innerText.replace(/[\u200B\n\r]/g, '').replace(/\u00A0/g, ' ');
+        const lineInfo = Editor._getCurrentLineBounds(block, range);
+        if (lineInfo.textAfter.trim() !== '') return;
+        const textRaw = lineInfo.textBefore;
+
+        const clearCurrentLine = () => {
+            const newRange = document.createRange();
+            if (lineInfo.lastBrBefore) {
+                const delRange = document.createRange();
+                delRange.setStartAfter(lineInfo.lastBrBefore);
+                delRange.setEnd(range.endContainer, range.endOffset);
+                delRange.deleteContents();
+                newRange.setStartAfter(lineInfo.lastBrBefore);
+            } else {
+                block.innerHTML = '<br>';
+                newRange.setStart(block, 0);
+            }
+            newRange.collapse(true);
+            sel.removeAllRanges();
+            sel.addRange(newRange);
+            return newRange;
+        };
 
         const rules = [
             {
                 trigger: /^---$/,
-                allowInList: false,
                 execute: () => {
-                    Editor.saveSnapshot();
                     const hr = document.createElement('hr');
-                    const p = document.createElement('p');
-                    p.innerHTML = '<br>';
-                    
-                    block.parentNode.insertBefore(hr, block);
-                    block.parentNode.replaceChild(p, block);
-                    
-                    const newRange = document.createRange();
-                    newRange.setStart(p, 0);
-                    newRange.collapse(true);
-                    sel.removeAllRanges();
-                    sel.addRange(newRange);
+                    if (lineInfo.lastBrBefore) {
+                        const curRange = clearCurrentLine();
+                        curRange.insertNode(hr);
+                        const afterRange = document.createRange();
+                        afterRange.setStartAfter(hr);
+                        afterRange.collapse(true);
+                        sel.removeAllRanges();
+                        sel.addRange(afterRange);
+                    } else {
+                        const p = document.createElement('p');
+                        p.innerHTML = '<br>';
+                        block.parentNode.insertBefore(hr, block);
+                        block.parentNode.replaceChild(p, block);
+
+                        const newRange = document.createRange();
+                        newRange.setStart(p, 0);
+                        newRange.collapse(true);
+                        sel.removeAllRanges();
+                        sel.addRange(newRange);
+                    }
                 }
             },
             {
                 trigger: /^(```|''')\s?$/,
-                allowInList: false,
                 execute: () => {
-                    Editor.saveSnapshot();
-                    block.innerHTML = '<br>';
-                    const newRange = document.createRange();
-                    newRange.setStart(block, 0);
-                    newRange.collapse(true);
-                    sel.removeAllRanges();
-                    sel.addRange(newRange);
+                    const newRange = clearCurrentLine();
                     Editor.savedRange = newRange.cloneRange();
                     Editor.insertCodeBlock();
                 }
             },
             {
                 trigger: /^[-*]\s$/,
-                allowInList: false,
+                skipInSameList: (li) => !!li.closest('ul:not(.adv-checklist)'),
                 execute: () => {
-                    Editor.saveSnapshot();
-                    block.innerHTML = '<br>';
-                    const newRange = document.createRange();
-                    newRange.setStart(block, 0);
-                    newRange.collapse(true);
-                    sel.removeAllRanges();
-                    sel.addRange(newRange);
+                    clearCurrentLine();
                     document.execCommand('insertUnorderedList', false, null);
                 }
             },
             {
                 trigger: /^(\d+)\.\s$/,
-                allowInList: false,
                 execute: (match) => {
-                    Editor.saveSnapshot();
-                    const startNum = match[1]; 
-                    
-                    block.innerHTML = '<br>';
-                    const newRange = document.createRange();
-                    newRange.setStart(block, 0);
-                    newRange.collapse(true);
-                    sel.removeAllRanges();
-                    sel.addRange(newRange);
-                    
+                    const startNum = match[1];
+                    clearCurrentLine();
                     document.execCommand('insertOrderedList', false, null);
 
                     const currSel = window.getSelection();
@@ -474,16 +537,8 @@ Object.assign(Editor, {
             },
             {
                 trigger: /^\[\]\s$/,
-                allowInList: false,
                 execute: () => {
-                    Editor.saveSnapshot();
-                    block.innerHTML = '<br>';
-                    const newRange = document.createRange();
-                    newRange.setStart(block, 0);
-                    newRange.collapse(true);
-                    sel.removeAllRanges();
-                    sel.addRange(newRange);
-                    
+                    clearCurrentLine();
                     Editor.saveSelection();
                     Editor.insertChecklist();
                 }
@@ -491,10 +546,11 @@ Object.assign(Editor, {
         ];
 
         for (let rule of rules) {
-            if (isListElement && !rule.allowInList) continue;
+            if (isListElement && rule.skipInSameList && rule.skipInSameList(block)) continue;
 
             const match = textRaw.match(rule.trigger);
             if (match) {
+                Editor.saveSnapshot();
                 rule.execute(match);
                 if (typeof Store !== 'undefined') Store.triggerAutoSave();
                 break; 

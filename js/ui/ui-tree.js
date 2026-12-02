@@ -24,6 +24,7 @@ Object.assign(UI, {
     _activeRecordDbIds: null,
     _activeRecordHostNoteIds: null,
     _activeRecordDbInjected: false,
+    _searchCollapsedNodes: new Set(),
 
     // Verifica rapida O(1) senza parsing DOM se il corpo della nota è vuoto (solo titolo)
     isNoteContentEmpty: (htmlContent) => {
@@ -329,6 +330,10 @@ Object.assign(UI, {
         const reqFav = AppState.showFavoritesInTree;
         const isFiltering = hasFilterText || hasFilterProp || reqBook || reqFav;
 
+        if (!isFiltering && UI._searchCollapsedNodes.size > 0) {
+            UI._searchCollapsedNodes.clear();
+        }
+
         // Sincronizza e resetta la memoria delle posizioni di anteprima quando cambia o si azzera la ricerca
         if (!hasFilterText) {
             UI._searchPreviewLastQueryKey = '';
@@ -532,14 +537,6 @@ Object.assign(UI, {
             // Pre-check rapido comune a tutti gli ambiti: evita parsing DOM su note che non possiedono tutti i termini
             const hasAllTermsInNote = searchTerms.every(t => normTitle.includes(t) || normContent.includes(t));
 
-            const countMatchesInString = (str, termsList) => {
-                if (!str) return 0;
-                const sorted = [...termsList].sort((a, b) => b.length - a.length);
-                const rx = new RegExp(sorted.map(t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'g');
-                const matches = str.match(rx);
-                return matches ? matches.length : 0;
-            };
-
             if (!hasAllTermsInNote) {
                 nodeDirectMatch = false;
             } else if (isMultiTerm && activeScope === 'paragraph') {
@@ -570,7 +567,7 @@ Object.assign(UI, {
                     noteMatchCount = boxCount > 0 ? boxCount : 1;
                     AppState._globalHighlights += noteMatchCount;
                 }
-            } else if (isMultiTerm) {
+            } else {
                 nodeDirectMatch = true;
                 const noteLines = UI._extractSearchPreviewLines(node);
                 const boxCount = noteLines.filter(line => {
@@ -578,11 +575,6 @@ Object.assign(UI, {
                     return searchTerms.some(t => lowerLine.includes(t));
                 }).length;
                 noteMatchCount = boxCount > 0 ? boxCount : 1;
-                AppState._globalHighlights += noteMatchCount;
-            } else {
-                nodeDirectMatch = true;
-                noteMatchCount += countMatchesInString(normTitle, searchTerms);
-                noteMatchCount += countMatchesInString(normContent, searchTerms);
                 AppState._globalHighlights += noteMatchCount;
             }
         }
@@ -780,8 +772,10 @@ Object.assign(UI, {
 
         if (isCurrentActive && hasOnlyToc) {
             isExpanded = node._tocCollapsed !== true;
+        } else if (!isDefaultView) {
+            isExpanded = !UI._searchCollapsedNodes.has(node.id);
         } else {
-            isExpanded = node.expanded !== false || !isDefaultView;
+            isExpanded = node.expanded !== false;
             if (isCurrentActive && node._tocCollapsed === true && !hasSubNotes) {
                 isExpanded = false;
             }
@@ -796,6 +790,12 @@ Object.assign(UI, {
                 UI._hideTitleOverflowPill();
                 if (isCurrentActive && hasOnlyToc) {
                     node._tocCollapsed = !node._tocCollapsed;
+                } else if (!isDefaultView) {
+                    if (UI._searchCollapsedNodes.has(node.id)) {
+                        UI._searchCollapsedNodes.delete(node.id);
+                    } else {
+                        UI._searchCollapsedNodes.add(node.id);
+                    }
                 } else {
                     if (node.expanded === undefined) node.expanded = false; 
                     else node.expanded = !node.expanded;

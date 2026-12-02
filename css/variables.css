@@ -92,9 +92,9 @@
 
 [data-theme="dark"] {
     --bg-color: #242630; 
-    --sidebar-bg: #272c34;
+    --sidebar-bg: #252a32;
     --box-bg: rgba(0, 0, 0, 0.01);
-    --editor-bg: #252930;
+    --editor-bg: #21242a; /*252930;*/
     --text-primary: #f9fafb;
     --text-secondary: #9ca3af;
     --accent-color-tx: #000000;
