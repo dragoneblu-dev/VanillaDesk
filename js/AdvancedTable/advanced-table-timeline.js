@@ -3,6 +3,7 @@
  * Core Modulo Timeline: Gestione Math (Date->Pixel), Zoom, Menu e Navigazione Rapida Eventi.
  * FIX ZOOM: Abbassato il clamp minimo a 6px per consentire una visualizzazione trimestrale/annuale fluida.
  * FIX OGGI: Garantito lo scorrimento accurato della data corrente anche su scale temporali ampie.
+ * FIX JUMP & NEGATIVE PX: Corretto ID barra in jumpToTask (bar-tableId-taskId) e normalizzazione modulo negativo in _getDateFromPx.
  */
 
 const AdvancedTimeline = {
@@ -29,7 +30,8 @@ const AdvancedTimeline = {
     _getDateFromPx: (px, startDateMs, colWidth) => {
         const dStart = new Date(startDateMs);
         const daysDiff = Math.floor(px / colWidth);
-        const fraction = (px % colWidth) / colWidth;
+        const rem = ((px % colWidth) + colWidth) % colWidth;
+        const fraction = rem / colWidth;
         const target = new Date(dStart.getFullYear(), dStart.getMonth(), dStart.getDate() + daysDiff);
         const totalHours = fraction * 24;
         const hours = Math.floor(totalHours);
@@ -356,7 +358,7 @@ const AdvancedTimeline = {
         scrollArea.scrollTo({ left: targetScrollLeft, behavior: 'smooth' });
 
         setTimeout(() => {
-            const bar = document.getElementById(`bar-${task.id}`);
+            const bar = document.getElementById(`bar-${tableId}-${task.id}`);
             if (bar) {
                 AdvancedTimeline._pulseBar(bar);
             }

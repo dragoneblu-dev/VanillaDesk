@@ -1046,14 +1046,7 @@ Object.assign(Editor, {
         }
 
         // Sincronizzazione immediata della nota in RAM
-        if (AppState.currentNoteId) {
-            const note = Store.getNote(AppState.currentNoteId);
-            if (note && typeof Editor.getCleanHTML === 'function') {
-                note.content = Editor.getCleanHTML();
-                note._isDirty = true;
-                note.updatedAt = new Date().toISOString();
-            }
-        }
+        Editor.syncCurrentNoteFromDOM({ useCleanHTML: true, forceDirty: true });
 
         if (typeof WidgetManager !== 'undefined') {
             WidgetManager.mountAll();

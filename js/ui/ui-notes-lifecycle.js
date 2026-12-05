@@ -45,14 +45,8 @@ Object.assign(UI, {
             if (currentNote) {
                 if (scrollArea) currentNote._lastScroll = scrollArea.scrollTop;
                 
-                const editorEl = document.getElementById('noteContent');
-                if (editorEl && typeof Editor !== 'undefined' && AppState.isEditMode) {
-                    const cleanHtml = Editor.minifyHTMLForStorage(editorEl.innerHTML);
-                    if (cleanHtml && cleanHtml !== currentNote.content) {
-                        currentNote.content = cleanHtml;
-                        currentNote._isDirty = true;
-                        currentNote.updatedAt = new Date().toISOString();
-                    }
+                if (typeof Editor !== 'undefined' && AppState.isEditMode && typeof Editor.syncCurrentNoteFromDOM === 'function') {
+                    Editor.syncCurrentNoteFromDOM();
                 }
             }
             if (typeof Editor !== 'undefined') Editor.clearHistory();
@@ -132,37 +126,17 @@ Object.assign(UI, {
             }
 
             // Sincronizza lo stato in RAM prima di spostare la vista (solo se non è una bozza vergine)
-            if (AppState.isEditMode && typeof Editor !== 'undefined') {
+            if (AppState.isEditMode && typeof Editor !== 'undefined' && typeof Editor.syncCurrentNoteFromDOM === 'function') {
                 const curNote = Store.getNote(id);
-                const editorEl = document.getElementById('noteContent');
-                if (curNote && editorEl && !curNote._isDraft) {
-                    const cleanHtml = Editor.minifyHTMLForStorage(editorEl.innerHTML);
-                    if (cleanHtml && cleanHtml !== curNote.content) {
-                        curNote.content = cleanHtml;
-                        curNote._isDirty = true;
-                    }
+                if (curNote && !curNote._isDraft) {
+                    Editor.syncCurrentNoteFromDOM({ noteId: id, updateTimestamp: false });
                 }
             }
 
             if (refId) {
                 const targetEl = document.getElementById(refId) || document.querySelector(`[id^="${refId}_cited_"]`);
-                if (targetEl) {
-                    // Dis-espande eventuali contenitori collassati per rendere visibile l'elemento
-                    let curr = targetEl.parentElement;
-                    while (curr && curr.id !== 'noteContent') {
-                        if (curr.classList && curr.classList.contains('collapsed')) {
-                            curr.classList.remove('collapsed');
-                        }
-                        curr = curr.parentElement;
-                    }
-
-                    targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                    targetEl.style.transition = 'box-shadow 0.6s ease';
-                    targetEl.style.boxShadow = '0 0 0 4px var(--marked-border), 0 0 30px var(--marked-border)';
-                    setTimeout(() => {
-                        targetEl.style.boxShadow = '';
-                        setTimeout(() => targetEl.style.transition = '', 600);
-                    }, 800);
+                if (targetEl && typeof UI.focusAndPulseElement === 'function') {
+                    UI.focusAndPulseElement(targetEl);
                 }
                 return;
             } else if (anchorText) {
@@ -214,14 +188,8 @@ Object.assign(UI, {
                 }
                 
                 // Salva il contenuto della nota precedente SOLO se siamo in modalità modifica e vi è stata reale mutazione
-                const editorEl = document.getElementById('noteContent');
-                if (editorEl && typeof Editor !== 'undefined' && AppState.isEditMode) {
-                    const cleanHtml = Editor.minifyHTMLForStorage(editorEl.innerHTML);
-                    if (cleanHtml && cleanHtml !== currentNote.content) {
-                        currentNote.content = cleanHtml;
-                        currentNote._isDirty = true;
-                        currentNote.updatedAt = new Date().toISOString();
-                    }
+                if (typeof Editor !== 'undefined' && AppState.isEditMode && typeof Editor.syncCurrentNoteFromDOM === 'function') {
+                    Editor.syncCurrentNoteFromDOM();
                 }
             } else {
                 UI._lastLeavingRecord = null;
@@ -474,12 +442,19 @@ Object.assign(UI, {
         if (contentEl) {
             contentEl.innerHTML = note.content || "<p><br></p>";
 
-            // AUTO-GUARIGIONE RESIDUI RICERCA: rimuove eventuali <mark class="search-highlight"> salvati su disco da versioni precedenti o chiusure improvvise
-            if (note.content && note.content.includes('search-highlight') && contentEl.querySelector('mark.search-highlight') && typeof Editor !== 'undefined' && typeof Editor.cleanHighlightsBeforeSave === 'function') {
-                Editor.cleanHighlightsBeforeSave();
-                note.content = Editor.minifyHTMLForStorage(contentEl.innerHTML);
-                note._isDirty = true;
-                if (typeof Store !== 'undefined') Store.triggerAutoSave();
+            // AUTO-GUARIGIONE UNIFICATA RESIDUI TRANSITORI (highlight ricerca e box-shadow navigazione salvati da chiusure improvvise)
+            const hasStaleSearch = note.content && note.content.includes('search-highlight');
+            const hasStaleShadow = note.content && note.content.includes('--marked-border');
+            if ((hasStaleSearch || hasStaleShadow) && typeof Editor !== 'undefined' && typeof Editor.stripTransientArtifacts === 'function') {
+                const cleaned = Editor.stripTransientArtifacts(contentEl, {
+                    removeSearchHighlights: hasStaleSearch,
+                    removeMarkedShadows: hasStaleShadow
+                });
+                if (cleaned) {
+                    note.content = Editor.minifyHTMLForStorage(contentEl.innerHTML);
+                    note._isDirty = true;
+                    if (typeof Store !== 'undefined') Store.triggerAutoSave();
+                }
             }
 
             // AUTO-GUARIGIONE SELETTIVA DEI CUSCINETTI ALL'APERTURA DELLA NOTA
@@ -529,22 +504,8 @@ Object.assign(UI, {
         if (refId) {
             setTimeout(() => {
                 const targetEl = document.getElementById(refId) || document.querySelector(`[id^="${refId}_cited_"]`);
-                if (targetEl) {
-                    let curr = targetEl.parentElement;
-                    while (curr && curr.id !== 'noteContent') {
-                        if (curr.classList && curr.classList.contains('collapsed')) {
-                            curr.classList.remove('collapsed');
-                        }
-                        curr = curr.parentElement;
-                    }
-
-                    targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                    targetEl.style.transition = 'box-shadow 0.6s ease';
-                    targetEl.style.boxShadow = '0 0 0 4px var(--marked-border), 0 0 30px var(--marked-border)';
-                    setTimeout(() => {
-                        targetEl.style.boxShadow = '';
-                        setTimeout(() => targetEl.style.transition = '', 600);
-                    }, 800);
+                if (targetEl && typeof UI.focusAndPulseElement === 'function') {
+                    UI.focusAndPulseElement(targetEl);
                 }
                 setTimeout(() => { AppState.isSwitchingNote = false; UI.updateTOCScrollSpy(); }, 150);
             }, 150);
@@ -577,23 +538,58 @@ Object.assign(UI, {
                             curr = curr.parentNode;
                         }
 
-                        const scrollArea = document.getElementById('editorScrollContent');
-                        let needsScroll = true;
-                        if (scrollArea) {
-                            const areaRect = scrollArea.getBoundingClientRect();
-                            if (areaRect.height > 0) {
-                                const markRect = targetMark.getBoundingClientRect();
-                                const margin = 24;
-                                needsScroll = markRect.top < (areaRect.top + margin) || markRect.bottom > (areaRect.bottom - margin);
+                        const ensureMarkCentered = () => {
+                            if (AppState.currentNoteId !== id || !document.body.contains(targetMark)) return;
+                            const scrollArea = document.getElementById('editorScrollContent');
+                            let needsScroll = true;
+                            if (scrollArea) {
+                                const areaRect = scrollArea.getBoundingClientRect();
+                                if (areaRect.height > 0) {
+                                    const markRect = targetMark.getBoundingClientRect();
+                                    const margin = 24;
+                                    needsScroll = markRect.top < (areaRect.top + margin) || markRect.bottom > (areaRect.bottom - margin);
+                                }
                             }
-                        }
-                        if (needsScroll) {
-                            AppState.beginAutoScrollHighlight();
-                            targetMark.scrollIntoView({ behavior: 'auto', block: 'center' });
-                        }
+                            if (needsScroll) {
+                                AppState.beginAutoScrollHighlight();
+                                targetMark.scrollIntoView({ behavior: 'auto', block: 'center' });
+                            }
+                        };
+
+                        ensureMarkCentered();
+                        setTimeout(ensureMarkCentered, 60);
                     }
                 } else {
                     searchCounter.innerText = "0/0";
+
+                    // Fallback automatico: se non ci sono <mark> visibili nel testo (es. match in codice, diario, link, immagine, bookmark, inline-note),
+                    // individua il primo blocco speciale corrispondente e lo porta subito al centro dello schermo
+                    if (!(UI._pendingSearchTarget && UI._pendingSearchTarget.noteId === id) && typeof UI._extractSearchPreviewLines === 'function') {
+                        const rawTerms = typeof AppState.parseSearchTerms === 'function'
+                            ? AppState.parseSearchTerms(AppState.searchFilter.toLowerCase())
+                            : [AppState.searchFilter.toLowerCase()];
+                        const lowerTerms = rawTerms.map(t => t.toLowerCase()).filter(Boolean);
+                        if (lowerTerms.length > 0) {
+                            const lines = UI._extractSearchPreviewLines(note);
+                            const isMulti = lowerTerms.length > 1;
+                            const scope = isMulti ? (AppState.multiSearchScope || 'paragraph') : 'note';
+                            const firstSpecial = lines.find(l => {
+                                if (!l || !l.kind || l.kind === 'text' || l.kind === 'table') return false;
+                                const low = l.text.toLowerCase();
+                                return (isMulti && scope === 'paragraph')
+                                    ? lowerTerms.every(t => low.includes(t))
+                                    : lowerTerms.some(t => low.includes(t));
+                            });
+                            if (firstSpecial) {
+                                UI._pendingSearchTarget = {
+                                    noteId: id,
+                                    kind: firstSpecial.kind,
+                                    targetIndex: firstSpecial.targetIndex,
+                                    targetId: firstSpecial.targetId
+                                };
+                            }
+                        }
+                    }
                 }
             }
             if (UI._pendingSearchTarget && UI._pendingSearchTarget.noteId === id && typeof UI._focusPendingSearchTarget === 'function') {

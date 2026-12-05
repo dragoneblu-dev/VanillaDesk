@@ -101,10 +101,7 @@ Object.assign(Editor, {
         let targetBlock = node ? node.closest('p, div, li, h1, h2, h3, h4, h5, h6') : null;
         
         // 2. Verifica se il blocco trovato è "vuoto"
-        const hasWidgets = targetBlock ? !!targetBlock.querySelector('.adv-widget-shell, .adv-inline-shell, img, audio, iframe') : false;
-        const isEmptyBlock = targetBlock && targetBlock.id !== 'noteContent' && !hasWidgets && targetBlock.textContent.replace(/[\u200B\n\r]/g, '').trim() === '';
-
-        if (isEmptyBlock) {
+        if (Editor.isEmptyBlock(targetBlock)) {
             targetBlock.parentNode.replaceChild(wrapper, targetBlock);
         } else {
             if (sel.rangeCount) {
@@ -125,15 +122,7 @@ Object.assign(Editor, {
         if (typeof WidgetManager !== 'undefined') WidgetManager.mountAll();
 
         // Sincronizza immediatamente il DOM della nota corrente affinché il nuovo widget sia registrato nel content
-        if (AppState.currentNoteId) {
-            const curNote = Store.getNote(AppState.currentNoteId);
-            const editorEl = document.getElementById('noteContent');
-            if (curNote && editorEl) {
-                curNote.content = Editor.getCleanHTML();
-                curNote._isDirty = true;
-                curNote.updatedAt = new Date().toISOString();
-            }
-        }
+        Editor.syncCurrentNoteFromDOM({ useCleanHTML: true, forceDirty: true });
 
         Store.triggerAutoSave();
 
@@ -179,8 +168,7 @@ Object.assign(Editor, {
 
         // Controllo strutturale del blocco per prevenire il Nesting
         let targetBlock = range.startContainer.nodeType === 3 ? range.startContainer.parentNode.closest('p, div, li, h1, h2, h3, h4, h5, h6') : range.startContainer.closest('p, div, li, h1, h2, h3, h4, h5, h6');
-        const hasWidgets = targetBlock ? !!targetBlock.querySelector('.adv-widget-shell, .adv-inline-shell, img, audio, iframe') : false;
-        const isEmptyBlock = targetBlock && targetBlock.id !== 'noteContent' && !hasWidgets && targetBlock.textContent.replace(/[\u200B\n\r]/g, '').trim() === '';
+        const isEmptyBlock = Editor.isEmptyBlock(targetBlock);
 
         range.deleteContents();
 
@@ -287,8 +275,8 @@ Object.assign(Editor, {
         // per permettere la normale formattazione inline del testo selezionato
         const hasSelectedCells = typeof TableManager !== 'undefined' && 
                                  TableManager.Selection && 
-                                 (typeof TableManager.Selection.hasCellSelection === 'function'
-                                     ? TableManager.Selection.hasCellSelection()
+                                 (typeof TableManager.Selection.hasCellSelection === 'function' 
+                                     ? TableManager.Selection.hasCellSelection() 
                                      : TableManager.Selection.selectedCells && TableManager.Selection.selectedCells.length > 0);
 
         const formattingCommands = ['bold', 'italic', 'underline', 'strikeThrough'];

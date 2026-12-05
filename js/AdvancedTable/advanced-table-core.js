@@ -14,6 +14,9 @@
  * Struttura volatile in memoria _rowIndices e lookup atomico getRow() per relazioni e rollup.
  * Rimozione degli stili inline invasivi e adozione della classe .adv-quick-search-input per consentire l'evidenziazione :focus.
  * Sostituzione delle stringhe hardcoded nei default di creazione, nomi di sistema e avvisi con I18n.t().
+ * FEAT SHARED VIEW COLOR & TOOLTIP: Centralizzati i helper condivisi tra Calendario e Timeline
+ * (getColorSelectCol, resolveSelectBarColors, buildViewColorTool, openViewColorMenu, setViewColorCol, buildEventTooltipHTML)
+ * e persistenza di timelineColorCol in setState.
  */
 
 const AdvancedTable = {
@@ -25,6 +28,134 @@ const AdvancedTable = {
     panState: null,
     _quickSearchTimer: null,
     _rowIndices: new Map(),
+
+    // =========================================================================
+    // HELPER CONDIVISI PER VISTE TEMPORALI (CALENDARIO & TIMELINE)
+    // =========================================================================
+    getColorSelectCol: (state, colorPropKey) => {
+        if (!state || !Array.isArray(state.columns)) return null;
+        const selectCols = state.columns.filter(c => c.type === 'select');
+        if (selectCols.length === 0 || state[colorPropKey] === '__none__') return null;
+        if (state[colorPropKey]) {
+            return selectCols.find(c => c.id === state[colorPropKey]) || selectCols[0];
+        }
+        return selectCols[0];
+    },
+
+    resolveSelectBarColors: (state, selectCol, row, defaultColor = 'var(--accent-color)', defaultBg = 'rgba(37, 99, 235, 0.1)') => {
+        let barColor = defaultColor;
+        let barBg = defaultBg;
+        if (selectCol && row && row.virtualCells && row.virtualCells[selectCol.id]) {
+            const optVal = row.virtualCells[selectCol.id];
+            const colorClass = state.selectColors && state.selectColors[selectCol.id] && state.selectColors[selectCol.id][optVal]
+                ? state.selectColors[selectCol.id][optVal]
+                : '';
+            const match = colorClass.match(/c(\d+)/);
+            if (match && match[1]) {
+                barColor = `var(--tx-c${match[1]})`;
+                barBg = `var(--hl-c${match[1]})`;
+            }
+        }
+        return { barColor, barBg };
+    },
+
+    buildViewColorTool: (tableId, state, selectCol, selectCols, colorPropKey, anchorPrefix) => {
+        const hasSelects = selectCols && selectCols.length > 0;
+        const canQuickCreateSelect = AppState.isEditMode && !tableId.includes('_cited_') && !state.isLinkedView && AdvancedTable._resolveSourceId(tableId) !== 'SYS_PROPERTIES_DB';
+        const title = hasSelects
+            ? I18n.t('calendar_view.color_by_title', { name: selectCol ? selectCol.name : I18n.t('calendar_view.color_none') })
+            : (canQuickCreateSelect ? I18n.t('calendar_view.no_select_color_edit_hint') : I18n.t('calendar_view.no_select_color_hint'));
+
+        return {
+            id: `${anchorPrefix}-${tableId}`,
+            icon: Icons.palette,
+            label: (hasSelects && selectCol) ? UI.escapeHTML(selectCol.name) : '',
+            iconOnly: !hasSelects || !selectCol,
+            title: title,
+            active: hasSelects && !!selectCol,
+            onClick: (e) => AdvancedTable.openViewColorMenu(e, tableId, colorPropKey, anchorPrefix)
+        };
+    },
+
+    openViewColorMenu: (e, tableId, colorPropKey, anchorPrefix) => {
+        if (e) e.stopPropagation();
+        const state = AdvancedTable.getState(tableId);
+        if (!state) return;
+
+        const selectCols = (state.columns || []).filter(c => c.type === 'select');
+        if (selectCols.length === 0) {
+            if (AppState.isEditMode && !tableId.includes('_cited_') && !state.isLinkedView && AdvancedTable._resolveSourceId(tableId) !== 'SYS_PROPERTIES_DB') {
+                if (typeof AdvancedBoard !== 'undefined' && typeof AdvancedBoard.activateMissingViewField === 'function') {
+                    AdvancedBoard.activateMissingViewField(tableId, 'board');
+                }
+            } else if (typeof UI !== 'undefined' && UI.showToast) {
+                UI.showToast(I18n.t('calendar_view.no_select_color_hint'), 'info');
+            }
+            return;
+        }
+
+        const activeColorColId = state[colorPropKey] === '__none__'
+            ? '__none__'
+            : ((state[colorPropKey] && selectCols.some(c => c.id === state[colorPropKey]))
+                ? state[colorPropKey]
+                : selectCols[0].id);
+
+        const chk = ' <span style="color:var(--accent-color); font-weight:bold; float:right; margin-left:10px;">✓</span>';
+        const menuItems = [
+            { type: 'custom', html: `<div class="adv-dropdown-title" style="padding:0 4px; margin-bottom:2px;">${I18n.t('calendar_view.color_by_label')}</div>` }
+        ];
+
+        selectCols.forEach(c => {
+            menuItems.push({
+                icon: Icons.select,
+                label: UI.escapeHTML(c.name) + (activeColorColId === c.id ? chk : ''),
+                onClick: () => AdvancedTable.setViewColorCol(tableId, colorPropKey, c.id)
+            });
+        });
+
+        menuItems.push({ type: 'divider' });
+        menuItems.push({
+            icon: Icons.eyeOff,
+            label: I18n.t('calendar_view.color_none') + (activeColorColId === '__none__' ? chk : ''),
+            onClick: () => AdvancedTable.setViewColorCol(tableId, colorPropKey, '__none__')
+        });
+
+        const anchor = e && e.currentTarget && e.currentTarget.id ? e.currentTarget.id : `${anchorPrefix}-${tableId}`;
+        UI.Menu.buildContextMenu(anchor, menuItems);
+    },
+
+    setViewColorCol: (tableId, colorPropKey, colId) => {
+        let state = AdvancedTable.getState(tableId);
+        if (!state) return;
+        state[colorPropKey] = colId;
+        AdvancedTable.setState(tableId, state);
+        Store.triggerAutoSave();
+        UI.Menu.closeAll(true);
+        AdvancedTable.renderTable(tableId);
+    },
+
+    buildEventTooltipHTML: (title, timeLabelText, r, propCols) => {
+        let tooltipHtml = `<b>${String(title).replace(/</g, '&lt;').replace(/>/g, '&gt;')}</b>`;
+        if (timeLabelText) tooltipHtml += `<br><span style="color:var(--text-secondary); font-size:0.85rem;">🕒 ${timeLabelText}</span>`;
+
+        if (propCols && propCols.length > 0 && r && r.virtualCells) {
+            let propsRowsHtml = '';
+            propCols.forEach(p => {
+                let rawV = r.virtualCells[p.id];
+                if (rawV !== '' && rawV !== null && rawV !== undefined && !(Array.isArray(rawV) && rawV.length === 0)) {
+                    let displayV = AdvancedTable.getFormatDisplayValue(p, rawV);
+                    if (displayV === '') return;
+                    const safeName = String(p.name).replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                    const safeVal = String(displayV).replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                    propsRowsHtml += `<div style="margin-bottom:2px;"><span style="color:var(--text-secondary);">${safeName}:</span> ${safeVal}</div>`;
+                }
+            });
+            if (propsRowsHtml) {
+                tooltipHtml += `<div style="margin-top:6px; border-top:1px solid rgba(150,150,150,0.3); padding-top:6px; font-size:0.8rem;">${propsRowsHtml}</div>`;
+            }
+        }
+        return tooltipHtml.replace(/"/g, '&quot;');
+    },
 
     // =========================================================================
     // HELPER UNIVERSALE ICONE TIPI DI COLONNA (CENTRALIZZATO)
@@ -594,6 +725,7 @@ const AdvancedTable = {
             calendarFocusDate: state.calendarFocusDate,
             calendarZoom: state.calendarZoom,
             timelineDateCol: state.timelineDateCol,
+            timelineColorCol: state.timelineColorCol,
             timelineGroupBy: state.timelineGroupBy,
             timelineZoom: state.timelineZoom,
             groupBy: state.groupBy,

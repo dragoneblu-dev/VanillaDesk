@@ -326,6 +326,43 @@ Object.assign(Editor, {
         }
     },
 
+    // Funzione unica di sanatoria per artefatti transitori (evidenziatori di ricerca e box-shadow di navigazione)
+    stripTransientArtifacts: (container, { removeSearchHighlights = true, removeMarkedShadows = true } = {}) => {
+        if (!container) return false;
+        let changed = false;
+
+        if (removeMarkedShadows) {
+            container.querySelectorAll('[style*="--marked-border"]').forEach(el => {
+                el.style.boxShadow = '';
+                if (el.style.transition && el.style.transition.includes('box-shadow')) el.style.transition = '';
+                if (el.getAttribute('style') === '') el.removeAttribute('style');
+                changed = true;
+            });
+        }
+
+        if (removeSearchHighlights) {
+            let loop = true;
+            while (loop) {
+                loop = false;
+                const marks = container.querySelectorAll('mark.search-highlight');
+                if (marks.length > 0) {
+                    marks.forEach(m => {
+                        const parent = m.parentNode;
+                        if (parent) {
+                            while (m.firstChild) parent.insertBefore(m.firstChild, m);
+                            parent.removeChild(m);
+                            changed = true;
+                        }
+                    });
+                    loop = true;
+                }
+            }
+            if (changed) container.normalize();
+        }
+
+        return changed;
+    },
+
     minifyHTMLForStorage: (htmlString, keepHistoryMarker = false) => {
         if (!htmlString) return "";
         const temp = document.createElement('div');
@@ -387,15 +424,15 @@ Object.assign(Editor, {
             parent.removeChild(g);
         });
 
-        // DISINNESTO E RIMOZIONE DEGLI EVIDENZIATORI DI RICERCA TEMPORANEI (<mark class="search-highlight">)
-        // Impedisce che ricerche attive vengano scritte permanentemente nel JSON della nota su autosave
-        temp.querySelectorAll('mark.search-highlight').forEach(m => {
-            const parent = m.parentNode;
-            if (parent) {
-                while (m.firstChild) parent.insertBefore(m.firstChild, m);
-                parent.removeChild(m);
-            }
-        });
+        // Rimozione degli artefatti transitori (evidenziatori di ricerca e box-shadow di navigazione) con fast-path O(1)
+        const hasSearchHighlight = htmlString.includes('search-highlight');
+        const hasMarkedShadow = htmlString.includes('--marked-border');
+        if (hasSearchHighlight || hasMarkedShadow) {
+            Editor.stripTransientArtifacts(temp, {
+                removeSearchHighlights: hasSearchHighlight,
+                removeMarkedShadows: hasMarkedShadow
+            });
+        }
 
         return temp.innerHTML;
     },
@@ -693,7 +730,9 @@ Object.assign(Editor, {
             if (allowedTextNodesSet && !allowedTextNodesSet.has(n)) continue;
             const parent = n.parentNode;
             const parentTag = parent ? parent.tagName.toUpperCase() : '';
-            if (parentTag !== 'SCRIPT' && parentTag !== 'STYLE' && parentTag !== 'MARK' && !WidgetManager.isTotallyProtected(parent)) {
+            if (parentTag !== 'SCRIPT' && parentTag !== 'STYLE' && parentTag !== 'MARK' &&
+                !(parent && parent.closest && parent.closest('.inline-note-data, .bookmark-comment-data')) &&
+                !WidgetManager.isTotallyProtected(parent)) {
                 if (regex.test(n.nodeValue)) nodesToReplace.push(n);
                 regex.lastIndex = 0;
             }
@@ -727,7 +766,7 @@ Object.assign(Editor, {
         if (multiWordObjs.length > 0) {
             const blockSelector = 'p, div, li, h1, h2, h3, h4, h5, h6, blockquote, td, th';
             const blocks = Array.from(root.querySelectorAll(blockSelector)).filter(b => {
-                if (b.querySelector(blockSelector) || WidgetManager.isTotallyProtected(b)) return false;
+                if (b.querySelector(blockSelector) || WidgetManager.isTotallyProtected(b) || b.closest('.inline-note-data, .bookmark-comment-data')) return false;
                 if (allowedBlocksSet) {
                     let curr = b;
                     let isAllowed = false;
@@ -824,20 +863,7 @@ Object.assign(Editor, {
     cleanHighlightsBeforeSave: () => {
         const editor = document.getElementById('noteContent');
         if (editor) {
-            let changed = true;
-            while(changed) {
-                changed = false;
-                const marks = editor.querySelectorAll('mark.search-highlight');
-                if (marks.length > 0) {
-                    marks.forEach(m => {
-                        const parent = m.parentNode;
-                        while (m.firstChild) parent.insertBefore(m.firstChild, m);
-                        parent.removeChild(m);
-                    });
-                    changed = true;
-                }
-            }
-            editor.normalize();
+            Editor.stripTransientArtifacts(editor, { removeSearchHighlights: true, removeMarkedShadows: false });
         }
     }
 });

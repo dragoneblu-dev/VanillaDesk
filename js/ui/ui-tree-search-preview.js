@@ -8,6 +8,7 @@
  * - Valutazione multi-termine AND tramite ';' e stringhe letterali '"..."' per ambito
  *   (Stesso paragrafo, Stesso capitolo con titolo compreso, Tutta la nota).
  * - Portale interattivo dedicato (#searchPreviewPortal) con Hover Bridge (tolleranza traiettoria diagonale),
+ *   sfondo traslucido sfocato su token di superficie (--sidebar-bg / --bg-color / --text-primary per pieno contrasto su tutti i temi),
  *   card direttamente cliccabili per il salto immediato all'occorrenza, rotella diretta su pagina/card
  *   con ancoraggio verticale sul puntatore al cambio pagina, e supporto continuo a ALT + Rotella dalla sidebar.
  */
@@ -188,17 +189,28 @@ Object.assign(UI, {
     _extractChapterHTMLByIndex: (htmlContent, headerIndex) => {
         const temp = document.createElement('div');
         temp.innerHTML = htmlContent || '';
-        const headers = Array.from(temp.querySelectorAll('h1, h2, h3')).filter(h => !h.closest('.adv-widget-shell'));
+        const headers = (typeof Editor !== 'undefined' && typeof Editor.getChapterHeaders === 'function')
+            ? Editor.getChapterHeaders(temp)
+            : Array.from(temp.querySelectorAll('h1, h2, h3')).filter(h => !h.closest('.adv-widget-shell'));
         const targetH = headers[headerIndex];
         if (!targetH) return '';
+
+        const searchTerms = (typeof AppState !== 'undefined' && AppState.searchFilter && typeof AppState.parseSearchTerms === 'function')
+            ? AppState.parseSearchTerms(AppState.searchFilter.toLowerCase())
+            : [];
+        const isChapterScope = searchTerms.length > 1 && AppState.multiSearchScope === 'chapter';
 
         const level = parseInt(targetH.tagName.charAt(1), 10);
         let html = targetH.outerHTML;
         let curr = targetH.nextElementSibling;
         while (curr) {
             if (/^H[1-6]$/i.test(curr.tagName) && !curr.closest('.adv-widget-shell')) {
-                const nextLvl = parseInt(curr.tagName.charAt(1), 10);
-                if (nextLvl <= level) break;
+                if (!isChapterScope) {
+                    if (/^H[1-3]$/i.test(curr.tagName)) break;
+                } else {
+                    const nextLvl = parseInt(curr.tagName.charAt(1), 10);
+                    if (nextLvl <= level) break;
+                }
             }
             html += curr.outerHTML;
             curr = curr.nextElementSibling;
@@ -235,27 +247,9 @@ Object.assign(UI, {
             el = document.getElementById(target.targetId) || document.querySelector(`[id^="${target.targetId}_cited_"]`);
         }
 
-        if (!el) return;
-
-        let curr = el.parentElement;
-        while (curr && curr.id !== 'noteContent') {
-            if (curr.classList && curr.classList.contains('collapsed')) {
-                curr.classList.remove('collapsed');
-            }
-            curr = curr.parentElement;
+        if (el && typeof UI.focusAndPulseElement === 'function') {
+            UI.focusAndPulseElement(el, { duration: 1200, spread: 24 });
         }
-
-        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        el.style.transition = 'box-shadow 0.4s ease';
-        el.style.boxShadow = '0 0 0 4px var(--marked-border), 0 0 24px var(--marked-border)';
-        setTimeout(() => {
-            if (document.body.contains(el)) {
-                el.style.boxShadow = '';
-                setTimeout(() => {
-                    if (document.body.contains(el)) el.style.transition = '';
-                }, 400);
-            }
-        }, 1200);
     },
 
     _getValidChapterNoteScope: (note, lowerTerms) => {
@@ -752,16 +746,16 @@ Object.assign(UI, {
 
         let rowsHtml = '';
         beforeLines.forEach(l => {
-            rowsHtml += `<div style="opacity:0.68; font-size:0.76rem; padding:1px 0;">${UI.escapeHTML(l)}</div>`;
+            rowsHtml += `<div style="opacity:0.72; font-size:0.76rem; padding:1px 0;">${UI.escapeHTML(l)}</div>`;
         });
-        rowsHtml += `<div style="color:var(--tooltip-text); font-weight:500; padding:2px 0;">${UI._highlightTextSegment(matchDisplay, terms)}</div>`;
+        rowsHtml += `<div style="color:var(--text-primary); font-weight:500; padding:2px 0;">${UI._highlightTextSegment(matchDisplay, terms)}</div>`;
         afterLines.forEach(l => {
-            rowsHtml += `<div style="opacity:0.68; font-size:0.76rem; padding:1px 0;">${UI.escapeHTML(l)}</div>`;
+            rowsHtml += `<div style="opacity:0.72; font-size:0.76rem; padding:1px 0;">${UI.escapeHTML(l)}</div>`;
         });
         rowsHtml += UI._getPreviewKindBadge(lineObj);
 
         const cardEl = document.createElement('div');
-        cardEl.style.cssText = 'position:relative; cursor:pointer; background:color-mix(in srgb, var(--bg-color) 55%, transparent); border:1px solid var(--border-color); border-radius:6px; padding:8px 10px; transition:border-color 0.1s ease, box-shadow 0.1s ease;';
+        cardEl.style.cssText = 'position:relative; cursor:pointer; color:var(--text-primary); background:color-mix(in srgb, var(--bg-color) 88%, transparent); border:1px solid var(--border-color); border-radius:6px; padding:8px 10px; transition:border-color 0.1s ease, box-shadow 0.1s ease;';
         cardEl.innerHTML = rowsHtml;
         return cardEl;
     },
@@ -995,7 +989,7 @@ Object.assign(UI, {
         const maxHeightPx = Math.max(220, Math.floor(window.innerHeight * 0.82));
         const leftPos = Math.max(10, useRight ? (rect.right + 8) : (rect.left - availableWidth - 8));
 
-        tooltip.style.cssText = `display: block; visibility: hidden; height: auto; min-height: 0; max-height: ${maxHeightPx}px; overflow: hidden; padding: 10px 14px; box-sizing: border-box; width: ${availableWidth}px; max-width: ${availableWidth}px; position: fixed; top: 10px; left: ${leftPos}px; opacity: 1; transition: none; z-index: 100000; pointer-events: auto; line-height: 1.45;`;
+        tooltip.style.cssText = `display: block; visibility: hidden; height: auto; min-height: 0; max-height: ${maxHeightPx}px; overflow: hidden; padding: 10px 14px; box-sizing: border-box; width: ${availableWidth}px; max-width: ${availableWidth}px; position: fixed; top: 10px; left: ${leftPos}px; opacity: 1; transition: none; z-index: 100000; pointer-events: auto; line-height: 1.45; white-space: normal; color: var(--text-primary); background: color-mix(in srgb, var(--sidebar-bg) 78%, transparent); border: 1px solid var(--border-color); border-radius: 8px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.22); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);`;
 
         // Fallback automatico per temi in cui lo stile fosse associato all'ID #advCustomTooltip anziché alla classe .adv-custom-tooltip
         const csPortal = window.getComputedStyle(tooltip);
@@ -1003,7 +997,7 @@ Object.assign(UI, {
             const refTooltip = document.getElementById('advCustomTooltip');
             if (refTooltip) {
                 const csRef = window.getComputedStyle(refTooltip);
-                tooltip.style.backgroundColor = csRef.backgroundColor;
+                tooltip.style.backgroundColor = `color-mix(in srgb, ${csRef.backgroundColor} 76%, transparent)`;
                 tooltip.style.color = csRef.color;
                 tooltip.style.border = csRef.border;
                 tooltip.style.borderRadius = csRef.borderRadius;
@@ -1019,7 +1013,7 @@ Object.assign(UI, {
                 ? I18n.t('tree.preview_multiterm_tip')
                 : '';
 
-            tooltip.innerHTML = `<div style="width:100%; white-space:normal;"><div id="searchTooltipHeader" style="display:none; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; font-size:0.72rem; color:var(--accent-color); font-weight:600; margin-bottom:6px; padding-bottom:4px; border-bottom:1px dashed var(--border-color);"><span>${UI.escapeHTML(headerHintText)}</span><span id="searchTooltipMultiTip" style="display:none; opacity:0.75; font-weight:normal; color:var(--tooltip-text);">${UI.escapeHTML(multiTermTipText)}</span></div><div id="searchTooltipCards" style="display:flex; flex-direction:column; gap:11px; padding-bottom:6px; font-size:0.8rem; line-height:1.45;"></div><div id="searchTooltipFooter" style="display:none; justify-content:space-between; align-items:center; margin-top:8px; padding-top:4px; border-top:1px dashed var(--border-color); font-size:0.72rem; opacity:0.8;"><span id="searchTooltipCount"></span><span id="searchTooltipPage"></span></div></div>`;
+            tooltip.innerHTML = `<div style="width:100%; white-space:normal;"><div id="searchTooltipHeader" style="display:none; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; font-size:0.72rem; color:var(--accent-color); font-weight:600; margin-bottom:6px; padding-bottom:4px; border-bottom:1px dashed var(--border-color);"><span>${UI.escapeHTML(headerHintText)}</span><span id="searchTooltipMultiTip" style="display:none; opacity:0.85; font-weight:normal; color:var(--text-secondary);">${UI.escapeHTML(multiTermTipText)}</span></div><div id="searchTooltipCards" style="display:flex; flex-direction:column; gap:11px; padding-bottom:6px; font-size:0.8rem; line-height:1.45;"></div><div id="searchTooltipFooter" style="display:none; justify-content:space-between; align-items:center; margin-top:8px; padding-top:4px; border-top:1px dashed var(--border-color); font-size:0.72rem; color:var(--text-secondary);"><span id="searchTooltipCount"></span><span id="searchTooltipPage"></span></div></div>`;
 
             const headerEl = tooltip.querySelector('#searchTooltipHeader');
             const multiTipEl = tooltip.querySelector('#searchTooltipMultiTip');
@@ -1127,7 +1121,7 @@ Object.assign(UI, {
                 return;
             }
 
-            tooltip.innerHTML = `<div style="width:100%; white-space:normal; font-size:0.78rem; line-height:1.45; opacity:0.85; cursor:pointer;">${headLines.join('<br>')}</div>`;
+            tooltip.innerHTML = `<div style="width:100%; white-space:normal; font-size:0.78rem; line-height:1.45; color:var(--text-primary); opacity:0.88; cursor:pointer;">${headLines.join('<br>')}</div>`;
             tooltip.firstElementChild.onclick = (e) => {
                 e.preventDefault();
                 e.stopPropagation();

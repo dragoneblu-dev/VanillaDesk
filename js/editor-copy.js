@@ -219,6 +219,16 @@ Object.assign(Editor, {
                 input.parentNode.replaceChild(span, input);
             });
 
+            // Preserva l'a capo finale quando la selezione (es. Shift+Freccia Giù) termina a inizio della riga successiva
+            const lastBlock = tempDiv.lastElementChild;
+            if (lastBlock && ['P', 'DIV', 'LI', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE'].includes(lastBlock.tagName)) {
+                const txt = lastBlock.textContent.replace(/[\u200B\uFEFF\u00A0\s]/g, '');
+                const hasContent = txt !== '' || !!lastBlock.querySelector('img, audio, input, svg, br');
+                if (!hasContent) {
+                    lastBlock.innerHTML = '<br>';
+                }
+            }
+
             // Conserva l'HTML pulito con link, metadati data-* (incluso data-link-note) e tabelle intatti
             const clipboardHTML = tempDiv.innerHTML;
 

@@ -7,7 +7,7 @@
  * - Modalità avanzata Raw HTML Source Editor a tutto schermo (openRawHtmlEditor, applyRawHtml, copyRawHtmlToClipboard).
  * - Boundary enforcement, selezione widget e smart escape dai blocchi (enforceBoundaries, handleSmartClickEscape).
  * - Ispezione del contesto di selezione per la toolbar (checkContext, editContextElement, toggleAdvancedToolbar).
- * - Pulsante overflow automatico (updateToolbarOverflow, scrollToolbarOverflow) quando la toolbar supera la larghezza disponibile.
+ * - Compattazione progressiva della toolbar (updateToolbarOverflow, scrollToolbarOverflow): nasconde prima le etichette di Inserisci/Blocchi e mostra "»" solo se ancora in overflow.
  * - Disattivazione del marcatore rotto se l'immagine possiede data-image-ref ed è in corso il recupero da IDB/disco.
  * - Supporto alla lettura asincrona di Blob fisici da IndexedDB in modalità Browser.
  */
@@ -20,14 +20,55 @@ const Editor = {
     imageCache: {},
     _pendingAssetPromises: new Map(),
 
+    syncCurrentNoteFromDOM: ({ noteId = null, useCleanHTML = false, forceDirty = false, updateTimestamp = true } = {}) => {
+        const targetId = noteId || (typeof AppState !== 'undefined' ? AppState.currentNoteId : null);
+        if (!targetId || typeof Store === 'undefined') return false;
+        const note = Store.getNote(targetId);
+        const editorEl = document.getElementById('noteContent');
+        if (!note || !editorEl) return false;
+
+        const nextHtml = (useCleanHTML && typeof Editor.getCleanHTML === 'function')
+            ? Editor.getCleanHTML()
+            : Editor.minifyHTMLForStorage(editorEl.innerHTML);
+
+        const changed = Boolean(nextHtml && nextHtml !== note.content);
+        if (changed || forceDirty) {
+            note.content = nextHtml;
+            note._isDirty = true;
+            if (updateTimestamp) {
+                note.updatedAt = new Date().toISOString();
+            }
+        }
+        return changed;
+    },
+
+    isEmptyBlock: (el) => {
+        if (!el || el.id === 'noteContent') return false;
+        if (el.querySelector && el.querySelector('.adv-widget-shell, .adv-inline-shell, img, audio, iframe, table')) {
+            return false;
+        }
+        return (el.textContent || '').replace(/[\u200B\uFEFF\u00A0\n\r]/g, '').trim() === '';
+    },
+
+    getChapterHeaders: (root) => {
+        if (!root || !root.querySelectorAll) return [];
+        return Array.from(root.querySelectorAll('h1, h2, h3')).filter(h => !h.closest('.adv-widget-shell'));
+    },
+
     updateToolbarOverflow: () => {
         const tb = document.getElementById('editorToolbar');
         const btn = document.getElementById('btnToolbarOverflow');
         if (!tb || !btn) return;
 
         if (tb.classList.contains('hidden') || tb.clientWidth === 0) {
+            tb.classList.remove('compact-labels');
             btn.classList.add('hidden');
             return;
+        }
+
+        tb.classList.remove('compact-labels');
+        if (tb.scrollWidth > tb.clientWidth + 2) {
+            tb.classList.add('compact-labels');
         }
 
         const hasOverflow = tb.scrollWidth > tb.clientWidth + 2;

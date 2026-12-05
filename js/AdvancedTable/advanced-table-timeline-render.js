@@ -1,40 +1,127 @@
 /**
  * AdvancedTableTimeline-Render.js
  * Motore Grafico HTML/SVG per la Timeline.
- * FIX DATE SINGOLE: I record con sola data di fine (o inizio) vengono inclusi come Milestone (start = end).
+ * FIX DATE SINGOLE & MILESTONE: Distinzione netta tra eventi puntuali (inizio === fine, entrambi valorizzati -> 12px stile normale)
+ * ed eventi con data incompleta (solo inizio o solo fine -> tratteggiato scalato con zoom out fino a min 12px).
+ * FIX LANE COLLISION PIXEL-AWARE & DEPENDENCY-AWARE: Assegnazione corsie pixel-aware e consapevole delle relazioni (_assignDependencyAwareLanes) per evitare di frapporre blocchi non collegati lungo frecce dirette.
  * FIX CALENDARIO DINAMICO: Inclusione garantita della data odierna (Oggi) e finestra minima di 120 giorni per la vista Trimestre.
  * FIX HEADER TRIMESTRE: Salto dinamico delle etichette dei giorni con zoom compresso (<22px) per evitare sovrapposizioni.
  * FIX RIGHE PHANTOM: Le righe della griglia coincidono esattamente con le corsie necessarie, senza corsie vuote residue.
+ * FEAT COLOR PICKER & TOOLTIP UNIFICATO: Selezione colonna Select da cui ereditare i colori e tooltip dettagliato (data-tooltip) tramite helper centralizzati in AdvancedTable.
+ * FIX DRAG-TO-CONNECT & HANDLES: Maniglie esterne a cavallo del bordo per non ostruire lo spostamento su blocchi piccoli, separazione del connettore link-handle (+5px) dal bordo destro e supporto Viste Collegate per relationCols.
+ * FIX SCROLL PERSISTENCE: Ripristino sincrono dello scroll tramite AdvancedTimeline._lastScrollLeft[tableId] per impedire il salto alla data odierna su spostamenti e aggiornamenti.
+ * FIX ORTHOGONAL ROUTING: Router ortogonale pesato per evitare sovrapposizioni con blocchi/frecce, con percorso diretto per blocchi vicini in avanti (x2 >= x1).
+ * FIX GROUP BY RELATION & LABEL: Risoluzione dei nomi nei raggruppamenti per colonna Relazione tramite AdvancedTable.resolveRelationDetails e visualizzazione del nome colonna attiva sul pulsante Raggruppa.
+ * FIX TODAY CIRCLE, SVG MARKERS & UNSCHEDULED DROP: Normalizzazione a mezzanotte di startDate/endDate per il cerchio Oggi su datetime, marker SVG isolati per tabella, calcolo iterativo di firstTask e supporto drop da record non schedulati.
  */
 
 Object.assign(AdvancedTimeline, {
-    
-    _drawRoundedOrthogonalPath: (x1, y1, x2, y2, isConflict) => {
-        const r = 6; 
-        const exitOffset = 16;
-        const entryOffset = 16;
-        const gutterOffset = 18; 
-        
-        let points = [];
-        points.push({x: x1, y: y1});
-        
-        if (y1 === y2) {
-            points.push({x: x2 - 2, y: y2});
-        } else if (!isConflict && (x1 + exitOffset) <= (x2 - entryOffset)) {
-            let midX = x1 + (x2 - x1) / 2;
-            points.push({x: midX, y: y1});
-            points.push({x: midX, y: y2});
-            points.push({x: x2 - 2, y: y2});
-        } else {
-            let gutterY = y1 < y2 ? y1 + gutterOffset : y1 - gutterOffset;
-            let backX = x2 - entryOffset;
-            points.push({x: x1 + exitOffset, y: y1});
-            points.push({x: x1 + exitOffset, y: gutterY});
-            points.push({x: backX, y: gutterY});
-            points.push({x: backX, y: y2});
-            points.push({x: x2 - 2, y: y2});
+
+    _assignDependencyAwareLanes: (rowsList, laneOffset, laneGapPx, relationCols) => {
+        if (!relationCols || relationCols.length === 0) {
+            let lanes = [];
+            rowsList.forEach(r => {
+                let placed = false;
+                for (let i = 0; i < lanes.length; i++) {
+                    if (r._startPx >= lanes[i] + laneGapPx) {
+                        r._lane = laneOffset + i;
+                        lanes[i] = r._startPx + r._widthPx;
+                        placed = true;
+                        break;
+                    }
+                }
+                if (!placed) {
+                    r._lane = laneOffset + lanes.length;
+                    lanes.push(r._startPx + r._widthPx);
+                }
+            });
+            return lanes.length;
         }
-        
+
+        const scopeIds = new Set(rowsList.map(r => r.id));
+        const forwardTargetsByRow = new Map();
+        const forwardSourcesByRow = new Map();
+        const rowById = new Map();
+
+        rowsList.forEach(r => {
+            rowById.set(r.id, r);
+            forwardTargetsByRow.set(r.id, new Set());
+            forwardSourcesByRow.set(r.id, new Set());
+        });
+
+        rowsList.forEach(r => {
+            relationCols.forEach(relCol => {
+                let relatedIds = r.virtualCells[relCol.id];
+                if (!relatedIds) return;
+                if (!Array.isArray(relatedIds)) relatedIds = [relatedIds];
+
+                relatedIds.forEach(parentId => {
+                    if (scopeIds.has(parentId) && parentId !== r.id) {
+                        const parentRow = rowById.get(parentId);
+                        if (parentRow && parentRow._timeEnd <= r._timeStart && (parentRow._startPx + parentRow._widthPx) <= r._startPx) {
+                            forwardTargetsByRow.get(parentId).add(r.id);
+                            forwardSourcesByRow.get(r.id).add(parentId);
+                        }
+                    }
+                });
+            });
+        });
+
+        const assignedSet = new Set();
+        const lanes = [];
+
+        rowsList.forEach(r => {
+            let bestLaneIdx = lanes.length;
+            let bestCost = 50; // Costo base per aprire una nuova corsia dedicata
+
+            for (let i = 0; i < lanes.length; i++) {
+                const lane = lanes[i];
+                if (r._startPx < lane.lastRight + laneGapPx) continue;
+
+                let cost = i * 2;
+                let blocksPendingArrow = false;
+                let hasDirectAffinity = false;
+
+                for (let j = lane.rows.length - 1; j >= 0; j--) {
+                    const prevOnLane = lane.rows[j];
+                    const pendingTargets = forwardTargetsByRow.get(prevOnLane.id);
+                    if (pendingTargets && pendingTargets.size > 0) {
+                        for (const tgtId of pendingTargets) {
+                            if (tgtId === r.id) {
+                                if (j === lane.rows.length - 1) hasDirectAffinity = true;
+                            } else if (!assignedSet.has(tgtId)) {
+                                blocksPendingArrow = true;
+                            }
+                        }
+                    }
+                }
+
+                if (blocksPendingArrow) cost += 1000;
+                if (hasDirectAffinity) cost -= 200;
+
+                if (cost < bestCost) {
+                    bestCost = cost;
+                    bestLaneIdx = i;
+                }
+            }
+
+            if (bestLaneIdx === lanes.length) {
+                lanes.push({ lastRight: r._startPx + r._widthPx, rows: [r] });
+            } else {
+                lanes[bestLaneIdx].lastRight = r._startPx + r._widthPx;
+                lanes[bestLaneIdx].rows.push(r);
+            }
+
+            r._lane = laneOffset + bestLaneIdx;
+            assignedSet.add(r.id);
+        });
+
+        return lanes.length;
+    },
+
+    _pointsToRoundedSvgPath: (points) => {
+        if (!points || points.length < 2) return '';
+        const r = 6;
         let d = `M ${points[0].x} ${points[0].y}`;
         for (let i = 1; i < points.length - 1; i++) {
             const prev = points[i - 1];
@@ -55,8 +142,219 @@ Object.assign(AdvancedTimeline, {
         }
         const last = points[points.length - 1];
         d += ` L ${last.x} ${last.y}`;
-        
         return d;
+    },
+    
+    _drawRoundedOrthogonalPath: (x1, y1, x2, y2, isConflict, hasObstacle = false) => {
+        const exitOffset = 14;
+        const entryOffset = 14;
+        const gutterOffset = 17; 
+        
+        let points = [];
+        points.push({x: x1, y: y1});
+        
+        if (Math.abs(y1 - y2) < 1) {
+            if (!isConflict && !hasObstacle && x2 >= x1) {
+                points.push({x: x2 - 2, y: y2});
+            } else {
+                const sameLaneGutterY = (isConflict || x2 < x1) ? (y1 + gutterOffset) : (y1 - 15);
+                points.push({x: x1 + exitOffset, y: y1});
+                points.push({x: x1 + exitOffset, y: sameLaneGutterY});
+                points.push({x: x2 - entryOffset, y: sameLaneGutterY});
+                points.push({x: x2 - entryOffset, y: y2});
+                points.push({x: x2 - 2, y: y2});
+            }
+        } else if (!isConflict && (x1 + exitOffset) <= (x2 - entryOffset)) {
+            let midX = x1 + (x2 - x1) / 2;
+            points.push({x: midX, y: y1});
+            points.push({x: midX, y: y2});
+            points.push({x: x2 - 2, y: y2});
+        } else {
+            let gutterY = y1 < y2 ? y1 + gutterOffset : y1 - gutterOffset;
+            let backX = x2 - entryOffset;
+            points.push({x: x1 + exitOffset, y: y1});
+            points.push({x: x1 + exitOffset, y: gutterY});
+            points.push({x: backX, y: gutterY});
+            points.push({x: backX, y: y2});
+            points.push({x: x2 - 2, y: y2});
+        }
+        
+        return AdvancedTimeline._pointsToRoundedSvgPath(points);
+    },
+
+    _selectBestOrthogonalRoute: (parentId, childId, pParent, pChild, isConflict, taskBoxes, placedSegments, rowHeight, totalLanes) => {
+        const x1 = pParent.right;
+        const y1 = pParent.yCenter;
+        const x2 = pChild.left;
+        const y2 = pChild.yCenter;
+        const targetX = x2 - 2;
+
+        const candidates = [];
+
+        // Raccolta dei corridoi orizzontali disponibili tra le corsie
+        const gutterSet = new Set([y1 - 18, y1 + 18, y2 - 18, y2 + 18]);
+        const minLaneY = Math.min(y1, y2) - 18;
+        const maxLaneY = Math.max(y1, y2) + 18;
+        for (let lane = 0; lane <= totalLanes; lane++) {
+            const gy = 60 + (lane * rowHeight);
+            if (gy >= minLaneY - 1 && gy <= maxLaneY + 1) {
+                gutterSet.add(gy);
+            }
+        }
+        const gutters = Array.from(gutterSet);
+
+        if (!isConflict && x2 >= x1) {
+            if (Math.abs(y1 - y2) < 1) {
+                candidates.push([{ x: x1, y: y1 }, { x: targetX, y: y2 }]);
+                if (x2 - x1 >= 28) {
+                    [18, 36].forEach(offsetY => {
+                        candidates.push([
+                            { x: x1, y: y1 }, { x: x1 + 14, y: y1 }, { x: x1 + 14, y: y1 - offsetY },
+                            { x: x2 - 14, y: y1 - offsetY }, { x: x2 - 14, y: y2 }, { x: targetX, y: y2 }
+                        ]);
+                        candidates.push([
+                            { x: x1, y: y1 }, { x: x1 + 14, y: y1 }, { x: x1 + 14, y: y1 + offsetY },
+                            { x: x2 - 14, y: y1 + offsetY }, { x: x2 - 14, y: y2 }, { x: targetX, y: y2 }
+                        ]);
+                    });
+                }
+            } else {
+                // Percorsi Z-shape (3 segmenti) con diversi punti di svolta su X
+                if (x2 - x1 >= 8) {
+                    const midXs = [
+                        x1 + (x2 - x1) / 2,
+                        x1 + 16,
+                        x2 - 16,
+                        x1 + 24,
+                        x2 - 24,
+                        x1 + (x2 - x1) * 0.33,
+                        x1 + (x2 - x1) * 0.67
+                    ];
+                    midXs.forEach(mx => {
+                        if (mx >= x1 + 4 && mx <= x2 - 4) {
+                            candidates.push([
+                                { x: x1, y: y1 }, { x: mx, y: y1 }, { x: mx, y: y2 }, { x: targetX, y: y2 }
+                            ]);
+                        }
+                    });
+                }
+
+                // Percorsi a 5 segmenti via corridoio per aggirare blocchi o incroci su Z-shape
+                const offsets = [[14, 14], [22, 22]];
+                gutters.forEach(gy => {
+                    offsets.forEach(([outO, inO]) => {
+                        if (x1 + outO < x2 - inO) {
+                            candidates.push([
+                                { x: x1, y: y1 }, { x: x1 + outO, y: y1 }, { x: x1 + outO, y: gy },
+                                { x: x2 - inO, y: gy }, { x: x2 - inO, y: y2 }, { x: targetX, y: y2 }
+                            ]);
+                        }
+                    });
+                });
+
+                if (candidates.length === 0) {
+                    const offsets = [[14, 14], [20, 20]];
+                    gutters.forEach(gy => {
+                        offsets.forEach(([outO, inO]) => {
+                            candidates.push([
+                                { x: x1, y: y1 }, { x: x1 + outO, y: y1 }, { x: x1 + outO, y: gy },
+                                { x: x2 - inO, y: gy }, { x: x2 - inO, y: y2 }, { x: targetX, y: y2 }
+                            ]);
+                        });
+                    });
+                }
+            }
+        } else {
+            // Percorsi backward o in conflitto (5 segmenti)
+            const offsets = [[14, 14], [20, 20], [14, 22], [22, 14], [26, 26]];
+            gutters.forEach(gy => {
+                offsets.forEach(([outO, inO]) => {
+                    candidates.push([
+                        { x: x1, y: y1 }, { x: x1 + outO, y: y1 }, { x: x1 + outO, y: gy },
+                        { x: x2 - inO, y: gy }, { x: x2 - inO, y: y2 }, { x: targetX, y: y2 }
+                    ]);
+                });
+            });
+        }
+
+        const scoreRoute = (pts) => {
+            let cost = 0;
+            const segs = [];
+            let totalLen = 0;
+
+            for (let i = 0; i < pts.length - 1; i++) {
+                const a = pts[i];
+                const b = pts[i + 1];
+                const isH = Math.abs(a.y - b.y) < 0.5;
+                const minX = Math.min(a.x, b.x);
+                const maxX = Math.max(a.x, b.x);
+                const minY = Math.min(a.y, b.y);
+                const maxY = Math.max(a.y, b.y);
+                totalLen += (maxX - minX) + (maxY - minY);
+                segs.push({ isH, minX, maxX, minY, maxY, y: a.y, x: a.x, isFirst: i === 0, isLast: i === pts.length - 2 });
+            }
+
+            // 1. Priorità massima: evita di passare sopra altri blocchi
+            for (const box of taskBoxes) {
+                for (const seg of segs) {
+                    if (seg.isFirst && box.id === parentId) continue;
+                    if (seg.isLast && box.id === childId) continue;
+
+                    if (seg.isH) {
+                        if (seg.y > box.top && seg.y < box.bottom && seg.maxX > box.left && seg.minX < box.right) {
+                            const overlapX = Math.min(seg.maxX, box.right) - Math.max(seg.minX, box.left);
+                            cost += 10000 + overlapX * 10;
+                        }
+                    } else {
+                        if (seg.x > box.left && seg.x < box.right && seg.maxY > box.top && seg.minY < box.bottom) {
+                            const overlapY = Math.min(seg.maxY, box.bottom) - Math.max(seg.minY, box.top);
+                            cost += 10000 + overlapY * 10;
+                        }
+                    }
+                }
+            }
+
+            // 2. Priorità secondaria: evita sovrapposizioni e incroci con altre frecce già posizionate
+            for (const seg of segs) {
+                for (const pSeg of placedSegments) {
+                    if (seg.isH && pSeg.isH) {
+                        if (Math.abs(seg.y - pSeg.y) < 4) {
+                            const overlap = Math.min(seg.maxX, pSeg.maxX) - Math.max(seg.minX, pSeg.minX);
+                            if (overlap > 2) cost += 800 + overlap;
+                        }
+                    } else if (!seg.isH && !pSeg.isH) {
+                        if (Math.abs(seg.x - pSeg.x) < 4) {
+                            const overlap = Math.min(seg.maxY, pSeg.maxY) - Math.max(seg.minY, pSeg.minY);
+                            if (overlap > 2) cost += 800 + overlap;
+                        }
+                    } else {
+                        const h = seg.isH ? seg : pSeg;
+                        const v = seg.isH ? pSeg : seg;
+                        if (v.x > h.minX + 1 && v.x < h.maxX - 1 && h.y > v.minY + 1 && h.y < v.maxY - 1) {
+                            cost += 500;
+                        }
+                    }
+                }
+            }
+
+            // 3. Tie-breaker: preferisci percorso più breve e con meno svolte
+            cost += (totalLen * 0.05) + (pts.length * 12);
+            return { cost, segs };
+        };
+
+        let bestPts = candidates[0];
+        let bestEval = scoreRoute(bestPts);
+
+        for (let i = 1; i < candidates.length; i++) {
+            const ev = scoreRoute(candidates[i]);
+            if (ev.cost < bestEval.cost) {
+                bestEval = ev;
+                bestPts = candidates[i];
+            }
+        }
+
+        bestEval.segs.forEach(s => placedSegments.push(s));
+        return AdvancedTimeline._pointsToRoundedSvgPath(bestPts);
     },
 
     render: (tableId, wrapper, state) => {
@@ -72,6 +370,7 @@ Object.assign(AdvancedTimeline, {
         const currentLocale = (typeof I18n !== 'undefined' && I18n.currentLang) ? I18n.currentLang : 'it';
         const isCited = tableId.includes('_cited_');
         const isEdit = AppState.isEditMode && !isCited;
+        const realTableId = AdvancedTable._resolveSourceId(tableId);
 
         let bodyContainer = wrapper.querySelector('.widget-body');
         if (!bodyContainer) {
@@ -88,15 +387,20 @@ Object.assign(AdvancedTimeline, {
             bodyContainer = wrapper.querySelector('.widget-body');
         }
 
+        const selectCols = state.columns.filter(c => c.type === 'select');
+        const selectCol = AdvancedTable.getColorSelectCol(state, 'timelineColorCol');
+
         const hasFilter = state.filters && Object.keys(state.filters).some(k => state.filters[k].trim() !== '');
         const hasSort = state.sorts && state.sorts.length > 0;
         let hasActiveAuto = state.automations && state.automations.some(a => a.active);
         const isGrouped = state.timelineGroupBy ? true : false;
+        const activeGroupCol = isGrouped ? state.columns.find(c => c.id === state.timelineGroupBy) : null;
 
         if (typeof WidgetManager !== 'undefined') {
             const tools = [];
             tools.push({ id: `adv-view-btn-${tableId}`, icon: Icons.viewTimeline, label: I18n.t('adv_board.timeline_view'), onClick: AdvancedBoard.openViewMenu });
-            tools.push({ id: `adv-timeline-group-btn-${tableId}`, icon: Icons.group, label: I18n.t('timeline_render.group_btn'), active: isGrouped, onClick: AdvancedTimeline.openGroupMenu });
+            tools.push({ id: `adv-timeline-group-btn-${tableId}`, icon: Icons.group, label: activeGroupCol ? UI.escapeHTML(activeGroupCol.name) : I18n.t('timeline_render.group_btn'), active: isGrouped && !!activeGroupCol, onClick: AdvancedTimeline.openGroupMenu });
+            tools.push(AdvancedTable.buildViewColorTool(tableId, state, selectCol, selectCols, 'timelineColorCol', 'adv-tl-color-btn'));
             if (!state.isLinkedView) {
                 tools.push({ icon: Icons.lightning, active: hasActiveAuto, editOnly: true, title: I18n.t('table.automations'), onClick: AdvancedAutomations.openPanel });
             }
@@ -113,6 +417,13 @@ Object.assign(AdvancedTimeline, {
                 onDragStart: AdvancedTable.onTableDragStart,
                 onDragEnd: AdvancedTable.onTableDragEnd
             });
+
+            if (selectCols.length === 0) {
+                const colorToolBtn = document.getElementById(`adv-tl-color-btn-${tableId}`);
+                if (colorToolBtn) {
+                    colorToolBtn.style.opacity = '0.45';
+                }
+            }
         }
 
         let viewRows = [];
@@ -146,12 +457,15 @@ Object.assign(AdvancedTimeline, {
                 if (!isNaN(parsed)) start = parsed;
             }
 
-            // Se è presente una sola delle due date, promuoviamo l'evento a Milestone valida
-            const validStart = start !== null ? start : end;
-            const validEnd = end !== null ? end : start;
+            const hasStart = start !== null;
+            const hasEnd = end !== null;
+            const validStart = hasStart ? start : end;
+            const validEnd = hasEnd ? end : start;
 
             vRow._timeStart = validStart;
             vRow._timeEnd = validEnd;
+            vRow._isIncompleteDate = (hasStart !== hasEnd);
+            vRow._isPointMilestone = (hasStart && hasEnd && validStart === validEnd);
 
             if (vRow._timeStart !== null && vRow._timeEnd !== null && vRow._timeStart > vRow._timeEnd) {
                 let temp = vRow._timeStart;
@@ -205,7 +519,9 @@ Object.assign(AdvancedTimeline, {
         const startDate = new Date(effectiveMin);
         const endDate = new Date(effectiveMax);
 
+        startDate.setHours(0, 0, 0, 0);
         startDate.setDate(1); // Primo del mese
+        endDate.setHours(0, 0, 0, 0);
         endDate.setMonth(endDate.getMonth() + 1, 0); // Ultimo giorno del mese di chiusura
 
         const totalDays = Math.round((endDate.getTime() - startDate.getTime()) / dayMs) + 1;
@@ -213,13 +529,33 @@ Object.assign(AdvancedTimeline, {
         const rowHeight = 36;
         const timelineWidth = totalDays * colWidth;
         const leftPanelWidth = 200; 
-        
+        const laneGapPx = 18;
+
+        // Calcolo preliminare dell'ingombro visivo in pixel di ciascun blocco per l'assegnazione corsie collision-free
+        scheduledRows.forEach(r => {
+            const sPx = AdvancedTimeline._getPxFromDate(r._timeStart, startDate.getTime(), colWidth);
+            const ePx = AdvancedTimeline._getPxFromDate(r._timeEnd, startDate.getTime(), colWidth);
+            let wPx = ePx - sPx;
+            if (r._isIncompleteDate) {
+                const minIncompleteW = Math.min(64, Math.max(12, Math.round(colWidth * 1.5)));
+                wPx = Math.max(minIncompleteW, wPx);
+            } else {
+                wPx = Math.max(12, wPx);
+            }
+            r._startPx = sPx;
+            r._widthPx = wPx;
+        });
+
         let totalLanesNeeded = 0;
 
-        let prevScrollX = 0;
+        AdvancedTimeline._lastScrollLeft = AdvancedTimeline._lastScrollLeft || {};
+        let prevScrollX = undefined;
         const existingScroll = bodyContainer.querySelector('.adv-scroll-container');
         if (existingScroll) {
             prevScrollX = existingScroll.scrollLeft;
+            AdvancedTimeline._lastScrollLeft[tableId] = prevScrollX;
+        } else if (AdvancedTimeline._lastScrollLeft[tableId] !== undefined) {
+            prevScrollX = AdvancedTimeline._lastScrollLeft[tableId];
         }
 
         let html = '';
@@ -332,6 +668,17 @@ Object.assign(AdvancedTimeline, {
         const hiddenList = state.viewConfig && state.viewConfig[viewId] ? state.viewConfig[viewId].hiddenCols : [];
         const visibleCols = state.columns.filter(c => !c.hidden && !hiddenList.includes(c.id));
         const titleCol = visibleCols.length > 0 ? visibleCols[0] : state.columns[0];
+        const propCols = visibleCols.filter(c => c.id !== titleCol.id && c.id !== dateColId);
+        const relationCols = state.columns.filter(c => c.type === 'relation' && (c.targetTableId === realTableId || c.targetTableId === tableId));
+
+        const formatTimelineTooltipDate = (ms) => {
+            const d = new Date(ms);
+            if (dateCol.type === 'datetime') {
+                return d.toLocaleDateString(currentLocale, { day: '2-digit', month: '2-digit', year: 'numeric' }) + ' ' +
+                       d.toLocaleTimeString(currentLocale, { hour: '2-digit', minute: '2-digit' });
+            }
+            return d.toLocaleDateString(currentLocale, { day: '2-digit', month: '2-digit', year: 'numeric' });
+        };
 
         // FUNZIONE INTERNA: Rendering delle singole attività
         const renderScheduledRows = () => {
@@ -345,60 +692,46 @@ Object.assign(AdvancedTimeline, {
                 }
                 tVal = String(tVal).replace(/</g, '&lt;').replace(/>/g, '&gt;');
                 
-                let startPx = AdvancedTimeline._getPxFromDate(r._timeStart, startDate.getTime(), colWidth);
-                let endPx = AdvancedTimeline._getPxFromDate(r._timeEnd, startDate.getTime(), colWidth);
-                let widthPx = endPx - startPx;
-                
-                const isMilestone = r._timeStart === r._timeEnd;
-                let milestoneStyles = '';
-
-                if (isMilestone) {
-                    widthPx = 14;
-                    startPx -= 7; 
-                    milestoneStyles = `border-radius: 50% !important; height: 14px !important; margin-top: 6px; box-shadow: 0 2px 5px rgba(0,0,0,0.2);`;
-                } else if (widthPx < 4) {
-                    widthPx = 4;
-                }
+                const startPx = r._startPx;
+                const widthPx = r._widthPx;
+                const isIncompleteDate = r._isIncompleteDate;
+                const isPointMilestone = r._isPointMilestone;
 
                 const topPx = 60 + (r._lane * rowHeight) + 5;
 
-                let barColor = 'var(--accent-color)';
-                let barBg = 'rgba(37, 99, 235, 0.5)';
-                let textCol = 'var(--text-primary)';
+                const { barColor, barBg } = AdvancedTable.resolveSelectBarColors(state, selectCol, r, 'var(--accent-color)', 'rgba(37, 99, 235, 0.25)');
+                const textCol = 'var(--text-primary)';
 
-                const selectCol = state.columns.find(c => c.type === 'select');
-                if (selectCol && r.virtualCells[selectCol.id]) {
-                    const optVal = r.virtualCells[selectCol.id];
-                    const colorClass = state.selectColors && state.selectColors[selectCol.id] && state.selectColors[selectCol.id][optVal] ? state.selectColors[selectCol.id][optVal] : '';
-
-                    if (colorClass.includes('c1')) { barColor = 'var(--tx-c1)'; barBg = isMilestone ? 'var(--tx-c1)' : 'var(--hl-c1)'; }
-                    if (colorClass.includes('c2')) { barColor = 'var(--tx-c2)'; barBg = isMilestone ? 'var(--tx-c2)' : 'var(--hl-c2)'; }
-                    if (colorClass.includes('c3')) { barColor = 'var(--tx-c3)'; barBg = isMilestone ? 'var(--tx-c3)' : 'var(--hl-c3)'; }
-                    if (colorClass.includes('c4')) { barColor = 'var(--tx-c4)'; barBg = isMilestone ? 'var(--tx-c4)' : 'var(--hl-c4)'; }
-                    if (colorClass.includes('c5')) { barColor = 'var(--tx-c5)'; barBg = isMilestone ? 'var(--tx-c5)' : 'var(--hl-c5)'; }
-                    if (colorClass.includes('c6')) { barColor = '#000'; barBg = isMilestone ? '#000' : '#555'; textCol = '#fff'; }
-                    if (colorClass.includes('c7')) { barColor = 'var(--tx-c7)'; barBg = isMilestone ? 'var(--tx-c7)' : 'var(--hl-c7)'; }
-                    if (colorClass.includes('c8')) { barColor = 'var(--tx-c8)'; barBg = isMilestone ? 'var(--tx-c8)' : 'var(--hl-c8)'; }
-                    if (colorClass.includes('c9')) { barColor = 'var(--tx-c9)'; barBg = isMilestone ? 'var(--tx-c9)' : 'var(--hl-c9)'; }
-                    if (colorClass.includes('c10')) { barColor = 'var(--tx-c10)'; barBg = isMilestone ? 'var(--tx-c10)' : 'var(--hl-c10)'; }
-                    
-                    if (isMilestone && !barColor) barBg = 'var(--accent-color)';
-                } else if (isMilestone) {
-                    barBg = 'var(--accent-color)';
+                let barStyleOverrides = `border:1px solid ${barColor}; background:${barBg};`;
+                if (isIncompleteDate) {
+                    barStyleOverrides = `border:1.5px dashed ${barColor}; background-color:${barBg}; background-image:repeating-linear-gradient(-45deg, transparent, transparent 5px, rgba(128,128,128,0.14) 5px, rgba(128,128,128,0.14) 10px);`;
+                } else if (isPointMilestone) {
+                    barStyleOverrides = `border:1.5px solid ${barColor}; background:${barBg}; padding:0; justify-content:center; border-radius:8px;`;
                 }
 
                 const cursorStyle = isEdit ? 'cursor:grab;' : 'cursor:pointer;';
                 const moveHandler = isEdit ? `onmousedown="AdvancedTimeline.startDrag(event, '${tableId}', '${r.id}', 'move')"` : '';
                 
-                const leftHandle = (isEdit && !isMilestone) ? `<div style="position:absolute; left:0; top:0; bottom:0; width:10px; cursor:ew-resize; z-index:10;" onmousedown="AdvancedTimeline.startDrag(event, '${tableId}', '${r.id}', 'start')"></div>` : '';
-                const rightHandle = (isEdit && !isMilestone) ? `<div style="position:absolute; right:0; top:0; bottom:0; width:10px; cursor:ew-resize; z-index:10;" onmousedown="AdvancedTimeline.startDrag(event, '${tableId}', '${r.id}', 'end')"></div>` : '';
+                // Maniglie esterne a cavallo dei bordi sui blocchi stretti per lasciare il centro sempre libero per grab e dblclick
+                const isTinyBar = widthPx < 18;
+                const handleBase = 'position:absolute; top:2px; bottom:2px; cursor:ew-resize; z-index:12; border-radius:2px;';
+                const handleStyleLeft = isTinyBar
+                    ? `${handleBase} left:-6px; width:6px;`
+                    : (widthPx < 36 ? `${handleBase} left:-4px; width:7px;` : `${handleBase} left:-2px; width:9px;`);
+                const handleStyleRight = isTinyBar
+                    ? `${handleBase} right:-6px; width:6px;`
+                    : (widthPx < 36 ? `${handleBase} right:-4px; width:7px;` : `${handleBase} right:-2px; width:9px;`);
 
+                const leftHandle = isEdit ? `<div style="${handleStyleLeft}" onmouseenter="this.style.background='var(--accent-color)'; this.style.opacity='0.7';" onmouseleave="this.style.background=''; this.style.opacity='';" onmousedown="AdvancedTimeline.startDrag(event, '${tableId}', '${r.id}', 'start')"></div>` : '';
+                const rightHandle = isEdit ? `<div style="${handleStyleRight}" onmouseenter="this.style.background='var(--accent-color)'; this.style.opacity='0.7';" onmouseleave="this.style.background=''; this.style.opacity='';" onmousedown="AdvancedTimeline.startDrag(event, '${tableId}', '${r.id}', 'end')"></div>` : '';
+
+                const handleId = `link-handle-${tableId}-${r.id}`;
                 const linkHandle = (isEdit) ? `
-                    <span id="link-handle-${r.id}" class="timeline-link-handle" title="${I18n.t('timeline_render.drag_to_connect')}" onmousedown="AdvancedTimeline.startLinkDrag(event, '${tableId}', '${r.id}')"
-                         style="position:absolute; left:${startPx + widthPx}px; top:${topPx + 13}px; transform:translateY(-50%); width:16px; height:16px; min-height:16px !important; padding:0 !important; display:flex; align-items:center; justify-content:flex-start; opacity:0; pointer-events:none; transition:opacity 0.2s, filter 0.2s; z-index:30; cursor:crosshair;"
-                         onmouseenter="this.style.opacity='1'; this.style.pointerEvents='auto'; const b=document.getElementById('bar-${r.id}'); if(b) b.style.filter='brightness(1.1)';"
-                         onmouseleave="this.style.opacity='0'; this.style.pointerEvents='none'; const b=document.getElementById('bar-${r.id}'); if(b) b.style.filter='none';">
-                         <span style="width:8px !important; min-width:8px !important; height:2px !important; min-height:2px !important; padding:0 !important; margin:0 !important; background:var(--text-secondary); flex-shrink:0; display:block;"></span>
+                    <span id="${handleId}" class="timeline-link-handle" title="${I18n.t('timeline_render.drag_to_connect')}" onmousedown="AdvancedTimeline.startLinkDrag(event, '${tableId}', '${r.id}')"
+                         style="position:absolute; left:${startPx + widthPx + 5}px; top:${topPx + 13}px; transform:translateY(-50%); width:18px; height:18px; min-height:18px !important; padding:0 !important; display:flex; align-items:center; justify-content:flex-start; opacity:0; pointer-events:none; transition:opacity 0.2s, filter 0.2s; z-index:30; cursor:crosshair;"
+                         onmouseenter="clearTimeout(this._hideTimer); this.style.opacity='1'; this.style.pointerEvents='auto'; const b=document.getElementById('bar-${tableId}-${r.id}'); if(b) b.style.filter='brightness(1.1)';"
+                         onmouseleave="this._hideTimer = setTimeout(() => { this.style.opacity='0'; this.style.pointerEvents='none'; }, 120); const b=document.getElementById('bar-${tableId}-${r.id}'); if(b) b.style.filter='none';">
+                         <span style="width:10px !important; min-width:10px !important; height:2px !important; min-height:2px !important; padding:0 !important; margin:0 !important; background:var(--text-secondary); flex-shrink:0; display:block;"></span>
                          <span style="width:8px !important; min-width:8px !important; height:8px !important; min-height:8px !important; padding:0 !important; margin:0 0 0 -1px !important; border:2px solid var(--text-secondary); border-radius:50%; background:var(--bg-color); box-sizing:border-box; flex-shrink:0; display:block;"></span>
                     </span>
                 ` : '';
@@ -409,20 +742,26 @@ Object.assign(AdvancedTimeline, {
                 let textInsideBar = '';
                 const isGroupedByTitle = isGrouped && state.timelineGroupBy === titleCol.id;
 
-                if (isMilestone) {
-                    textInsideBar = `<span style="position:absolute; left:20px; top:-4px; font-size:0.75rem; font-weight:bold; white-space:nowrap; color:var(--text-primary); pointer-events:none;">${tVal}</span>`;
+                if (isPointMilestone && widthPx < 30) {
+                    textInsideBar = `<span style="color:${barColor}; font-size:0.65rem; line-height:1; pointer-events:none;">◆</span>`;
                 } else if (!isGroupedByTitle && widthPx >= 30) {
-                    textInsideBar = `<span style="font-size:0.75rem; font-weight:bold; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; pointer-events:none;">${tVal}</span>`;
+                    const prefixDot = isIncompleteDate ? `<span style="color:${barColor}; margin-right:4px; font-size:0.7rem; flex-shrink:0;">◆</span>` : '';
+                    textInsideBar = `${prefixDot}<span style="font-size:0.75rem; font-weight:bold; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; pointer-events:none;">${tVal}</span>`;
                 }
 
+                const timeLabelText = (isIncompleteDate || isPointMilestone)
+                    ? formatTimelineTooltipDate(r._timeStart)
+                    : `${formatTimelineTooltipDate(r._timeStart)} ➔ ${formatTimelineTooltipDate(r._timeEnd)}`;
+                const tooltipHtml = AdvancedTable.buildEventTooltipHTML(tVal, timeLabelText, r, propCols);
+
                 ganttAreaHTML += `
-                    <div id="bar-${r.id}" class="adv-timeline-bar" style="position:absolute; top:${topPx}px; left:${startPx}px; width:${widthPx}px; background:${barBg}; border:1px solid ${barColor}; color:${textCol}; ${cursorStyle} ${highlightStyle} ${milestoneStyles} transition: filter 0.2s;"
+                    <div id="bar-${tableId}-${r.id}" class="adv-timeline-bar" style="position:absolute; top:${topPx}px; left:${startPx}px; width:${widthPx}px; ${barStyleOverrides} color:${textCol}; ${cursorStyle} ${highlightStyle} transition: filter 0.2s; overflow:visible;"
                          ondblclick="event.stopPropagation(); AdvancedTable.openRecordView('${tableId}', '${r.id}')"
                          ${moveHandler}
-                         onmouseenter="const h = document.getElementById('link-handle-${r.id}'); if(h) { h.style.opacity='0.7'; h.style.pointerEvents='auto'; }"
-                         onmouseleave="const h = document.getElementById('link-handle-${r.id}'); if(h) { h.style.opacity='0'; h.style.pointerEvents='none'; }"
+                         onmouseenter="const h = document.getElementById('${handleId}'); if(h) { clearTimeout(h._hideTimer); h.style.opacity='0.85'; h.style.pointerEvents='auto'; }"
+                         onmouseleave="const h = document.getElementById('${handleId}'); if(h) { h._hideTimer = setTimeout(() => { h.style.opacity='0'; h.style.pointerEvents='none'; }, 150); }"
                          data-row-id="${r.id}"
-                         title="${I18n.t('timeline_render.double_click_open', { title: tVal })}">
+                         data-tooltip="${tooltipHtml}">
                         ${leftHandle}
                         ${textInsideBar}
                         ${rightHandle}
@@ -433,21 +772,20 @@ Object.assign(AdvancedTimeline, {
         };
 
         if (isGrouped) {
-            const groupCol = state.columns.find(c => c.id === state.timelineGroupBy);
+            const groupCol = activeGroupCol;
             if(!groupCol) return AdvancedTimeline.setGroupBy(tableId, null);
 
             let groupedRows = {};
             scheduledRows.forEach(r => {
                 let gVal = r.virtualCells[groupCol.id];
-                if(groupCol.type === 'relation' && Array.isArray(gVal)) {
-                    const tState = AdvancedTable.getTableState(groupCol.targetTableId);
-                    if(tState && gVal.length > 0) {
-                        gVal = gVal.map(tid => {
-                            const tr = tState.rows.find(tx => tx.id === tid);
-                            return tr ? tr.cells[groupCol.targetColId] : 'Orfano';
-                        }).join(', ');
-                    } else gVal = I18n.t('timeline_render.no_group');
-                } else if(Array.isArray(gVal)) {
+                if (groupCol.type === 'relation') {
+                    const details = AdvancedTable.resolveRelationDetails(groupCol, gVal, renderCache);
+                    if (details.length > 0) {
+                        gVal = details.map(d => d.name).filter(Boolean).join(', ');
+                    } else {
+                        gVal = I18n.t('timeline_render.no_group');
+                    }
+                } else if (Array.isArray(gVal)) {
                     gVal = gVal.join(', ');
                 }
                 
@@ -460,31 +798,13 @@ Object.assign(AdvancedTimeline, {
 
             for (const [gName, rowsInGroup] of Object.entries(groupedRows)) {
                 rowsInGroup.sort((a, b) => a._timeStart - b._timeStart);
-                
-                let groupLanes = [];
-                rowsInGroup.forEach(r => {
-                    let placed = false;
-                    for (let i = 0; i < groupLanes.length; i++) {
-                        if (r._timeStart > groupLanes[i]) {
-                            r._lane = totalLanesNeeded + i; 
-                            groupLanes[i] = r._timeEnd;
-                            placed = true;
-                            break;
-                        }
-                    }
-                    if (!placed) {
-                        r._lane = totalLanesNeeded + groupLanes.length;
-                        groupLanes.push(r._timeEnd);
-                    }
-                });
-
-                const groupCount = Math.max(1, groupLanes.length);
+                const groupLaneCount = AdvancedTimeline._assignDependencyAwareLanes(rowsInGroup, totalLanesNeeded, laneGapPx, relationCols);
+                const groupCount = Math.max(1, groupLaneCount);
                 groupsConfig.push({ name: gName, rows: rowsInGroup, lanesCount: groupCount });
                 totalLanesNeeded += groupCount;
             }
 
             const totalRowsForGrid = totalLanesNeeded;
-            const timelineHeight = totalRowsForGrid * rowHeight;
 
             leftPanelHTML = `
                 <div style="width:${leftPanelWidth}px; flex-shrink:0; border-right:1px solid var(--border-color); background:var(--sidebar-bg); z-index:10; display:flex; flex-direction:column; overflow:hidden;">
@@ -516,26 +836,9 @@ Object.assign(AdvancedTimeline, {
             renderScheduledRows();
 
         } else {
-            let flatLanes = [];
-            scheduledRows.forEach(r => {
-                let placed = false;
-                for (let i = 0; i < flatLanes.length; i++) {
-                    if (r._timeStart > flatLanes[i]) {
-                        r._lane = i;
-                        flatLanes[i] = r._timeEnd;
-                        placed = true;
-                        break;
-                    }
-                }
-                if (!placed) {
-                    r._lane = flatLanes.length;
-                    flatLanes.push(r._timeEnd);
-                }
-            });
-
-            totalLanesNeeded = Math.max(flatLanes.length, scheduledRows.length > 0 ? flatLanes.length : 1);
+            const flatLaneCount = AdvancedTimeline._assignDependencyAwareLanes(scheduledRows, 0, laneGapPx, relationCols);
+            totalLanesNeeded = Math.max(flatLaneCount, scheduledRows.length > 0 ? flatLaneCount : 1);
             const totalRowsForGrid = totalLanesNeeded;
-            const timelineHeight = totalRowsForGrid * rowHeight;
             
             ganttAreaHTML += `<div style="position:absolute; top:60px; left:0; right:0; bottom:0; z-index:2;">`;
             for (let i = 0; i < totalRowsForGrid; i++) {
@@ -564,8 +867,8 @@ Object.assign(AdvancedTimeline, {
         const actualTimelineHeight = Math.max(totalLanesNeeded * rowHeight, rowHeight);
 
         html += leftPanelHTML;
-        html += `<div class="adv-scroll-container" style="flex:1; overflow-x:auto; overflow-y:auto; position:relative; background:var(--bg-color);" id="timeline-scroll-${tableId}" data-start-date="${startDate.getTime()}" onmousedown="AdvancedTimeline.startPan(event)" onmousemove="AdvancedTimeline.handleLaneHover(event, '${tableId}')" onscroll="const t = document.getElementById('timeline-titles-${tableId}'); if(t) t.scrollTop = this.scrollTop; AdvancedTimeline.updateLaneNav('${tableId}');">`;
-        html += `<div style="width:${timelineWidth}px; position:relative; min-height:${actualTimelineHeight + 60}px;">`;
+        html += `<div class="adv-scroll-container" style="flex:1; overflow-x:auto; overflow-y:auto; position:relative; background:var(--bg-color);" id="timeline-scroll-${tableId}" data-start-date="${startDate.getTime()}" onmousedown="AdvancedTimeline.startPan(event)" onmousemove="AdvancedTimeline.handleLaneHover(event, '${tableId}')" ondragover="AdvancedTimeline.onDragOverGrid(event)" ondrop="AdvancedTimeline.onDropUnscheduled(event, '${tableId}')" onscroll="AdvancedTimeline._lastScrollLeft['${tableId}'] = this.scrollLeft; const t = document.getElementById('timeline-titles-${tableId}'); if(t) t.scrollTop = this.scrollTop; AdvancedTimeline.updateLaneNav('${tableId}');">`;
+        html += `<div style="width:${timelineWidth}px; position:relative; min-height:${actualTimelineHeight + 72}px;">`;
         html += `<div class="adv-timeline-header-sticky"><div style="display:flex; height:30px;">${headerMonths}</div><div style="display:flex; height:30px;">${headerDays}</div></div>`;
         html += verticalLinesHTML;
         
@@ -573,33 +876,32 @@ Object.assign(AdvancedTimeline, {
         html += `<button id="timeline-nav-prev-${tableId}" class="adv-timeline-nav-arrow" style="display:none;" title="${I18n.t('timeline_render.prev_task_out_of_view')}">${arrowSvgLeft}</button>`;
         html += `<button id="timeline-nav-next-${tableId}" class="adv-timeline-nav-arrow" style="display:none;" title="${I18n.t('timeline_render.next_task_out_of_view')}">${arrowSvgRight}</button>`;
 
-        const relationCols = state.columns.filter(c => c.type === 'relation' && c.targetTableId === tableId);
-        
         if (relationCols.length > 0 || isEdit) {
             let svgPaths = '';
             
             if (relationCols.length > 0) {
                 let taskCoords = {};
+                const taskBoxes = [];
                 scheduledRows.forEach(r => {
-                    let startPx = AdvancedTimeline._getPxFromDate(r._timeStart, startDate.getTime(), colWidth);
-                    let endPx = AdvancedTimeline._getPxFromDate(r._timeEnd, startDate.getTime(), colWidth);
-                    let widthPx = endPx - startPx;
-                    
-                    const isMilestone = r._timeStart === r._timeEnd;
-                    if (isMilestone) { widthPx = 14; startPx -= 7; }
-                    else if (widthPx < 4) { widthPx = 4; }
-                    
                     const topPx = 60 + (r._lane * rowHeight) + 18; 
 
                     taskCoords[r.id] = {
-                        left: startPx,
-                        right: startPx + widthPx,
+                        left: r._startPx,
+                        right: r._startPx + r._widthPx,
                         yCenter: topPx, 
                         startTime: r._timeStart,
                         endTime: r._timeEnd
                     };
+                    taskBoxes.push({
+                        id: r.id,
+                        left: r._startPx - 2,
+                        right: r._startPx + r._widthPx + 2,
+                        top: topPx - 14,
+                        bottom: topPx + 14
+                    });
                 });
 
+                const edges = [];
                 scheduledRows.forEach(r => {
                     relationCols.forEach(relCol => {
                         let relatedIds = r.virtualCells[relCol.id];
@@ -610,33 +912,40 @@ Object.assign(AdvancedTimeline, {
                             if (taskCoords[targetId] && taskCoords[r.id]) {
                                 const pParent = taskCoords[targetId];
                                 const pChild = taskCoords[r.id];
-
-                                const isConflict = pChild.startTime < pParent.endTime;
-                                const strokeColor = isConflict ? 'var(--danger-color)' : 'var(--text-secondary)';
-                                const markerId = isConflict ? 'arrowhead-danger' : 'arrowhead';
-                                const strokeWidth = isConflict ? '2' : '1.5';
-                                const opacity = isConflict ? '0.9' : '0.6';
-
-                                const d = AdvancedTimeline._drawRoundedOrthogonalPath(
-                                    pParent.right, pParent.yCenter,
-                                    pChild.left, pChild.yCenter,
-                                    isConflict
-                                );
-
-                                svgPaths += `<path d="${d}" fill="transparent" stroke="${strokeColor}" stroke-width="${strokeWidth}" opacity="${opacity}" marker-end="url(#${markerId})"/>`;
+                                const span = Math.abs(pChild.left - pParent.right) + Math.abs(pChild.yCenter - pParent.yCenter);
+                                edges.push({ parentId: targetId, childId: r.id, pParent, pChild, span });
                             }
                         });
                     });
+                });
+
+                // Posiziona prima i collegamenti più brevi e diretti, poi instrada i più lunghi attorno ad essi
+                edges.sort((a, b) => a.span - b.span);
+
+                const placedSegments = [];
+                edges.forEach(({ parentId, childId, pParent, pChild }) => {
+                    const isConflict = pChild.startTime < pParent.endTime;
+                    const strokeColor = isConflict ? 'var(--danger-color)' : 'var(--text-secondary)';
+                    const markerId = isConflict ? `arrowhead-danger-${tableId}` : `arrowhead-${tableId}`;
+                    const strokeWidth = isConflict ? '2' : '1.5';
+                    const opacity = isConflict ? '0.9' : '0.6';
+
+                    const d = AdvancedTimeline._selectBestOrthogonalRoute(
+                        parentId, childId, pParent, pChild, isConflict,
+                        taskBoxes, placedSegments, rowHeight, totalLanesNeeded
+                    );
+
+                    svgPaths += `<path d="${d}" fill="transparent" stroke="${strokeColor}" stroke-width="${strokeWidth}" opacity="${opacity}" marker-end="url(#${markerId})"/>`;
                 });
             }
 
             html += `
             <svg id="timeline-svg-${tableId}" style="position:absolute; top:0; left:0; width:100%; height:100%; pointer-events:none; z-index:4;">
                 <defs>
-                    <marker id="arrowhead" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+                    <marker id="arrowhead-${tableId}" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
                         <polygon points="0 0, 6 3, 0 6" fill="var(--text-secondary)" opacity="0.8" />
                     </marker>
-                    <marker id="arrowhead-danger" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+                    <marker id="arrowhead-danger-${tableId}" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
                         <polygon points="0 0, 6 3, 0 6" fill="var(--danger-color)" opacity="0.9" />
                     </marker>
                 </defs>
@@ -660,7 +969,7 @@ Object.assign(AdvancedTimeline, {
                             tTitle = String(tTitle).replace(/</g, '&lt;').replace(/>/g, '&gt;');
                             
                             return `<span draggable="${isEdit ? 'true' : 'false'}" 
-                                  ${isEdit ? `ondragstart="AdvancedCalendar.onDragStart(event, '${tableId}', '${r.id}')"` : ''}
+                                  ${isEdit ? `ondragstart="AdvancedCalendar.onDragStart(event, '${tableId}', '${r.id}')" ondragend="AdvancedCalendar.onDragEnd(event)"` : ''}
                                   style="cursor:${isEdit ? 'grab' : 'pointer'}; color:var(--accent-color); margin-right:8px; display:inline-block;" 
                                   onclick="AdvancedTable.openRecordView('${tableId}', '${r.id}')">
                                 ${tTitle}
@@ -671,29 +980,33 @@ Object.assign(AdvancedTimeline, {
 
         bodyContainer.innerHTML = html;
 
-        setTimeout(() => {
-            const scrollArea = document.getElementById(`timeline-scroll-${tableId}`);
-            if (scrollArea) {
-                if (AdvancedTimeline.preservedCenterMs !== undefined) {
-                    const centerPx = AdvancedTimeline._getPxFromDate(AdvancedTimeline.preservedCenterMs, startDate.getTime(), colWidth);
-                    scrollArea.scrollLeft = centerPx - (scrollArea.clientWidth / 2);
-                    AdvancedTimeline.preservedCenterMs = undefined; 
-                } else if (prevScrollX > 0) {
-                    scrollArea.scrollLeft = prevScrollX;
+        const scrollArea = document.getElementById(`timeline-scroll-${tableId}`);
+        if (scrollArea) {
+            if (AdvancedTimeline.preservedCenterMs !== undefined) {
+                const centerPx = AdvancedTimeline._getPxFromDate(AdvancedTimeline.preservedCenterMs, startDate.getTime(), colWidth);
+                scrollArea.scrollLeft = Math.max(0, centerPx - (scrollArea.clientWidth / 2));
+                AdvancedTimeline._lastScrollLeft[tableId] = scrollArea.scrollLeft;
+                AdvancedTimeline.preservedCenterMs = undefined;
+            } else if (prevScrollX !== undefined) {
+                scrollArea.scrollLeft = prevScrollX;
+                AdvancedTimeline._lastScrollLeft[tableId] = prevScrollX;
+            } else {
+                const today = new Date().getTime();
+                if (today >= startDate.getTime() && today <= endDate.getTime()) {
+                    const todayPx = AdvancedTimeline._getPxFromDate(today, startDate.getTime(), colWidth);
+                    scrollArea.scrollLeft = Math.max(0, todayPx - (scrollArea.clientWidth * 0.2));
                 } else {
-                    const today = new Date().getTime();
-                    if (today >= startDate.getTime() && today <= endDate.getTime()) {
-                        const todayPx = AdvancedTimeline._getPxFromDate(today, startDate.getTime(), colWidth);
-                        scrollArea.scrollLeft = Math.max(0, todayPx - (scrollArea.clientWidth * 0.2));
-                    } else {
-                        const firstTask = Math.min(...scheduledRows.map(r => r._timeStart));
-                        if (firstTask && firstTask !== Infinity) {
-                            const firstPx = AdvancedTimeline._getPxFromDate(firstTask, startDate.getTime(), colWidth);
-                            scrollArea.scrollLeft = Math.max(0, firstPx - 50);
-                        }
+                    let firstTask = Infinity;
+                    for (let i = 0; i < scheduledRows.length; i++) {
+                        if (scheduledRows[i]._timeStart < firstTask) firstTask = scheduledRows[i]._timeStart;
+                    }
+                    if (firstTask !== Infinity) {
+                        const firstPx = AdvancedTimeline._getPxFromDate(firstTask, startDate.getTime(), colWidth);
+                        scrollArea.scrollLeft = Math.max(0, firstPx - 50);
                     }
                 }
+                AdvancedTimeline._lastScrollLeft[tableId] = scrollArea.scrollLeft;
             }
-        }, 10);
+        }
     }
 });

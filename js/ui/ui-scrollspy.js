@@ -11,7 +11,9 @@ Object.assign(UI, {
         const scrollArea = document.querySelector('.editor-scroll-content');
         if (!editor || !scrollArea) return;
 
-        const headers = Array.from(editor.querySelectorAll('h1, h2, h3'));
+        const headers = (typeof Editor !== 'undefined' && typeof Editor.getChapterHeaders === 'function')
+            ? Editor.getChapterHeaders(editor)
+            : Array.from(editor.querySelectorAll('h1, h2, h3')).filter(h => !h.closest('.adv-widget-shell'));
         const tocNodes = document.querySelectorAll('.dynamic-toc-container .toc-node');
         
         if (headers.length === 0 || tocNodes.length === 0) return;
@@ -61,4 +63,4 @@ Object.assign(UI, {
             }
         }
     }
-}); 
+});

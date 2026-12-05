@@ -96,11 +96,7 @@ Object.assign(Editor, {
                 let blockUnderCursor = currentRange.startContainer.nodeType === 3 ? currentRange.startContainer.parentNode : currentRange.startContainer;
                 blockUnderCursor = blockUnderCursor.closest ? blockUnderCursor.closest('p, div, h1, h2, h3, h4, h5, h6') : null;
 
-                const isBlockEmpty = blockUnderCursor && blockUnderCursor.id !== 'noteContent' &&
-                                     blockUnderCursor.textContent.replace(/[\u200B\uFEFF\u00A0\n\r]/g, '').trim() === '' &&
-                                     !blockUnderCursor.querySelector('img, audio, iframe, .adv-widget-shell');
-
-                if (isBlockEmpty && blockUnderCursor.parentNode && blockUnderCursor.parentNode.contains(blockUnderCursor)) {
+                if (Editor.isEmptyBlock(blockUnderCursor) && blockUnderCursor.parentNode && blockUnderCursor.parentNode.contains(blockUnderCursor)) {
                     currentRange.setStartBefore(blockUnderCursor);
                     currentRange.collapse(true);
                     blockUnderCursor.remove();

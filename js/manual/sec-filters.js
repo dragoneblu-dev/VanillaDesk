@@ -1,10 +1,11 @@
+/* FIX SHORTCUT: Corretta scorciatoia ricerca sidebar da Ctrl+P a Ctrl+F. */
 Manual.registerSection(
     'sec-6',
     '6. Ricerca, Filtri, Tag Globali e Paginazione',
     `<p>L'applicazione distingue tra la ricerca generale (usata per trovare le Note e filtrare tramite metadati globali) e la manipolazione analitica dei database tramite le condizioni WHERE.</p>
     
     <h4>Ricerca Globale e Autocompletamento Tag (Sidebar)</h4>
-    <p>La barra di ricerca in alto a sinistra (<i>"Cerca testo o digita #tag..."</i>, apribile rapidamente con <kbd>Ctrl + P</kbd>) scandaglia l'intero spazio di lavoro. Cerca le parole in tempo reale (a partire da 2 caratteri, oppure 1 premendo <kbd>Invio</kbd>) sia nei titoli che nei contenuti, <b>inclusi tutti i campi dei database, i testi degli appunti nascosti (Footnotes), i blocchi di codice e i diari</b>.</p>
+    <p>La barra di ricerca in alto a sinistra (<i>"Cerca testo o digita #tag..."</i>, apribile rapidamente con <kbd>Ctrl + F</kbd>) scandaglia l'intero spazio di lavoro. Cerca le parole in tempo reale (a partire da 2 caratteri, oppure 1 premendo <kbd>Invio</kbd>) sia nei titoli che nei contenuti, <b>inclusi tutti i campi dei database, i testi degli appunti nascosti (Footnotes), i blocchi di codice e i diari</b>.</p>
 
     <ul>
         <li><b>Contatore Risultati a 2 Cifre:</b> Nel campo di ricerca il contatore indica con precisione <code>attuale/totale</code> della nota aperta (es. <code>1/3</code>, oppure <code>0/0</code> se non vi sono riscontri nella nota corrente).</li>

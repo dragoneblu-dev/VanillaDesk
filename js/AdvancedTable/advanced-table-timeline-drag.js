@@ -3,6 +3,12 @@
  * Modulo Timeline: Gestisce il Pan dello scroll, il Drag & Drop dei blocchi (Spostamento e Resize)
  * e la UI innovativa del "Drag To Connect" per le relazioni padre-figlio.
  * FIX NAVIGAZIONE: Spegnimento tempestivo delle frecce durante l'interazione drag/pan.
+ * FIX SINGLE DATE DRAG & TOOLTIP: Supporto per barre a data singola con larghezza minima coerente (12px per milestone, scalata fino a 12px per incomplete)
+ * durante il trascinamento, preservazione dell'assenza di data fine/inizio sullo spostamento, skip del re-render se le date snappate non variano,
+ * rimozione del doppio render su onDragEnd, chiusura automatica del tooltip custom e clonazione array in createDependency.
+ * FIX AUTOMATIONS, DST & UNSCHEDULED DROP: Ripristino link-handle su annullamento, calcolo DST indipendente per start/end,
+ * aggiornamento via AdvancedTable.updateData (con trigger automazioni), controllo i18n per 'no_group' in createRecord,
+ * marker SVG per tabella in startLinkDrag e drop sulla griglia dai record non schedulati.
  */
 
 Object.assign(AdvancedTimeline, {
@@ -65,6 +71,58 @@ Object.assign(AdvancedTimeline, {
         document.removeEventListener('mouseleave', AdvancedTimeline.onPanEnd);
     },
 
+    // --- DROP DI RECORD NON SCHEDULATI SULLA GRIGLIA ---
+    onDragOverGrid: (e) => {
+        if (!AppState.isEditMode) return;
+        e.preventDefault();
+    },
+
+    onDropUnscheduled: async (e, tableId) => {
+        if (!AppState.isEditMode) return;
+        const rawData = e.dataTransfer ? e.dataTransfer.getData('text/plain') : '';
+        if (!rawData) return;
+
+        let data = null;
+        try {
+            data = JSON.parse(rawData);
+        } catch (_) {
+            return;
+        }
+        if (!data || data.tableId !== tableId || !data.rowId) return;
+
+        e.preventDefault();
+        e.stopPropagation();
+
+        const scrollArea = document.getElementById(`timeline-scroll-${tableId}`);
+        const state = AdvancedTable.getState(tableId);
+        if (!scrollArea || !state) return;
+
+        const colWidth = state.timelineZoom || 40;
+        const startDateMs = Number(scrollArea.dataset.startDate);
+        const rect = scrollArea.getBoundingClientRect();
+        const dropX = e.clientX - rect.left + scrollArea.scrollLeft;
+
+        const dateCol = state.columns.find(c => c.id === state.timelineDateCol);
+        if (!dateCol) return;
+
+        const exactMs = AdvancedTimeline._getDateFromPx(dropX, startDateMs, colWidth);
+        const snapMs = AdvancedTimeline._getDynamicSnapMs(colWidth, dateCol.type);
+        const snappedStartMs = AdvancedTimeline._snapDate(exactMs, snapMs);
+        const snappedEndMs = dateCol.type === 'datetime' ? (snappedStartMs + 3600000) : snappedStartMs;
+
+        const fmt = (ms) => {
+            const d = new Date(ms);
+            const iso = new Date(d.getTime() - (d.getTimezoneOffset() * 60000)).toISOString().slice(0, 16);
+            return dateCol.type === 'datetime' ? iso : iso.split('T')[0];
+        };
+
+        const centerPx = scrollArea.scrollLeft + (scrollArea.clientWidth / 2);
+        AdvancedTimeline.preservedCenterMs = AdvancedTimeline._getDateFromPx(centerPx, startDateMs, colWidth);
+
+        const newVal = dateCol.hasEndDate ? { start: fmt(snappedStartMs), end: fmt(snappedEndMs) } : fmt(snappedStartMs);
+        await AdvancedTable.updateData(tableId, data.rowId, state.timelineDateCol, newVal);
+    },
+
     // --- CREAZIONE RECORD VUOTO (Doppio Click sullo sfondo) ---
     createRecord: (e, tableId, groupVal) => {
         if (!AppState.isEditMode) return;
@@ -89,7 +147,7 @@ Object.assign(AdvancedTimeline, {
         const snappedMs = AdvancedTimeline._snapDate(exactMs, snapMs);
 
         let groupColId = state.timelineGroupBy || null;
-        if (groupVal === 'Senza Gruppo') groupVal = null;
+        if (groupVal === I18n.t('timeline_render.no_group') || groupVal === 'Senza Gruppo') groupVal = null;
 
         AdvancedTable.createRecordAtDate(tableId, snappedMs, state.timelineDateCol, groupColId, groupVal);
     },
@@ -100,6 +158,9 @@ Object.assign(AdvancedTimeline, {
         e.preventDefault();
         e.stopPropagation();
 
+        if (typeof UI !== 'undefined' && typeof UI.hideCustomTooltip === 'function') {
+            UI.hideCustomTooltip();
+        }
         AdvancedTimeline.hideLaneNav(tableId);
 
         const state = AdvancedTable.getState(tableId);
@@ -107,21 +168,23 @@ Object.assign(AdvancedTimeline, {
         const dateColId = state.timelineDateCol;
         const dateCol = state.columns.find(c => c.id === dateColId);
 
-        let startStr = row.cells[dateColId] ? row.cells[dateColId].start || row.cells[dateColId] : null;
-        let endStr = row.cells[dateColId] ? row.cells[dateColId].end : null;
-        
-        if(startStr && startStr.length === 10) startStr += 'T00:00:00';
-        if(endStr && endStr.length === 10) endStr += 'T00:00:00';
+        const cellVal = row.cells[dateColId];
+        let startStr = cellVal ? (typeof cellVal === 'object' ? cellVal.start : cellVal) : null;
+        let endStr = (cellVal && typeof cellVal === 'object') ? cellVal.end : null;
+        const hadStartDate = !!(startStr && String(startStr).trim() !== '');
+        const hadEndDate = !!(endStr && String(endStr).trim() !== '');
 
-        if (!endStr && startStr) {
-            const d = new Date(startStr);
-            d.setDate(d.getDate() + 1);
-            endStr = d.toISOString();
-        }
+        if (!startStr && endStr) startStr = endStr;
+        if (startStr && startStr.length === 10) startStr += 'T00:00:00';
+        if (endStr && endStr.length === 10) endStr += 'T00:00:00';
+
+        const startMsVal = startStr ? new Date(startStr).getTime() : Date.now();
+        const endMsVal = endStr ? new Date(endStr).getTime() : startMsVal;
 
         const timelineScroll = document.getElementById(`timeline-scroll-${tableId}`);
         const timelineStartMs = Number(timelineScroll.dataset.startDate);
         const colWidth = state.timelineZoom || 40;
+        const el = e.currentTarget.closest('.adv-timeline-bar');
 
         AdvancedTimeline.dragState = {
             tableId: tableId,
@@ -131,9 +194,17 @@ Object.assign(AdvancedTimeline, {
             startX: e.pageX,
             colWidth: colWidth,
             timelineStartMs: timelineStartMs,
-            originalStartPx: AdvancedTimeline._getPxFromDate(new Date(startStr).getTime(), timelineStartMs, colWidth),
-            originalEndPx: AdvancedTimeline._getPxFromDate(new Date(endStr).getTime(), timelineStartMs, colWidth),
-            el: e.currentTarget.closest('.adv-timeline-bar'),
+            originalStartMs: startMsVal,
+            originalEndMs: endMsVal,
+            originalStartPx: AdvancedTimeline._getPxFromDate(startMsVal, timelineStartMs, colWidth),
+            originalEndPx: AdvancedTimeline._getPxFromDate(endMsVal, timelineStartMs, colWidth),
+            originalStyleLeft: el ? el.style.left : '',
+            originalStyleWidth: el ? el.style.width : '',
+            isSingleDate: startMsVal === endMsVal,
+            isIncompleteDate: hadStartDate !== hadEndDate,
+            hadStartDate: hadStartDate,
+            hadEndDate: hadEndDate,
+            el: el,
             hasMoved: false
         };
 
@@ -148,6 +219,7 @@ Object.assign(AdvancedTimeline, {
 
         const deltaPx = e.pageX - ds.startX;
         if (Math.abs(deltaPx) > 3) ds.hasMoved = true;
+        if (!ds.hasMoved) return;
 
         let newStartPx = ds.originalStartPx;
         let newEndPx = ds.originalEndPx;
@@ -186,15 +258,13 @@ Object.assign(AdvancedTimeline, {
         const finalEndPx = AdvancedTimeline._getPxFromDate(snappedEndMs, ds.timelineStartMs, ds.colWidth);
         
         let widthPx = finalEndPx - finalStartPx;
-        if (widthPx < 4) widthPx = 4;
-
         if (snappedStartMs === snappedEndMs) {
-            widthPx = 14; 
-            ds.el.style.left = (finalStartPx - 7) + 'px';
-        } else {
-            ds.el.style.left = finalStartPx + 'px';
+            widthPx = ds.isIncompleteDate ? Math.min(64, Math.max(12, Math.round(ds.colWidth * 1.5))) : 12;
+        } else if (widthPx < 12) {
+            widthPx = 12;
         }
-        
+
+        ds.el.style.left = finalStartPx + 'px';
         ds.el.style.width = widthPx + 'px';
         ds.el.style.opacity = '0.7';
 
@@ -205,7 +275,7 @@ Object.assign(AdvancedTimeline, {
         handles.forEach(h => h.style.display = 'none');
     },
 
-    onDragEnd: (e) => {
+    onDragEnd: async (e) => {
         document.removeEventListener('mousemove', AdvancedTimeline.onDragMove);
         document.removeEventListener('mouseup', AdvancedTimeline.onDragEnd);
 
@@ -213,9 +283,20 @@ Object.assign(AdvancedTimeline, {
         if (!AdvancedTimeline.dragState) return;
         const ds = AdvancedTimeline.dragState;
 
-        // Se l'utente non ha spostato l'elemento non facciamo nulla (era solo un click)
+        const restoreBarVisuals = () => {
+            if (ds.el) {
+                ds.el.style.opacity = '1';
+                if (ds.originalStyleLeft) ds.el.style.left = ds.originalStyleLeft;
+                if (ds.originalStyleWidth) ds.el.style.width = ds.originalStyleWidth;
+            }
+            const svgLayer = document.getElementById(`timeline-svg-${ds.tableId}`);
+            if (svgLayer) svgLayer.style.display = '';
+            document.querySelectorAll('.timeline-link-handle').forEach(h => h.style.display = 'flex');
+        };
+
+        // Se l'utente non ha spostato intenzionalmente l'elemento non distruggere il DOM (preserva il doppio click)
         if (!ds.hasMoved) {
-            ds.el.style.opacity = '1';
+            restoreBarVisuals();
             AdvancedTimeline.dragState = null;
             return;
         }
@@ -240,34 +321,45 @@ Object.assign(AdvancedTimeline, {
 
         AdvancedTimeline.dragState = null;
 
+        // Se dopo lo snap le date coincidono con quelle originali, ripristina solo gli stili senza ricreare il DOM
+        if (newStartMs === ds.originalStartMs && newEndMs === ds.originalEndMs) {
+            restoreBarVisuals();
+            return;
+        }
+
         const dStart = new Date(newStartMs);
         const dEnd = new Date(newEndMs);
-        const offset = dStart.getTimezoneOffset() * 60000;
-        const startLocalISO = new Date(dStart.getTime() - offset).toISOString().slice(0, 16);
-        const endLocalISO = new Date(dEnd.getTime() - offset).toISOString().slice(0, 16);
+        const startLocalISO = new Date(dStart.getTime() - (dStart.getTimezoneOffset() * 60000)).toISOString().slice(0, 16);
+        const endLocalISO = new Date(dEnd.getTime() - (dEnd.getTimezoneOffset() * 60000)).toISOString().slice(0, 16);
 
         const formatDate = (isoFull, type) => { if (type === 'datetime') return isoFull; return isoFull.split('T')[0]; };
 
-        const state = AdvancedTable.getState(ds.tableId);
-        const row = state.rows.find(r => r.id === ds.rowId);
+        const viewState = AdvancedTable.getState(ds.tableId);
+        if (!viewState) return;
 
-        if (!row.cells[state.timelineDateCol] || typeof row.cells[state.timelineDateCol] !== 'object') {
-            row.cells[state.timelineDateCol] = { start: '', end: '' };
+        const dateColId = viewState.timelineDateCol;
+        let newDateObj;
+
+        if (ds.action === 'move' && ds.isSingleDate && (!ds.hadEndDate || !ds.hadStartDate)) {
+            if (!ds.hadEndDate) {
+                newDateObj = { start: formatDate(startLocalISO, ds.colType), end: '' };
+            } else {
+                newDateObj = { start: '', end: formatDate(endLocalISO, ds.colType) };
+            }
+        } else {
+            newDateObj = {
+                start: formatDate(startLocalISO, ds.colType),
+                end: formatDate(endLocalISO, ds.colType)
+            };
         }
 
-        row.cells[state.timelineDateCol].start = formatDate(startLocalISO, ds.colType);
-        row.cells[state.timelineDateCol].end = formatDate(endLocalISO, ds.colType);
-        row.updatedAt = Date.now();
-
         const scrollArea = document.getElementById(`timeline-scroll-${ds.tableId}`);
-        if(scrollArea) {
+        if (scrollArea) {
             const centerPx = scrollArea.scrollLeft + (scrollArea.clientWidth / 2);
             AdvancedTimeline.preservedCenterMs = AdvancedTimeline._getDateFromPx(centerPx, ds.timelineStartMs, ds.colWidth);
         }
 
-        AdvancedTable.setState(ds.tableId, state);
-        Store.triggerAutoSave();
-        AdvancedTable.renderTable(ds.tableId);
+        await AdvancedTable.updateData(ds.tableId, ds.rowId, dateColId, newDateObj);
     },
 
     // --- DRAG TO CONNECT (Disegno della linea di dipendenza) ---
@@ -276,6 +368,9 @@ Object.assign(AdvancedTimeline, {
         e.preventDefault();
         e.stopPropagation();
 
+        if (typeof UI !== 'undefined' && typeof UI.hideCustomTooltip === 'function') {
+            UI.hideCustomTooltip();
+        }
         AdvancedTimeline.hideLaneNav(tableId);
 
         let svgLayer = document.getElementById(`timeline-svg-${tableId}`);
@@ -290,8 +385,11 @@ Object.assign(AdvancedTimeline, {
             const newSvgHtml = `
                 <svg id="timeline-svg-${tableId}" style="position:absolute; top:0; left:0; width:100%; height:100%; pointer-events:none; z-index:4;">
                     <defs>
-                        <marker id="arrowhead" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+                        <marker id="arrowhead-${tableId}" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
                             <polygon points="0 0, 6 3, 0 6" fill="var(--text-secondary)" opacity="0.8" />
+                        </marker>
+                        <marker id="arrowhead-danger-${tableId}" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+                            <polygon points="0 0, 6 3, 0 6" fill="var(--danger-color)" opacity="0.9" />
                         </marker>
                     </defs>
                 </svg>
@@ -312,7 +410,7 @@ Object.assign(AdvancedTimeline, {
         path.setAttribute('stroke-width', '2');
         path.setAttribute('stroke-dasharray', '4');
         path.setAttribute('fill', 'none');
-        path.setAttribute('marker-end', 'url(#arrowhead)');
+        path.setAttribute('marker-end', `url(#arrowhead-${tableId})`);
         svgLayer.appendChild(path);
 
         AdvancedTimeline.linkDragState = {
@@ -367,11 +465,11 @@ Object.assign(AdvancedTimeline, {
         }
     },
 
-    createDependency: (tableId, sourceRowId, targetRowId) => {
+    createDependency: async (tableId, sourceRowId, targetRowId) => {
         const realTableId = AdvancedTable._resolveSourceId(tableId);
         const dbState = AdvancedTable.getState(realTableId);
         
-        const relationCols = dbState.columns.filter(c => c.type === 'relation' && c.targetTableId === realTableId);
+        const relationCols = dbState.columns.filter(c => c.type === 'relation' && (c.targetTableId === realTableId || c.targetTableId === tableId));
         if (relationCols.length === 0) {
             alert("Non esiste una colonna 'Relazione' che punti a questo stesso database.\nPer collegare due attività tra loro, crea prima una colonna Relazione dalle Opzioni del DB e falla puntare a se stesso.");
             return;
@@ -382,10 +480,10 @@ Object.assign(AdvancedTimeline, {
         
         if (targetRow) {
             let currentVals = targetRow.cells[relColId];
-            if (!Array.isArray(currentVals)) currentVals = currentVals ? [currentVals] : [];
+            currentVals = Array.isArray(currentVals) ? [...currentVals] : (currentVals ? [currentVals] : []);
             
             if (!currentVals.includes(sourceRowId)) {
-                if (AdvancedTable.checkCircularRelation(realTableId, targetRowId, realTableId, sourceRowId)) {
+                if (AdvancedTable.checkCircularRelation(realTableId, targetRowId, realTableId, sourceRowId, relColId)) {
                     alert("Impossibile creare il collegamento: Paradosso Temporale Rilevato (Riferimento Circolare).");
                     return;
                 }
@@ -393,7 +491,7 @@ Object.assign(AdvancedTimeline, {
                 if (relationCols[0].singleRecord) currentVals = [sourceRowId];
                 else currentVals.push(sourceRowId);
                 
-                AdvancedTable.updateData(tableId, targetRowId, relColId, currentVals);
+                await AdvancedTable.updateData(tableId, targetRowId, relColId, currentVals);
             }
         }
     }

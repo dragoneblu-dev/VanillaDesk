@@ -500,11 +500,7 @@ Object.assign(Editor, {
         let block = node.closest('p, div');
 
         // INSERIMENTO ATOMICO SU BLOCCO VUOTO (Sia da Toolbar che da scorciatoia)
-        const isEmptyBlock = block && block.id !== 'noteContent' &&
-                             block.textContent.replace(/[\u200B\uFEFF\u00A0\n\r]/g, '').trim() === '' &&
-                             !block.querySelector('img, audio, iframe, table, .adv-widget-shell');
-
-        if (isEmptyBlock && block.parentNode) {
+        if (Editor.isEmptyBlock(block) && block.parentNode) {
             const list = document.createElement(type);
             if (style && type === 'ol') list.setAttribute('type', style);
             

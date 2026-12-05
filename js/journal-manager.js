@@ -15,6 +15,21 @@ const JournalManager = {
     _focusAfterRender: null,
     _pendingDeletions: {}, 
 
+    _stripSearchHighlights: (html) => {
+        if (!html || typeof html !== 'string' || !html.includes('search-highlight')) return html || '';
+        const tmp = document.createElement('div');
+        tmp.innerHTML = html;
+        tmp.querySelectorAll('mark.search-highlight').forEach(m => {
+            const parent = m.parentNode;
+            if (parent) {
+                while (m.firstChild) parent.insertBefore(m.firstChild, m);
+                parent.removeChild(m);
+            }
+        });
+        tmp.normalize();
+        return tmp.innerHTML;
+    },
+
     destroy: (id) => {
         if (typeof JournalManager.deleteJournal === 'function') {
             const wrapper = document.getElementById(id);
@@ -480,7 +495,9 @@ const JournalManager = {
         }
 
         let targetBlock = node ? node.closest('p, div, li, h1, h2, h3, h4, h5, h6') : null;
-        const isEmptyBlock = targetBlock && targetBlock.id !== 'noteContent' && targetBlock.textContent.replace(/[\u200B\n\r]/g, '').trim() === '';
+        const isEmptyBlock = (typeof Editor !== 'undefined' && typeof Editor.isEmptyBlock === 'function')
+            ? Editor.isEmptyBlock(targetBlock)
+            : (targetBlock && targetBlock.id !== 'noteContent' && targetBlock.textContent.replace(/[\u200B\n\r]/g, '').trim() === '');
 
         if (isEmptyBlock) {
             targetBlock.parentNode.replaceChild(wrapper, targetBlock);
@@ -554,9 +571,10 @@ const JournalManager = {
         let state = JournalManager.getState(journalId);
         if (!state) return;
 
+        const cleanHtml = JournalManager._stripSearchHighlights(htmlContent);
         const entry = state.entries.find(e => e.id === entryId);
-        if (entry && entry.content !== htmlContent) {
-            entry.content = htmlContent;
+        if (entry && entry.content !== cleanHtml) {
+            entry.content = cleanHtml;
             JournalManager.setState(journalId, state);
         }
     },
@@ -661,6 +679,21 @@ const JournalManager = {
         const state = JournalManager.getState(journalId);
         if (!state || !state.entries) return;
 
+        // Bonifica preventiva di eventuali tag search-highlight rimasti salvati nelle voci del diario
+        let healedHighlights = false;
+        state.entries.forEach(entry => {
+            if (entry && entry.content && entry.content.includes('search-highlight')) {
+                const cleaned = JournalManager._stripSearchHighlights(entry.content);
+                if (cleaned !== entry.content) {
+                    entry.content = cleaned;
+                    healedHighlights = true;
+                }
+            }
+        });
+        if (healedHighlights && typeof Store !== 'undefined') {
+            Store.triggerAutoSave();
+        }
+
         let bodyContainer = wrapper.querySelector('.widget-body');
         
         const isCited = journalId.includes('_cited_');
@@ -678,6 +711,25 @@ const JournalManager = {
                 <div class="widget-body"></div>
             `;
             bodyContainer = wrapper.querySelector('.widget-body');
+        }
+
+        // Preserva focus e posizione cursore se il render viene invocato mentre l'utente sta scrivendo nel diario
+        let focusBackup = null;
+        if (!JournalManager._focusAfterRender) {
+            const activeEl = document.activeElement;
+            if (activeEl && bodyContainer.contains(activeEl)) {
+                if (activeEl.classList && activeEl.classList.contains('journal-content') && activeEl.id) {
+                    let caretStart = null;
+                    let caretEnd = null;
+                    if (typeof Editor !== 'undefined' && typeof Editor._getAbsoluteCaretPosition === 'function') {
+                        caretStart = Editor._getAbsoluteCaretPosition(activeEl, true);
+                        caretEnd = Editor._getAbsoluteCaretPosition(activeEl, false);
+                    }
+                    focusBackup = { id: activeEl.id, start: caretStart, end: caretEnd, isInput: false };
+                } else if (activeEl.tagName === 'INPUT' && activeEl.id) {
+                    focusBackup = { id: activeEl.id, start: activeEl.selectionStart, end: activeEl.selectionEnd, isInput: true };
+                }
+            }
         }
 
         let activeEntries = [...state.entries];
@@ -965,6 +1017,16 @@ const JournalManager = {
             }, 0);
 
             JournalManager._focusAfterRender = null;
+        } else if (focusBackup) {
+            const targetEl = document.getElementById(focusBackup.id);
+            if (targetEl) {
+                targetEl.focus({ preventScroll: true });
+                if (focusBackup.isInput && typeof focusBackup.start === 'number') {
+                    targetEl.setSelectionRange(focusBackup.start, focusBackup.end);
+                } else if (!focusBackup.isInput && typeof focusBackup.start === 'number' && typeof Editor !== 'undefined' && typeof Editor._setAbsoluteCaretPosition === 'function') {
+                    Editor._setAbsoluteCaretPosition(targetEl, focusBackup.start, focusBackup.end);
+                }
+            }
         }
     }
 };

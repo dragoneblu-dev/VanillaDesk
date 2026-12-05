@@ -5,8 +5,8 @@
  * transizione verso la Dashboard (goHome) e risoluzione salti verso i widget (jumpToWidget).
  * Sincronizzazione automatica del titolo nell'header su due righe al ritorno alla Dashboard.
  * FEEDFORWARD TOOLTIPS: Mostra nel tooltip delle frecce Indietro/Avanti il titolo esatto della nota di destinazione.
- * RETURNING RECORD ANCHOR: Evidenziazione visiva e centratura temporanea (pulse di 1.2s)
- * confinata alla riga/card di partenza (stili definiti in css/advanced-table.css).
+ * RETURNING RECORD ANCHOR: Evidenziazione visiva temporanea (pulse di 1.2s) confinata alla riga/card di partenza
+ * con scroll condizionale solo se il record risultasse fuori dall'area visibile (stili in css/advanced-table.css).
  * HISTORY & HIERARCHY CONTEXT MENU: Pressione prolungata (con drag-and-release) e tasto destro su Indietro,
  * Avanti e Livello Superiore per saltare direttamente a qualsiasi nota nella cronologia o nella gerarchia.
  */
@@ -25,7 +25,9 @@ Object.assign(UI, {
         const scrollArea = document.getElementById('editorScrollContent') || document.querySelector('.editor-scroll-content');
         if (!editor || !scrollArea) return null;
 
-        const headers = Array.from(editor.querySelectorAll('h1, h2, h3')).filter(h => !h.closest('.adv-widget-shell'));
+        const headers = (typeof Editor !== 'undefined' && typeof Editor.getChapterHeaders === 'function')
+            ? Editor.getChapterHeaders(editor)
+            : Array.from(editor.querySelectorAll('h1, h2, h3')).filter(h => !h.closest('.adv-widget-shell'));
         if (headers.length === 0) return null;
 
         const areaRect = scrollArea.getBoundingClientRect();
@@ -323,14 +325,8 @@ Object.assign(UI, {
             if (currentNote) {
                 if (scrollArea) currentNote._lastScroll = scrollArea.scrollTop;
                 
-                const editorEl = document.getElementById('noteContent');
-                if (editorEl && typeof Editor !== 'undefined' && AppState.isEditMode) {
-                    const cleanHtml = Editor.minifyHTMLForStorage(editorEl.innerHTML);
-                    if (cleanHtml && cleanHtml !== currentNote.content) {
-                        currentNote.content = cleanHtml;
-                        currentNote._isDirty = true;
-                        currentNote.updatedAt = new Date().toISOString();
-                    }
+                if (typeof Editor !== 'undefined' && AppState.isEditMode && typeof Editor.syncCurrentNoteFromDOM === 'function') {
+                    Editor.syncCurrentNoteFromDOM();
                 }
                 Editor.clearHistory();
             }
@@ -416,7 +412,44 @@ Object.assign(UI, {
             const targetEl = tableWrap.querySelector(`tr[data-row-id="${rowId}"], .adv-board-card[data-row-id="${rowId}"], #bar-${rowId}, [data-row-id="${rowId}"]`);
             if (!targetEl) return;
 
-            targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            const scrollArea = document.getElementById('editorScrollContent') || document.querySelector('.editor-scroll-content');
+            const targetRect = targetEl.getBoundingClientRect();
+            const margin = 4;
+
+            let isVerticallyVisible = false;
+            if (scrollArea) {
+                const areaRect = scrollArea.getBoundingClientRect();
+                if (targetRect.height >= areaRect.height) {
+                    isVerticallyVisible = targetRect.bottom > (areaRect.top + margin) && targetRect.top < (areaRect.bottom - margin);
+                } else {
+                    isVerticallyVisible = targetRect.top >= (areaRect.top + margin) && targetRect.bottom <= (areaRect.bottom - margin);
+                }
+            } else {
+                isVerticallyVisible = targetRect.top >= margin && targetRect.bottom <= (window.innerHeight - margin);
+            }
+
+            let isInnerVisible = true;
+            const innerScrollV = targetEl.closest('.adv-kanban-col, .adv-scroll-container');
+            if (innerScrollV && innerScrollV.scrollHeight > innerScrollV.clientHeight + 2) {
+                const vRect = innerScrollV.getBoundingClientRect();
+                if (targetRect.top < vRect.top + margin || targetRect.bottom > vRect.bottom - margin) {
+                    isInnerVisible = false;
+                }
+            }
+            if (isInnerVisible && targetEl.tagName !== 'TR') {
+                const innerScrollH = targetEl.closest('.adv-scroll-container');
+                if (innerScrollH && innerScrollH.scrollWidth > innerScrollH.clientWidth + 2) {
+                    const hRect = innerScrollH.getBoundingClientRect();
+                    if (targetRect.left < hRect.left + margin || targetRect.right > hRect.right - margin) {
+                        isInnerVisible = false;
+                    }
+                }
+            }
+
+            if (!isVerticallyVisible || !isInnerVisible) {
+                targetEl.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+            }
+
             targetEl.classList.remove('adv-row-returning-pulse');
             void targetEl.offsetWidth; // Trigger reflow per riavviare l'animazione
             targetEl.classList.add('adv-row-returning-pulse');
@@ -488,26 +521,9 @@ Object.assign(UI, {
             let el = document.getElementById(widgetId) || document.querySelector(`[id^="${widgetId}_cited_"]`);
             
             if (el && (el.classList.contains('adv-widget-shell') || el.classList.contains('adv-table-wrapper') || el.classList.contains('simple-table-wrapper'))) {
-                
-                if (UI._lastHighlightedWidget && document.body.contains(UI._lastHighlightedWidget)) {
-                    UI._lastHighlightedWidget.style.boxShadow = '';
-                    UI._lastHighlightedWidget.style.transition = '';
+                if (typeof UI.focusAndPulseElement === 'function') {
+                    UI.focusAndPulseElement(el, { trackLast: true });
                 }
-
-                el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                
-                el.style.transition = 'box-shadow 0.6s ease';
-                el.style.boxShadow = '0 0 0 4px var(--marked-border), 0 0 30px var(--marked-border)';
-                UI._lastHighlightedWidget = el;
-
-                setTimeout(() => {
-                    if (el === UI._lastHighlightedWidget) {
-                        el.style.boxShadow = '';
-                        setTimeout(() => el.style.transition = '', 600);
-                        UI._lastHighlightedWidget = null;
-                    }
-                }, 800);
-                
                 return;
             }
 

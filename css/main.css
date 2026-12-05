@@ -409,7 +409,7 @@ aside.collapsed {
 
 .search-input {
     width: 100%;
-    padding: 6px 85px 6px 10px;
+    padding: 6px 76px 6px 10px;
     border-radius: 6px;
     border: 1px solid var(--border-color);
     background: var(--bg-color);
@@ -429,7 +429,7 @@ aside.collapsed {
     transform: translateY(-50%);
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: 0;
 }
 
 .search-counter {
@@ -453,13 +453,26 @@ aside.collapsed {
     height: 22px;
 }
 
+.search-nav-btn {
+    width: 18px;
+    padding: 0;
+}
+
+.search-nav-btn:has(+ .search-nav-btn) {
+    border-radius: 3px 0 0 3px;
+}
+
+.search-nav-btn + .search-nav-btn {
+    border-radius: 0 3px 3px 0;
+}
+
 .search-nav-btn:hover {
     background: var(--border-color);
     color: var(--text-primary);
 }
 
 .search-clear-btn {
-    margin-left: 2px;
+    margin-left: 4px;
     font-size: 0.85rem;
     font-weight: bold;
     width: 18px;

@@ -153,15 +153,7 @@ Object.assign(Editor, {
         marker.setAttribute('data-timer-expire', currentExpire.toString());
 
         // Sincronizza immediatamente il content della nota attiva per allineare l'albero
-        if (AppState.currentNoteId) {
-            const curNote = Store.getNote(AppState.currentNoteId);
-            const editorEl = document.getElementById('noteContent');
-            if (curNote && editorEl) {
-                curNote.content = Editor.minifyHTMLForStorage(editorEl.innerHTML);
-                curNote._isDirty = true;
-                curNote.updatedAt = new Date().toISOString();
-            }
-        }
+        Editor.syncCurrentNoteFromDOM({ forceDirty: true });
 
         Store.triggerAutoSave();
         Editor.updateBookmarkMenuDisplay(marker);
@@ -175,15 +167,7 @@ Object.assign(Editor, {
         marker.removeAttribute('data-timer-expire');
 
         // Sincronizza immediatamente la rimozione dell'attributo nel content della nota attiva
-        if (AppState.currentNoteId) {
-            const curNote = Store.getNote(AppState.currentNoteId);
-            const editorEl = document.getElementById('noteContent');
-            if (curNote && editorEl) {
-                curNote.content = Editor.minifyHTMLForStorage(editorEl.innerHTML);
-                curNote._isDirty = true;
-                curNote.updatedAt = new Date().toISOString();
-            }
-        }
+        Editor.syncCurrentNoteFromDOM({ forceDirty: true });
 
         Store.triggerAutoSave();
         Editor.updateBookmarkMenuDisplay(marker);
@@ -208,16 +192,11 @@ Object.assign(Editor, {
                     Editor.updateBookmarkMenuDisplay(marker);
                 }
                 
-                const editorEl = document.getElementById('noteContent');
-                if (editorEl) {
-                    const currentNote = Store.getNote(noteId);
-                    if (currentNote) {
-                        currentNote.content = Editor.minifyHTMLForStorage(editorEl.innerHTML);
-                        currentNote._isDirty = true;
-                        currentNote.updatedAt = new Date().toISOString();
-                    }
+                if (Editor.syncCurrentNoteFromDOM({ noteId, forceDirty: true })) {
+                    updated = true;
+                } else if (document.getElementById('noteContent') && Store.getNote(noteId)) {
+                    updated = true;
                 }
-                updated = true;
             }
         }
 
@@ -408,15 +387,7 @@ Object.assign(Editor, {
         }
 
         // Sincronizza nel content della nota corrente impostando _isDirty a true
-        if (AppState.currentNoteId) {
-            const curNote = Store.getNote(AppState.currentNoteId);
-            const editorEl = document.getElementById('noteContent');
-            if (curNote && editorEl) {
-                curNote.content = Editor.minifyHTMLForStorage(editorEl.innerHTML);
-                curNote._isDirty = true;
-                curNote.updatedAt = new Date().toISOString();
-            }
-        }
+        Editor.syncCurrentNoteFromDOM({ forceDirty: true });
 
         Store.triggerAutoSave();
         if (typeof UI !== 'undefined' && UI.renderTree) UI.renderTree();
@@ -443,15 +414,7 @@ Object.assign(Editor, {
             }
             Editor.saveSnapshot();
             Editor.activeBookmark.remove();
-            if (AppState.currentNoteId) {
-                const curNote = Store.getNote(AppState.currentNoteId);
-                const editorEl = document.getElementById('noteContent');
-                if (curNote && editorEl) {
-                    curNote.content = Editor.minifyHTMLForStorage(editorEl.innerHTML);
-                    curNote._isDirty = true;
-                    curNote.updatedAt = new Date().toISOString();
-                }
-            }
+            Editor.syncCurrentNoteFromDOM({ forceDirty: true });
             Store.triggerAutoSave();
             if (typeof UI !== 'undefined' && UI.renderTree) UI.renderTree();
         }
@@ -475,15 +438,7 @@ Object.assign(Editor, {
                         m.removeAttribute('data-timer-expire');
 
                         // Sincronizza subito il content della nota corrente prima dell'attivazione dell'allarme
-                        if (AppState.currentNoteId) {
-                            const curNote = Store.getNote(AppState.currentNoteId);
-                            const editorEl = document.getElementById('noteContent');
-                            if (curNote && editorEl) {
-                                curNote.content = Editor.minifyHTMLForStorage(editorEl.innerHTML);
-                                curNote._isDirty = true;
-                                curNote.updatedAt = new Date().toISOString();
-                            }
-                        }
+                        Editor.syncCurrentNoteFromDOM({ forceDirty: true });
 
                         needsSave = true;
 

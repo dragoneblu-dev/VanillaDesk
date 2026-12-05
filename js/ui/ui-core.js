@@ -8,7 +8,7 @@
  * FEAT GRAPH VIEW DISPATCH: Apertura nativa a schermo intero (In-App Fullscreen) con zero latenza,
  * focalizzazione automatica del nodo corrente e chiusura istantanea su selezione.
  * FEAT DUAL TITLE HEADER & AZURE BADGE: Metodo updateHeaderTitles per visualizzare Workspace (riga 1)
- * con badge azzurro e icona vettoriale Icons.globe quando attivo in memoria browser, e Documento attivo (riga 2).
+ * con badge azzurro e icona vettoriale Icons.globe quando attivo in memoria browser (e indicatore backup mancante/vecchio con promemoria all'avvio tramite checkBrowserBackupReminder), e Documento attivo (riga 2).
  * FEAT BROWSER WORKSPACE MANAGER: Gestione condivisa e Drawer per i Workspace memorizzati nel Browser (IndexedDB)
  * con rendering riutilizzabile tra la schermata di Onboarding (ultimi 2 recenti) e il pannello laterale.
  * CLEAN I18N CALLS: Chiamate dirette a I18n.t() senza controlli ternari o stringhe di fallback duplicate.
@@ -18,6 +18,7 @@ window.UI = {
     currentFontSize: 16,
     tooltipTimeout: null,
     _drawerCloseTimer: null,
+    _remindedBackupWsIds: new Set(),
 
     escapeHTML: (str) => {
         if (str === null || str === undefined) return '';
@@ -114,6 +115,51 @@ window.UI = {
         }
     },
 
+    _isBrowserBackupStale: (lastBackupAt) => {
+        if (!lastBackupAt) return true;
+        const ts = new Date(lastBackupAt).getTime();
+        if (isNaN(ts)) return true;
+        return (Date.now() - ts) > (7 * 24 * 60 * 60 * 1000);
+    },
+
+    checkBrowserBackupReminder: async () => {
+        if (AppState.storageMode !== 'idb' || !AppState.workspaceId) return;
+        const wsId = AppState.workspaceId;
+        if (UI._remindedBackupWsIds.has(wsId)) return;
+        UI._remindedBackupWsIds.add(wsId);
+
+        try {
+            if (typeof Store === 'undefined' || typeof Store.idbListWorkspaces !== 'function') return;
+            const workspaces = await Store.idbListWorkspaces();
+            const activeWs = (workspaces || []).find(w => w.id === wsId);
+            if (!activeWs) return;
+
+            const lastBackupAt = activeWs.lastBackupAt || AppState.lastBackupAt;
+            if (lastBackupAt) AppState.lastBackupAt = lastBackupAt;
+
+            const aliveCount = Array.isArray(AppState.notes) ? AppState.notes.filter(n => !n.deletedAt).length : 0;
+            const createdTs = activeWs.createdAt ? new Date(activeWs.createdAt).getTime() : Date.now();
+            const isOlderThan3Days = !isNaN(createdTs) && (Date.now() - createdTs) > (3 * 24 * 60 * 60 * 1000);
+
+            if (aliveCount < 2 && !isOlderThan3Days) return;
+            if (!UI._isBrowserBackupStale(lastBackupAt)) return;
+
+            if (typeof UI.showToast === 'function') {
+                const msgHtml = `
+                    <div>${I18n.t('idb_storage.backup_reminder_toast')}</div>
+                    <div style="margin-top:6px;">
+                        <button class="btn" style="padding:3px 9px; font-size:0.78rem; border-color:var(--border-color); color:var(--text-primary);" onclick="Store.downloadSnapshot();">
+                            <span style="display:inline-flex; align-items:center; gap:4px;">${Icons.download} ${I18n.t('idb_storage.btn_download_backup')}</span>
+                        </button>
+                    </div>
+                `;
+                UI.showToast(msgHtml, 'warning');
+            }
+        } catch (err) {
+            console.warn('[UI] Impossibile verificare promemoria backup browser:', err);
+        }
+    },
+
     updateHeaderTitles: (workspaceName = null, noteTitle = null) => {
         const container = document.getElementById('fileNameDisplay');
         if (!container) return;
@@ -135,10 +181,16 @@ window.UI = {
 
         // Se in modalità browser con workspace attivo, applica l'evidenziazione in azzurro e l'icona SVG vettoriale Icons.globe
         const isIdbActive = AppState.storageMode === 'idb' && AppState.workspaceId && ws !== defaultNoWs;
+        const needsBackupWarn = isIdbActive && UI._isBrowserBackupStale(AppState.lastBackupAt) && (Array.isArray(AppState.notes) && AppState.notes.filter(n => !n.deletedAt).length >= 2);
+        const warnHtml = needsBackupWarn
+            ? `<span style="color:#d97706; display:inline-flex; align-items:center; transform:scale(0.85);" title="${I18n.t('idb_storage.backup_none_title')}">${Icons.alertTriangle}</span>`
+            : '';
+
         const wsContentHtml = isIdbActive
-            ? `<span class="header-workspace-idb-badge" title="${I18n.t('idb_storage.active_badge_tooltip')}">
+            ? `<span class="header-workspace-idb-badge" onclick="event.stopPropagation(); UI.openBrowserWorkspaceManager();" title="${I18n.t('idb_storage.pill_tooltip')}">
                     <span style="display:inline-flex; align-items:center;">${Icons.globe}</span>
                     <span>${UI.escapeHTML(ws)}</span>
+                    ${warnHtml}
                </span>`
             : UI.escapeHTML(ws);
 
@@ -148,6 +200,10 @@ window.UI = {
         `;
 
         container.title = I18n.t('toolbar.breadcrumb_home');
+
+        if (isIdbActive) {
+            UI.checkBrowserBackupReminder();
+        }
     },
 
     updateFileName: (name) => { 

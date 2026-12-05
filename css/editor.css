@@ -77,6 +77,10 @@ main {
 
 .toolbar::-webkit-scrollbar { display: none; }
 
+.toolbar.compact-labels .toolbar-btn-label {
+    display: none !important;
+}
+
 .toolbar-overflow-btn {
     position: absolute;
     top: 0;

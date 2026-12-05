@@ -1,9 +1,10 @@
+/* FIX SHORTCUT: Corretta scorciatoia ricerca sidebar da Ctrl+P a Ctrl+F. */
 Manual.registerSection(
     'sec-1',
     '1. Interfaccia, Minimappa, Drawer e Navigazione',
     `<p>L'applicazione è strutturata per farti concentrare sui contenuti, mantenendo l'ordine gerarchico sempre a portata di mano e fornendo strumenti di layout pensati per massimizzare la produttività.</p>
     <ul>
-        <li><b>L'Albero delle Note (Sidebar):</b> Sulla sinistra troverai tutte le tue note. Puoi creare infiniti livelli di "sotto-note". Clicca sul simbolo <b>+</b> accanto a una nota per creare immediatamente una nota figlia. L'albero supporta il <b>Drag & Drop</b> strutturale: trascina e rilascia per riordinare le note. Premendo <kbd>Ctrl + P</kbd> da qualsiasi punto dell'app, la sidebar si apre automaticamente e focalizza la barra di ricerca.</li>
+        <li><b>L'Albero delle Note (Sidebar):</b> Sulla sinistra troverai tutte le tue note. Puoi creare infiniti livelli di "sotto-note". Clicca sul simbolo <b>+</b> accanto a una nota per creare immediatamente una nota figlia. L'albero supporta il <b>Drag & Drop</b> strutturale: trascina e rilascia per riordinare le note. Premendo <kbd>Ctrl + F</kbd> da qualsiasi punto dell'app, la sidebar si apre automaticamente e focalizza la barra di ricerca.</li>
 
         <li><b>Navigazione Cronologica e Gerarchica:</b> Nella barra superiore sono presenti i pulsanti <b>Indietro</b> (<kbd>Alt + ←</kbd>), <b>Avanti</b> (<kbd>Alt + →</kbd>) per muoverti nello storico delle note visitate, e <b>Livello Superiore</b> per risalire rapidamente alla nota genitore o al database di origine di una Pagina Record. Cliccando sul nome del Workspace o della Nota nell'intestazione, tornerai alla <b>Dashboard Home</b> (dove puoi organizzare Citazioni Live tramite Drag & Drop e consultare le statistiche globali del Workspace).</li>
 

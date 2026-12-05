@@ -1,8 +1,9 @@
 /**
  * ImageManager.js
  * Gestisce l'interazione con le immagini: Lightbox modale interno con zoom, descrizione collegata al tag img,
- * copia negli appunti, download, compressione intelligente nella schermata di Edit, ritaglio e annotazioni su canvas
- * (riquadro, freccia, oscura/blur), ridimensionamento visivo dinamico tramite Drag Handles (Maniglie) e Allineamento.
+ * copia negli appunti, download, compressione intelligente nella schermata di Edit, ritaglio (agganciabile anche dall'area esterna) e annotazioni su canvas
+ * (riquadro, freccia, testo in-place spostabile con drag & drop, evidenziatore semi-trasparente, oscura/blur) su toolbar a singola linea ad altezza uniforme con scorciatoie da tastiera isolate (Ctrl+Z, Ctrl+S, Ctrl+Invio), mini-menu a tendina per 6 colori (inclusi Bianco e Nero), selettore dimensioni SVG a pallino variabile e persistenza delle preferenze tra un'immagine e l'altra,
+ * ridimensionamento visivo dinamico tramite Drag Handles (Maniglie) e Allineamento.
  * Inibizione forzata dei menu tabella (TableManager) se l'utente
  * seleziona un'immagine posta all'interno della griglia, dando priorità al Resizer.
  * Apertura e visualizzazione a pieno schermo con recupero on-demand tramite Editor.loadAssetOnDemand.
@@ -18,6 +19,28 @@ const ImageManager = {
     dragStartX: 0,
     startWidth: 0,
     dragDirection: '',
+    _annotatorPrefs: { tool: 'rect', color: '#ef4444', size: 'md' },
+
+    _loadAnnotatorPrefs: () => {
+        try {
+            const savedTool = localStorage.getItem('pronotes_img_editor_tool');
+            const savedColor = localStorage.getItem('pronotes_img_editor_color');
+            const savedSize = localStorage.getItem('pronotes_img_editor_size');
+            if (savedTool) ImageManager._annotatorPrefs.tool = savedTool;
+            if (savedColor) ImageManager._annotatorPrefs.color = savedColor;
+            if (savedSize) ImageManager._annotatorPrefs.size = savedSize;
+        } catch (_) {}
+        return ImageManager._annotatorPrefs;
+    },
+
+    _saveAnnotatorPrefs: (tool, color, size) => {
+        ImageManager._annotatorPrefs = { tool, color, size };
+        try {
+            localStorage.setItem('pronotes_img_editor_tool', tool);
+            localStorage.setItem('pronotes_img_editor_color', color);
+            localStorage.setItem('pronotes_img_editor_size', size);
+        } catch (_) {}
+    },
 
     deleteActiveImage: () => {
         if (!ImageManager.activeImage || !document.body.contains(ImageManager.activeImage)) {
@@ -105,7 +128,7 @@ const ImageManager = {
 
     init: () => {
         document.addEventListener('click', (e) => {
-            if (e.target.closest('#adv-image-lightbox') || e.target.closest('#adv-image-editor-modal')) {
+            if (e.target.closest('#adv-image-lightbox') || e.target.closest('#adv-image-editor-modal') || e.target.closest('#imgEditorDropdownMenu')) {
                 return;
             }
             if (e.target.tagName === 'IMG' && e.target.closest('#noteContent')) {
@@ -132,6 +155,20 @@ const ImageManager = {
 
         document.addEventListener('keydown', (e) => {
             if (e.key === 'Escape') {
+                const dropdownMenu = document.getElementById('imgEditorDropdownMenu');
+                if (dropdownMenu) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    dropdownMenu.remove();
+                    return;
+                }
+                const textOverlay = document.getElementById('imgEditorTextOverlay');
+                if (textOverlay) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    textOverlay.remove();
+                    return;
+                }
                 const editorModal = document.getElementById('adv-image-editor-modal');
                 if (editorModal) {
                     e.preventDefault();
@@ -697,7 +734,7 @@ const ImageManager = {
         }, { passive: false });
     },
 
-    // FUNZIONALITÀ 7 & 9: EDITOR CANVAS RITAGLIO E ANNOTAZIONI (RIQUADRO, FRECCIA, SFOCA/BLUR)
+    // FUNZIONALITÀ 7 & 9: EDITOR CANVAS RITAGLIO E ANNOTAZIONI (RIQUADRO, FRECCIA, TESTO, EVIDENZIATORE, SFOCA/BLUR)
     openAnnotator: async (img) => {
         if (!img) return;
         const imgId = img.getAttribute('data-image-ref');
@@ -723,29 +760,72 @@ const ImageManager = {
             oldModal.remove();
         }
 
+        const paletteColors = [
+            { value: '#ef4444', label: I18n.t('image_manager.color_red') },
+            { value: '#facc15', label: I18n.t('image_manager.color_yellow') },
+            { value: '#22c55e', label: I18n.t('image_manager.color_green') },
+            { value: '#3b82f6', label: I18n.t('image_manager.color_blue') },
+            { value: '#000000', label: I18n.t('image_manager.color_black') },
+            { value: '#ffffff', label: I18n.t('image_manager.color_white') }
+        ];
+
+        const sizeOptions = [
+            { id: 'sm', mult: 0.6, r: 2.2, title: I18n.t('image_manager.size_sm') },
+            { id: 'md', mult: 1.0, r: 4.0, title: I18n.t('image_manager.size_md') },
+            { id: 'lg', mult: 1.6, r: 6.0, title: I18n.t('image_manager.size_lg') },
+            { id: 'xl', mult: 2.4, r: 8.0, title: I18n.t('image_manager.size_xl') }
+        ];
+
+        const getSizeDotSvg = (sizeId) => {
+            const opt = sizeOptions.find(s => s.id === sizeId) || sizeOptions[1];
+            return `<svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" style="display:block;"><circle cx="10" cy="10" r="${opt.r}" fill="currentColor"></circle></svg>`;
+        };
+
+        const allowedTools = ['rect', 'arrow', 'text', 'highlight', 'blur', 'crop'];
+        const prefs = ImageManager._loadAnnotatorPrefs();
+        let activeTool = allowedTools.includes(prefs.tool) ? prefs.tool : 'rect';
+        let activeColor = paletteColors.some(c => c.value === prefs.color) ? prefs.color : paletteColors[0].value;
+        let activeSize = sizeOptions.some(s => s.id === prefs.size) ? prefs.size : 'md';
+
+        const cropIcon = Icons.crop || Icons.widthFit;
+        const textIcon = '<span style="font-weight:700; font-family:serif; font-size:1rem; line-height:1;">T</span>';
+        const highlightIcon = Icons.pen || '<span style="font-weight:700; font-size:0.9rem; line-height:1;">H</span>';
+        const btnUniformStyle = 'height:28px; padding:0 9px; box-sizing:border-box; display:inline-flex; align-items:center; justify-content:center;';
+
         const modal = document.createElement('div');
         modal.id = 'adv-image-editor-modal';
         modal.style.cssText = 'position:fixed; inset:0; background:color-mix(in srgb, var(--bg-color) 92%, transparent); z-index:10015; display:flex; flex-direction:column; backdrop-filter:blur(6px);';
 
-        const cropIcon = Icons.crop || Icons.widthFit;
-
         modal.innerHTML = `
-            <div style="height:48px; padding:0 16px; display:flex; align-items:center; justify-content:space-between; background:var(--sidebar-bg); border-bottom:1px solid var(--border-color); color:var(--text-primary); flex-shrink:0; width:100%; box-sizing:border-box; gap:10px;">
+            <div style="height:48px; padding:0 16px; display:flex; align-items:center; justify-content:space-between; background:var(--sidebar-bg); border-bottom:1px solid var(--border-color); color:var(--text-primary); flex-shrink:0; width:100%; box-sizing:border-box; gap:10px; overflow-x:auto;">
                 <span style="font-size:0.88rem; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${I18n.t('image_manager.editor_title')}</span>
-                <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;" id="imgEditorToolsGroup">
-                    <button class="btn btn-primary" data-tool="rect" id="imgToolRect" style="padding:4px 10px;" title="${I18n.t('image_manager.tool_rect')}">${Icons.square}</button>
-                    <button class="btn" data-tool="arrow" id="imgToolArrow" style="padding:4px 10px;" title="${I18n.t('image_manager.tool_arrow')}">${Icons.arrowRightUp}</button>
-                    <button class="btn" data-tool="blur" id="imgToolBlur" style="padding:4px 10px;" title="${I18n.t('image_manager.tool_blur')}">${Icons.eyeOff}</button>
-                    <button class="btn" data-tool="crop" id="imgToolCrop" style="padding:4px 10px;" title="${I18n.t('image_manager.tool_crop')}">${cropIcon}</button>
-                    <div style="width:1px; height:18px; background:var(--border-color); margin:0 4px;"></div>
-                    <button class="btn" id="imgToolUndo" disabled style="opacity:0.4; padding:4px 10px;" title="${I18n.t('image_manager.tool_undo')}">${Icons.undo}</button>
+                <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;" id="imgEditorToolsGroup">
+                    <button class="btn" data-tool="rect" id="imgToolRect" style="${btnUniformStyle}" title="${I18n.t('image_manager.tool_rect')}">${Icons.square}</button>
+                    <button class="btn" data-tool="arrow" id="imgToolArrow" style="${btnUniformStyle}" title="${I18n.t('image_manager.tool_arrow')}">${Icons.arrowRightUp}</button>
+                    <button class="btn" data-tool="text" id="imgToolText" style="${btnUniformStyle}" title="${I18n.t('image_manager.tool_text')}">${textIcon}</button>
+                    <button class="btn" data-tool="highlight" id="imgToolHighlight" style="${btnUniformStyle}" title="${I18n.t('image_manager.tool_highlight')}">${highlightIcon}</button>
+                    <button class="btn" data-tool="blur" id="imgToolBlur" style="${btnUniformStyle}" title="${I18n.t('image_manager.tool_blur')}">${Icons.eyeOff}</button>
+                    <button class="btn" data-tool="crop" id="imgToolCrop" style="${btnUniformStyle}" title="${I18n.t('image_manager.tool_crop')}">${cropIcon}</button>
+                    <div style="width:1px; height:18px; background:var(--border-color); margin:0 2px;"></div>
+                    <div id="imgEditorStyleGroup" style="display:flex; align-items:center; gap:6px; transition:opacity 0.15s ease;">
+                        <button type="button" class="btn" id="imgEditorColorBtn" style="height:28px; padding:0 8px; gap:5px; box-sizing:border-box; display:inline-flex; align-items:center; justify-content:center;" title="${I18n.t('image_manager.color_label')}">
+                            <span id="imgEditorActiveColorDot" style="width:14px; height:14px; border-radius:50%; background:${activeColor}; border:1px solid rgba(128,128,128,0.55); display:inline-block; flex-shrink:0;"></span>
+                            <span style="font-size:0.55rem; opacity:0.75; line-height:1;">▼</span>
+                        </button>
+                        <button type="button" class="btn" id="imgEditorSizeBtn" style="height:28px; padding:0 8px; gap:4px; box-sizing:border-box; display:inline-flex; align-items:center; justify-content:center;" title="${I18n.t('image_manager.size_label')}">
+                            <span id="imgEditorActiveSizeIcon" style="display:inline-flex; align-items:center;">${getSizeDotSvg(activeSize)}</span>
+                            <span style="font-size:0.55rem; opacity:0.75; line-height:1;">▼</span>
+                        </button>
+                    </div>
+                    <div style="width:1px; height:18px; background:var(--border-color); margin:0 2px;"></div>
+                    <button class="btn" id="imgToolUndo" disabled style="opacity:0.4; ${btnUniformStyle}" title="${I18n.t('image_manager.tool_undo')} (Ctrl+Z)">${Icons.undo}</button>
                 </div>
-                <div style="display:flex; align-items:center; gap:8px;" id="imgEditorActionsGroup">
-                    <button class="btn" id="imgEditCancel" style="padding:4px 10px;">${I18n.t('common.cancel')}</button>
-                    <button class="btn btn-primary" id="imgEditSave" style="padding:4px 10px;">${I18n.t('image_manager.btn_save_changes')}</button>
+                <div style="display:flex; align-items:center; gap:8px; flex-shrink:0;" id="imgEditorActionsGroup">
+                    <button class="btn" id="imgEditCancel" style="${btnUniformStyle} padding:0 10px;">${I18n.t('common.cancel')}</button>
+                    <button class="btn btn-primary" id="imgEditSave" style="${btnUniformStyle} padding:0 10px;" title="${I18n.t('image_manager.btn_save_changes')} (Ctrl+S)">${I18n.t('image_manager.btn_save_changes')}</button>
                 </div>
             </div>
-            <div style="flex:1; overflow:auto; display:flex; align-items:center; justify-content:center; padding:24px;">
+            <div id="imgEditorViewport" style="flex:1; overflow:auto; display:flex; align-items:center; justify-content:center; padding:24px;">
                 <canvas id="imgEditorCanvas" style="max-width:88vw; max-height:76vh; border:1px solid var(--border-color); border-radius:4px; box-shadow:0 10px 35px rgba(0,0,0,0.25); cursor:crosshair; background:#fff;"></canvas>
             </div>
         `;
@@ -759,15 +839,41 @@ const ImageManager = {
         const workCtx = workCanvas.getContext('2d');
         workCtx.drawImage(loadedImg, 0, 0);
 
+        const editorViewport = modal.querySelector('#imgEditorViewport');
         const displayCanvas = modal.querySelector('#imgEditorCanvas');
         const displayCtx = displayCanvas.getContext('2d');
+        const styleGroup = modal.querySelector('#imgEditorStyleGroup');
+        const colorBtn = modal.querySelector('#imgEditorColorBtn');
+        const sizeBtn = modal.querySelector('#imgEditorSizeBtn');
+        const activeColorDot = modal.querySelector('#imgEditorActiveColorDot');
+        const activeSizeIcon = modal.querySelector('#imgEditorActiveSizeIcon');
         const undoBtn = modal.querySelector('#imgToolUndo');
 
-        let activeTool = 'rect';
         const history = [];
         let isDrawing = false;
         let startX = 0;
         let startY = 0;
+        let activeTextDrag = null;
+
+        const closeDropdownMenu = () => {
+            const existing = document.getElementById('imgEditorDropdownMenu');
+            if (existing) existing.remove();
+        };
+
+        const getSizeMultiplier = () => {
+            const found = sizeOptions.find(s => s.id === activeSize);
+            return found ? found.mult : 1.0;
+        };
+
+        const getStrokeWidth = () => {
+            const baseStroke = Math.max(3, Math.round(workCanvas.width / 220));
+            return Math.max(2, Math.round(baseStroke * getSizeMultiplier()));
+        };
+
+        const getFontSize = () => {
+            const baseFont = Math.max(18, Math.round(workCanvas.width / 38));
+            return Math.max(14, Math.round(baseFont * getSizeMultiplier()));
+        };
 
         const syncDisplay = () => {
             displayCanvas.width = workCanvas.width;
@@ -788,19 +894,306 @@ const ImageManager = {
             undoBtn.style.opacity = '1';
         };
 
+        const refreshOpenTextStyle = () => {
+            const ta = document.getElementById('imgEditorTextInput');
+            if (!ta) return;
+            const rect = displayCanvas.getBoundingClientRect();
+            const scaleDisp = rect.width > 0 ? (rect.width / displayCanvas.width) : 1;
+            const dispFontSize = Math.max(11, Math.round(getFontSize() * scaleDisp));
+            ta.style.color = activeColor;
+            ta.style.fontSize = dispFontSize + 'px';
+            ta.style.height = 'auto';
+            ta.style.height = Math.max(dispFontSize * 1.35, ta.scrollHeight) + 'px';
+        };
+
+        const commitPendingText = () => {
+            const overlay = document.getElementById('imgEditorTextOverlay');
+            if (!overlay) return false;
+
+            const ta = overlay.querySelector('#imgEditorTextInput');
+            const rawText = ta ? ta.value : '';
+            const cleanText = rawText.replace(/\s+$/, '');
+
+            if (cleanText.trim().length > 0 && ta) {
+                const canvasRect = displayCanvas.getBoundingClientRect();
+                if (!canvasRect.width || !canvasRect.height) {
+                    overlay.remove();
+                    activeTextDrag = null;
+                    return false;
+                }
+                const taRect = ta.getBoundingClientRect();
+                const scaleX = displayCanvas.width / canvasRect.width;
+                const scaleY = displayCanvas.height / canvasRect.height;
+
+                const fontPx = getFontSize();
+                const drawX = Math.max(0, (taRect.left - canvasRect.left + 4) * scaleX);
+                const drawY = Math.max(0, (taRect.top - canvasRect.top + 2) * scaleY);
+
+                pushHistory();
+                workCtx.save();
+                workCtx.font = `700 ${fontPx}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
+                workCtx.fillStyle = activeColor;
+                workCtx.textBaseline = 'top';
+                workCtx.textAlign = 'left';
+
+                const lineHeight = fontPx * 1.2;
+                const lines = cleanText.split(/\r?\n/);
+                lines.forEach((line, idx) => {
+                    workCtx.fillText(line, drawX, drawY + (idx * lineHeight));
+                });
+                workCtx.restore();
+                syncDisplay();
+            }
+
+            overlay.remove();
+            activeTextDrag = null;
+            return true;
+        };
+
+        const openTextOverlayAt = (clientX, clientY) => {
+            const existing = document.getElementById('imgEditorTextOverlay');
+            if (existing) existing.remove();
+
+            const canvasRect = displayCanvas.getBoundingClientRect();
+            const scaleDisp = canvasRect.width > 0 ? (canvasRect.width / displayCanvas.width) : 1;
+            const dispFontSize = Math.max(11, Math.round(getFontSize() * scaleDisp));
+
+            const maxLeft = Math.max(10, window.innerWidth - 220);
+            const maxTop = Math.max(54, window.innerHeight - 105);
+            const left = Math.max(10, Math.min(maxLeft, clientX));
+            const top = Math.max(54, Math.min(maxTop, clientY));
+
+            const overlay = document.createElement('div');
+            overlay.id = 'imgEditorTextOverlay';
+            overlay.style.cssText = `position:fixed; left:${Math.round(left)}px; top:${Math.round(top)}px; z-index:10025; display:flex; flex-direction:column; gap:3px;`;
+
+            const dragHandle = document.createElement('div');
+            dragHandle.id = 'imgEditorTextDragHandle';
+            dragHandle.title = typeof I18n !== 'undefined' ? I18n.t('widget_manager.drag_to_move') : '';
+            dragHandle.style.cssText = 'display:inline-flex; align-items:center; gap:4px; align-self:flex-start; background:var(--sidebar-bg); border:1px solid var(--border-color); border-radius:4px; padding:1px 6px; cursor:grab; color:var(--text-secondary); user-select:none; box-shadow:0 2px 6px rgba(0,0,0,0.2);';
+            dragHandle.innerHTML = `<span style="display:inline-flex; transform:rotate(90deg);">${typeof Icons !== 'undefined' && Icons.dragHandle ? Icons.dragHandle : '⋮⋮'}</span>`;
+
+            const ta = document.createElement('textarea');
+            ta.id = 'imgEditorTextInput';
+            ta.rows = 1;
+            ta.placeholder = I18n.t('image_manager.text_placeholder');
+            ta.style.cssText = `
+                min-width: 160px;
+                max-width: 80vw;
+                padding: 2px 4px;
+                margin: 0;
+                border: 1px dashed var(--accent-color);
+                border-radius: 3px;
+                background: rgba(128, 128, 128, 0.18);
+                color: ${activeColor};
+                font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+                font-weight: 700;
+                font-size: ${dispFontSize}px;
+                line-height: 1.2;
+                outline: none;
+                resize: none;
+                overflow: hidden;
+                box-shadow: 0 2px 10px rgba(0,0,0,0.25);
+            `;
+
+            const hint = document.createElement('div');
+            hint.style.cssText = 'font-size:0.68rem; background:var(--sidebar-bg); color:var(--text-secondary); border:1px solid var(--border-color); border-radius:4px; padding:2px 6px; white-space:nowrap; width:max-content; cursor:grab; user-select:none; box-shadow:0 2px 6px rgba(0,0,0,0.2);';
+            hint.textContent = I18n.t('image_manager.text_hint');
+
+            const startTextOverlayDrag = (ev) => {
+                if (ev.button !== 0) return;
+                ev.preventDefault();
+                ev.stopPropagation();
+                const rect = overlay.getBoundingClientRect();
+                activeTextDrag = {
+                    overlay,
+                    ta,
+                    handle: dragHandle,
+                    hint,
+                    offsetX: ev.clientX - rect.left,
+                    offsetY: ev.clientY - rect.top
+                };
+                dragHandle.style.cursor = 'grabbing';
+                hint.style.cursor = 'grabbing';
+            };
+
+            dragHandle.addEventListener('mousedown', startTextOverlayDrag);
+            hint.addEventListener('mousedown', startTextOverlayDrag);
+
+            overlay.appendChild(dragHandle);
+            overlay.appendChild(ta);
+            overlay.appendChild(hint);
+            document.body.appendChild(overlay);
+
+            const autoGrow = () => {
+                ta.style.height = 'auto';
+                ta.style.height = Math.max(dispFontSize * 1.35, ta.scrollHeight) + 'px';
+            };
+            ta.addEventListener('input', autoGrow);
+
+            ta.addEventListener('keydown', (ev) => {
+                if (ev.key === 'Enter' && !ev.shiftKey && !(ev.ctrlKey || ev.metaKey)) {
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                    closeDropdownMenu();
+                    commitPendingText();
+                    return;
+                }
+                if (ev.key === 'Escape') {
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                    const dropdown = document.getElementById('imgEditorDropdownMenu');
+                    if (dropdown) {
+                        dropdown.remove();
+                    } else {
+                        overlay.remove();
+                        activeTextDrag = null;
+                    }
+                    return;
+                }
+                // Isola tutti gli altri tasti (incluso Ctrl+Z nativo del testo) impedendo la risalita verso events-global.js
+                ev.stopPropagation();
+            });
+
+            setTimeout(() => {
+                ta.focus();
+                autoGrow();
+            }, 0);
+        };
+
+        const openDropdownMenu = (anchorEl, type) => {
+            const existing = document.getElementById('imgEditorDropdownMenu');
+            const sameType = existing && existing.getAttribute('data-menu-type') === type;
+            closeDropdownMenu();
+            if (sameType) return;
+
+            const menu = document.createElement('div');
+            menu.id = 'imgEditorDropdownMenu';
+            menu.setAttribute('data-menu-type', type);
+            menu.className = 'adv-context-menu';
+            menu.style.cssText = 'position:fixed; z-index:10030; min-width:auto; padding:8px;';
+
+            menu.addEventListener('mousedown', (ev) => {
+                ev.preventDefault();
+                ev.stopPropagation();
+            });
+
+            if (type === 'color') {
+                menu.innerHTML = `
+                    <div style="font-size:0.72rem; color:var(--text-secondary); font-weight:bold; margin-bottom:6px;">${I18n.t('image_manager.color_label')}</div>
+                    <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:8px;">
+                        ${paletteColors.map(c => `
+                            <button type="button" class="img-editor-color-opt" data-color="${c.value}" title="${c.label}"
+                                style="width:24px; height:24px; border-radius:50%; background:${c.value}; border:1px solid rgba(128,128,128,0.55); cursor:pointer; padding:0; ${c.value === activeColor ? 'outline:2px solid var(--accent-color); outline-offset:2px;' : ''}"></button>
+                        `).join('')}
+                    </div>
+                `;
+                menu.querySelectorAll('.img-editor-color-opt').forEach(opt => {
+                    opt.onclick = () => {
+                        activeColor = opt.getAttribute('data-color');
+                        ImageManager._saveAnnotatorPrefs(activeTool, activeColor, activeSize);
+                        if (activeColorDot) activeColorDot.style.background = activeColor;
+                        refreshOpenTextStyle();
+                        closeDropdownMenu();
+                    };
+                });
+            } else if (type === 'size') {
+                menu.style.minWidth = '155px';
+                menu.style.padding = '6px';
+                menu.innerHTML = `
+                    <div style="font-size:0.72rem; color:var(--text-secondary); font-weight:bold; padding:2px 6px 6px 6px;">${I18n.t('image_manager.size_label')}</div>
+                    ${sizeOptions.map(s => `
+                        <div class="adv-menu-item img-editor-size-opt" data-size="${s.id}" style="padding:5px 8px;">
+                            <div style="display:flex; align-items:center; gap:8px; flex:1;">
+                                <span style="display:inline-flex; align-items:center; justify-content:center; width:20px;">${getSizeDotSvg(s.id)}</span>
+                                <span style="font-size:0.82rem;">${s.title}</span>
+                            </div>
+                            ${s.id === activeSize ? '<span style="color:var(--accent-color); font-weight:bold; margin-left:8px;">✓</span>' : ''}
+                        </div>
+                    `).join('')}
+                `;
+                menu.querySelectorAll('.img-editor-size-opt').forEach(opt => {
+                    opt.onclick = () => {
+                        activeSize = opt.getAttribute('data-size');
+                        ImageManager._saveAnnotatorPrefs(activeTool, activeColor, activeSize);
+                        if (activeSizeIcon) activeSizeIcon.innerHTML = getSizeDotSvg(activeSize);
+                        refreshOpenTextStyle();
+                        closeDropdownMenu();
+                    };
+                });
+            }
+
+            document.body.appendChild(menu);
+
+            const rect = anchorEl.getBoundingClientRect();
+            const menuRect = menu.getBoundingClientRect();
+            let left = rect.left;
+            let top = rect.bottom + 6;
+            if (left + menuRect.width > window.innerWidth - 10) {
+                left = Math.max(10, window.innerWidth - menuRect.width - 10);
+            }
+            if (top + menuRect.height > window.innerHeight - 10) {
+                top = Math.max(10, rect.top - menuRect.height - 6);
+            }
+            menu.style.left = Math.round(left) + 'px';
+            menu.style.top = Math.round(top) + 'px';
+        };
+
         const setTool = (tool) => {
+            closeDropdownMenu();
+            commitPendingText();
             activeTool = tool;
+            ImageManager._saveAnnotatorPrefs(activeTool, activeColor, activeSize);
             modal.querySelectorAll('[data-tool]').forEach(b => {
                 if (b.getAttribute('data-tool') === tool) b.classList.add('btn-primary');
                 else b.classList.remove('btn-primary');
             });
+            displayCanvas.style.cursor = tool === 'text' ? 'text' : 'crosshair';
+            if (editorViewport) {
+                editorViewport.style.cursor = tool === 'crop' ? 'crosshair' : 'default';
+            }
+            if (styleGroup) {
+                const isColorRelevant = tool === 'rect' || tool === 'arrow' || tool === 'text' || tool === 'highlight';
+                const isSizeRelevant = tool === 'rect' || tool === 'arrow' || tool === 'text';
+                styleGroup.style.opacity = isColorRelevant ? '1' : '0.35';
+                styleGroup.style.pointerEvents = isColorRelevant ? 'auto' : 'none';
+                if (sizeBtn) {
+                    sizeBtn.style.opacity = isSizeRelevant ? '1' : '0.35';
+                    sizeBtn.style.pointerEvents = isSizeRelevant ? 'auto' : 'none';
+                }
+            }
         };
+
+        setTool(activeTool);
 
         modal.querySelectorAll('[data-tool]').forEach(btn => {
             btn.onclick = () => setTool(btn.getAttribute('data-tool'));
         });
 
+        if (colorBtn) {
+            colorBtn.onmousedown = (e) => { e.preventDefault(); e.stopPropagation(); };
+            colorBtn.onclick = (e) => { e.stopPropagation(); openDropdownMenu(colorBtn, 'color'); };
+        }
+
+        if (sizeBtn) {
+            sizeBtn.onmousedown = (e) => { e.preventDefault(); e.stopPropagation(); };
+            sizeBtn.onclick = (e) => { e.stopPropagation(); openDropdownMenu(sizeBtn, 'size'); };
+        }
+
+        modal.addEventListener('mousedown', (e) => {
+            if (!e.target.closest('#imgEditorDropdownMenu') && !e.target.closest('#imgEditorColorBtn') && !e.target.closest('#imgEditorSizeBtn')) {
+                closeDropdownMenu();
+            }
+        });
+
         undoBtn.onclick = () => {
+            closeDropdownMenu();
+            const textOverlay = document.getElementById('imgEditorTextOverlay');
+            if (textOverlay) {
+                textOverlay.remove();
+                activeTextDrag = null;
+                return;
+            }
             if (history.length === 0) return;
             const prev = history.pop();
             workCanvas.width = prev.width;
@@ -824,12 +1217,12 @@ const ImageManager = {
             };
         };
 
-        const drawArrow = (ctx, x1, y1, x2, y2, strokeW) => {
+        const drawArrow = (ctx, x1, y1, x2, y2, strokeW, color = '#ef4444') => {
             const headLen = Math.max(14, strokeW * 4.5);
             const angle = Math.atan2(y2 - y1, x2 - x1);
             ctx.save();
-            ctx.strokeStyle = '#ef4444';
-            ctx.fillStyle = '#ef4444';
+            ctx.strokeStyle = color;
+            ctx.fillStyle = color;
             ctx.lineWidth = strokeW;
             ctx.lineCap = 'round';
             ctx.beginPath();
@@ -871,18 +1264,24 @@ const ImageManager = {
 
         const drawOverlayPreview = (curX, curY) => {
             syncDisplay();
-            const strokeW = Math.max(3, Math.round(workCanvas.width / 220));
+            const strokeW = getStrokeWidth();
             const w = curX - startX;
             const h = curY - startY;
 
             if (activeTool === 'rect') {
                 displayCtx.save();
-                displayCtx.strokeStyle = '#ef4444';
+                displayCtx.strokeStyle = activeColor;
                 displayCtx.lineWidth = strokeW;
                 displayCtx.strokeRect(startX, startY, w, h);
                 displayCtx.restore();
             } else if (activeTool === 'arrow') {
-                drawArrow(displayCtx, startX, startY, curX, curY, strokeW);
+                drawArrow(displayCtx, startX, startY, curX, curY, strokeW, activeColor);
+            } else if (activeTool === 'highlight') {
+                displayCtx.save();
+                displayCtx.globalAlpha = 0.35;
+                displayCtx.fillStyle = activeColor;
+                displayCtx.fillRect(startX, startY, w, h);
+                displayCtx.restore();
             } else if (activeTool === 'blur') {
                 displayCtx.save();
                 displayCtx.fillStyle = 'rgba(0, 0, 0, 0.35)';
@@ -909,8 +1308,41 @@ const ImageManager = {
             }
         };
 
+        if (editorViewport) {
+            editorViewport.addEventListener('mousedown', (e) => {
+                if (e.target !== editorViewport) return;
+                if (e.offsetX > editorViewport.clientWidth || e.offsetY > editorViewport.clientHeight) return;
+
+                closeDropdownMenu();
+                if (document.getElementById('imgEditorTextOverlay')) {
+                    commitPendingText();
+                    return;
+                }
+
+                if (activeTool === 'crop') {
+                    e.preventDefault();
+                    const pt = getCanvasCoords(e);
+                    startX = pt.x;
+                    startY = pt.y;
+                    isDrawing = true;
+                }
+            });
+        }
+
         displayCanvas.onmousedown = (e) => {
             e.preventDefault();
+            closeDropdownMenu();
+            if (activeTool === 'text') {
+                if (document.getElementById('imgEditorTextOverlay')) {
+                    commitPendingText();
+                    return;
+                }
+                openTextOverlayAt(e.clientX, e.clientY);
+                return;
+            }
+            if (document.getElementById('imgEditorTextOverlay')) {
+                commitPendingText();
+            }
             const pt = getCanvasCoords(e);
             startX = pt.x;
             startY = pt.y;
@@ -918,12 +1350,34 @@ const ImageManager = {
         };
 
         const onMove = (e) => {
+            if (activeTextDrag) {
+                if (!document.body.contains(activeTextDrag.overlay)) {
+                    activeTextDrag = null;
+                    return;
+                }
+                const ov = activeTextDrag.overlay;
+                const maxL = Math.max(10, window.innerWidth - ov.offsetWidth - 10);
+                const maxT = Math.max(52, window.innerHeight - ov.offsetHeight - 10);
+                const newL = Math.max(10, Math.min(maxL, e.clientX - activeTextDrag.offsetX));
+                const newT = Math.max(52, Math.min(maxT, e.clientY - activeTextDrag.offsetY));
+                ov.style.left = Math.round(newL) + 'px';
+                ov.style.top = Math.round(newT) + 'px';
+                return;
+            }
             if (!isDrawing) return;
             const pt = getCanvasCoords(e);
             drawOverlayPreview(pt.x, pt.y);
         };
 
         const onUp = (e) => {
+            if (activeTextDrag) {
+                const { ta, handle, hint } = activeTextDrag;
+                activeTextDrag = null;
+                if (handle) handle.style.cursor = 'grab';
+                if (hint) hint.style.cursor = 'grab';
+                if (ta && document.body.contains(ta)) ta.focus();
+                return;
+            }
             if (!isDrawing) return;
             isDrawing = false;
             const pt = getCanvasCoords(e);
@@ -936,16 +1390,22 @@ const ImageManager = {
             }
 
             pushHistory();
-            const strokeW = Math.max(3, Math.round(workCanvas.width / 220));
+            const strokeW = getStrokeWidth();
 
             if (activeTool === 'rect') {
                 workCtx.save();
-                workCtx.strokeStyle = '#ef4444';
+                workCtx.strokeStyle = activeColor;
                 workCtx.lineWidth = strokeW;
                 workCtx.strokeRect(startX, startY, dx, dy);
                 workCtx.restore();
             } else if (activeTool === 'arrow') {
-                drawArrow(workCtx, startX, startY, pt.x, pt.y, strokeW);
+                drawArrow(workCtx, startX, startY, pt.x, pt.y, strokeW, activeColor);
+            } else if (activeTool === 'highlight') {
+                workCtx.save();
+                workCtx.globalAlpha = 0.35;
+                workCtx.fillStyle = activeColor;
+                workCtx.fillRect(startX, startY, dx, dy);
+                workCtx.restore();
             } else if (activeTool === 'blur') {
                 applyPixelateBlur(workCtx, startX, startY, dx, dy);
             } else if (activeTool === 'crop') {
@@ -966,12 +1426,49 @@ const ImageManager = {
             syncDisplay();
         };
 
+        const onModalKeyDown = (e) => {
+            if (!document.body.contains(modal)) return;
+            if (e.key === 'Escape') return;
+
+            const isCtrlOrCmd = e.ctrlKey || e.metaKey;
+            const key = (e.key || '').toLowerCase();
+            const activeId = document.activeElement ? document.activeElement.id : '';
+
+            if (isCtrlOrCmd && ((key === 's' && !e.shiftKey && !e.altKey) || (e.key === 'Enter' && !e.shiftKey && !e.altKey))) {
+                e.preventDefault();
+                e.stopPropagation();
+                e.stopImmediatePropagation();
+                const saveBtn = modal.querySelector('#imgEditSave');
+                if (saveBtn) saveBtn.click();
+                return;
+            }
+
+            if (activeId === 'imgEditorTextInput') return;
+
+            if (isCtrlOrCmd && key === 'z' && !e.shiftKey && !e.altKey) {
+                e.preventDefault();
+                e.stopPropagation();
+                e.stopImmediatePropagation();
+                if (!undoBtn.disabled) undoBtn.click();
+                return;
+            }
+
+            // Isola eventuali altri shortcut globali (es. Ctrl+Y, Ctrl+B, Ctrl+F) dall'editor note sottostante
+            e.stopPropagation();
+        };
+
         const cleanupListeners = () => {
+            document.removeEventListener('keydown', onModalKeyDown, true);
             document.removeEventListener('mousemove', onMove);
             document.removeEventListener('mouseup', onUp);
+            closeDropdownMenu();
+            activeTextDrag = null;
+            const textOverlay = document.getElementById('imgEditorTextOverlay');
+            if (textOverlay) textOverlay.remove();
         };
         modal._cleanup = cleanupListeners;
 
+        document.addEventListener('keydown', onModalKeyDown, true);
         document.addEventListener('mousemove', onMove);
         document.addEventListener('mouseup', onUp);
 
@@ -988,10 +1485,12 @@ const ImageManager = {
 
             const compressBtn = document.createElement('button');
             compressBtn.className = 'btn';
-            compressBtn.style.padding = '4px 10px';
+            compressBtn.style.cssText = `${btnUniformStyle} padding:0 10px;`;
             compressBtn.title = I18n.t('image_manager.compress_title') + sizeLabel;
             compressBtn.innerHTML = `${Icons.compress} ${I18n.t('image_manager.compress')}${sizeLabel}`;
             compressBtn.onclick = () => {
+                closeDropdownMenu();
+                commitPendingText();
                 ImageManager.compressImage(img, () => {
                     cleanupListeners();
                     modal.remove();
@@ -1011,6 +1510,8 @@ const ImageManager = {
         };
 
         modal.querySelector('#imgEditSave').onclick = () => {
+            closeDropdownMenu();
+            commitPendingText();
             const isPng = imgId.toLowerCase().endsWith('.png');
             const isJpg = imgId.toLowerCase().endsWith('.jpg') || imgId.toLowerCase().endsWith('.jpeg');
             const mimeType = isPng ? 'image/png' : (isJpg ? 'image/jpeg' : 'image/webp');

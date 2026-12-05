@@ -23,7 +23,7 @@
     --block-citations-bg: #f0ff0012;
     
     /* Variabili specifiche per il Tooltip Custom */
-    --tooltip-bg: #f6f3e6;
+    --tooltip-bg: #f5f1de;
     --tooltip-text: #27251f;
 
     /* --- PALETTE 10 COLORI (Light Mode - Più Brillanti) --- */
@@ -86,7 +86,7 @@
     --code-text: #1f2937;
     --block-citations-bg: #0066ff12;
     
-    --tooltip-bg: #f6f3e6;
+    --tooltip-bg: #eee8cc; /*f6f3e6*/
     --tooltip-text: #000000;
 }
 
@@ -218,8 +218,8 @@
     --box-bg: #00000006;
     --editor-bg: #F8FAF9;
     --text-primary: #101010;
-    --text-secondary: #566172;
-    --accent-color: #38B2AC;
+    --text-secondary: #535d60;
+    --accent-color: #328aae;
     --accent-hover: #319795;
     --border-color: #dbe1e9;
     --item-hover: #E2E8F0;
@@ -231,7 +231,7 @@
     --code-text: #1a202c;
     --block-citations-bg: #0066ff12;
     
-    --tooltip-bg: #319795;
+    --tooltip-bg: #40908f;
     --tooltip-text: #F8FAF9;
 
     --hl-c1: #eeeeee; /* Grigio Default */

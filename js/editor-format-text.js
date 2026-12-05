@@ -309,13 +309,10 @@ Object.assign(Editor, {
         const currentTag = blockElement.nodeName.toLowerCase();
         const targetTag = tag.toLowerCase();
 
-        // Se siamo su H2..H6 e viene invocato il pulsante secondario attivo, esegue il toggle-off naturale a paragrafo 'p'
-        const isSubHeadingToggle = targetTag === 'h2' && ['h2', 'h3', 'h4', 'h5', 'h6'].includes(currentTag);
-
         // PRESERVAZIONE ID CAPITOLO (blk_*): se il blocco ha un ID capitolo citato, lo salviamo prima di formatBlock
         const savedBlkId = (blockElement.id && blockElement.id.startsWith('blk_')) ? blockElement.id : null;
 
-        if (currentTag === targetTag || isSubHeadingToggle) {
+        if (currentTag === targetTag) {
             document.execCommand('formatBlock', false, 'p');
         } else {
             document.execCommand('formatBlock', false, targetTag);

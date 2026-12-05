@@ -92,9 +92,19 @@ const AdvancedTableMenus = {
         if (state.isLinkedView || state.isPivot) menuItems.push({ icon: Icons.tableDatabase, label: I18n.t('adv_menus.go_to_original_db'), onClick: () => UI.jumpToWidget(state.sourceTableId) });
         if (linkedViews.length > 0 || state.isLinkedView || state.isPivot) menuItems.push({ type: 'divider' });
 
-        if (!state.isLinkedView && !state.isPivot) menuItems.push({ icon: Icons.import, label: I18n.t('adv_menus.import_csv'), onClick: () => AdvancedTable.importCSV(tableId) });
-        
-        menuItems.push({ icon: Icons.export, label: I18n.t('adv_menus.export_csv'), onClick: () => AdvancedTable.exportCSV(tableId) });
+        if (!state.isPivot) {
+            const csvItems = [];
+            if (!state.isLinkedView) {
+                csvItems.push({ icon: Icons.import, label: I18n.t('adv_menus.import_csv'), onClick: () => AdvancedTable.importCSV(tableId) });
+                csvItems.push({ type: 'divider' });
+            }
+            csvItems.push({ icon: Icons.export, label: I18n.t('adv_menus.export_csv'), onClick: () => AdvancedTable.exportCSV(tableId) });
+            csvItems.push({ icon: Icons.export, label: I18n.t('adv_menus.export_csv_schema'), onClick: () => AdvancedTable.exportCSVWithSchema(tableId) });
+
+            menuItems.push({ icon: Icons.tableSimple || Icons.export, label: I18n.t('adv_menus.csv_submenu'), type: 'submenu', items: csvItems });
+        } else {
+            menuItems.push({ icon: Icons.export, label: I18n.t('adv_menus.export_csv'), onClick: () => AdvancedTable.exportCSV(tableId) });
+        }
         menuItems.push({ type: 'divider' });
         
         let deleteLabel = I18n.t('adv_menus.delete_db');

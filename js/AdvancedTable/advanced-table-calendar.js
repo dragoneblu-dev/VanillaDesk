@@ -14,6 +14,10 @@
  * (Anno / Mese / Settimana ISO / Giorno) cliccando sul titolo del periodo e linea dell'ora corrente ("Adesso").
  * FEAT COLOR PICKER & SYSTEM DATES: Selettore compatto nella toolbar superiore per scegliere quale colonna Select colora gli eventi
  * (delegando i filtri ai controlli standard) e supporto alle colonne automatiche Data Creazione / Ultima Modifica.
+ * REFACTOR SHARED HELPERS: Delega di openColorMenu, setColorCol, tooltip e risoluzione colori Select ai metodi centralizzati su AdvancedTable.
+ * FEAT RESIZE INIZIO/FINE & ZEBRA & CLUSTER LAYOUT: Maniglie span compatte (4-5px, esenti da .editor-content div) su inizio/fine,
+ * riempimento zebrato per date incomplete, rimozione orario ridondante nei blocchi orari e layout a cluster per estendere al 100% gli eventi non in conflitto.
+ * FEAT ADAPTIVE COMPACT PROPS: Impilamento verticale adattivo (label sopra, valore al 100% sotto a sinistra) per date range, relazioni, multi-select e valori lunghi su card affiancate.
  */
 
 const AdvancedCalendar = {
@@ -136,60 +140,11 @@ const AdvancedCalendar = {
     },
 
     openColorMenu: (e, tableId) => {
-        if (e) e.stopPropagation();
-        const state = AdvancedTable.getState(tableId);
-        if (!state) return;
-
-        const selectCols = (state.columns || []).filter(c => c.type === 'select');
-        if (selectCols.length === 0) {
-            if (AppState.isEditMode && !tableId.includes('_cited_') && !state.isLinkedView && AdvancedTable._resolveSourceId(tableId) !== 'SYS_PROPERTIES_DB') {
-                if (typeof AdvancedBoard !== 'undefined' && typeof AdvancedBoard.activateMissingViewField === 'function') {
-                    AdvancedBoard.activateMissingViewField(tableId, 'board');
-                }
-            } else if (typeof UI !== 'undefined' && UI.showToast) {
-                UI.showToast(I18n.t('calendar_view.no_select_color_hint'), 'info');
-            }
-            return;
-        }
-
-        const activeColorColId = state.calendarColorCol === '__none__'
-            ? '__none__'
-            : ((state.calendarColorCol && selectCols.some(c => c.id === state.calendarColorCol))
-                ? state.calendarColorCol
-                : selectCols[0].id);
-
-        const chk = ' <span style="color:var(--accent-color); font-weight:bold; float:right; margin-left:10px;">✓</span>';
-        const menuItems = [
-            { type: 'custom', html: `<div class="adv-dropdown-title" style="padding:0 4px; margin-bottom:2px;">${I18n.t('calendar_view.color_by_label')}</div>` }
-        ];
-
-        selectCols.forEach(c => {
-            menuItems.push({
-                icon: Icons.select,
-                label: UI.escapeHTML(c.name) + (activeColorColId === c.id ? chk : ''),
-                onClick: () => AdvancedCalendar.setColorCol(tableId, c.id)
-            });
-        });
-
-        menuItems.push({ type: 'divider' });
-        menuItems.push({
-            icon: Icons.eyeOff,
-            label: I18n.t('calendar_view.color_none') + (activeColorColId === '__none__' ? chk : ''),
-            onClick: () => AdvancedCalendar.setColorCol(tableId, '__none__')
-        });
-
-        const anchor = e && e.currentTarget && e.currentTarget.id ? e.currentTarget.id : `adv-cal-color-btn-${tableId}`;
-        UI.Menu.buildContextMenu(anchor, menuItems);
+        AdvancedTable.openViewColorMenu(e, tableId, 'calendarColorCol', 'adv-cal-color-btn');
     },
 
     setColorCol: (tableId, colId) => {
-        let state = AdvancedTable.getState(tableId);
-        if (!state) return;
-        state.calendarColorCol = colId;
-        AdvancedTable.setState(tableId, state);
-        Store.triggerAutoSave();
-        UI.Menu.closeAll(true);
-        AdvancedTable.renderTable(tableId);
+        AdvancedTable.setViewColorCol(tableId, 'calendarColorCol', colId);
     },
 
     handlePointerDown: (e) => {
@@ -429,34 +384,48 @@ const AdvancedCalendar = {
         }
     },
 
-    startResize: (e, tableId, rowId) => {
+    startResize: (e, tableId, rowId, action = 'end') => {
         if (!AppState.isEditMode) return;
         e.preventDefault();
         e.stopPropagation();
 
-        const state = AdvancedTable.getState(tableId);
-        const row = state.rows.find(r => r.id === rowId);
-        const dateCol = state.columns.find(c => c.id === state.calendarDateCol);
+        const realTableId = AdvancedTable._resolveSourceId(tableId);
+        const state = AdvancedTable.getState(realTableId);
+        const viewState = AdvancedTable.getState(tableId);
+        if (!state || !viewState) return;
 
-        let endMs = null;
+        const row = state.rows.find(r => r.id === rowId);
+        const dateCol = state.columns.find(c => c.id === viewState.calendarDateCol);
+        if (!row || !dateCol) return;
+
         let startMs = null;
+        let endMs = null;
         const val = row.cells[dateCol.id];
 
         if (val && typeof val === 'object') {
-            startMs = val.start ? new Date(val.start).getTime() : Date.now();
-            endMs = val.end ? new Date(val.end).getTime() : startMs;
-        } else {
-            startMs = val ? new Date(val).getTime() : Date.now();
-            endMs = startMs;
+            startMs = val.start ? new Date(val.start).getTime() : null;
+            endMs = val.end ? new Date(val.end).getTime() : null;
+        } else if (val) {
+            startMs = new Date(val).getTime();
         }
+
+        if (startMs === null || isNaN(startMs)) startMs = (endMs !== null && !isNaN(endMs)) ? endMs : Date.now();
+        if (endMs === null || isNaN(endMs)) endMs = startMs;
+
+        const el = e.currentTarget.closest('.adv-cal-event-abs');
 
         AdvancedCalendar.resizeState = {
             tableId: tableId,
+            realTableId: realTableId,
             rowId: rowId,
+            action: action,
             startY: e.pageY,
+            originalStartMs: startMs,
             originalEndMs: endMs,
-            pxPerHour: state.calendarZoom || 40,
-            el: e.currentTarget.closest('.adv-cal-event-abs')
+            originalTop: el ? parseFloat(el.style.top) || 0 : 0,
+            originalHeight: el ? (parseFloat(el.getAttribute('data-base-height')) || parseFloat(el.style.height) || 20) : 20,
+            pxPerHour: viewState.calendarZoom || 40,
+            el: el
         };
 
         document.addEventListener('mousemove', AdvancedCalendar.onResizeMove);
@@ -472,11 +441,20 @@ const AdvancedCalendar = {
         const snappedDeltaY = Math.round(deltaY / snapPx) * snapPx;
 
         if (rs.el) {
-            let currentHeight = parseFloat(rs.el.getAttribute('data-base-height')) || parseFloat(rs.el.style.height);
-            let newHeight = currentHeight + snappedDeltaY;
-            if (newHeight < snapPx) newHeight = snapPx;
-
-            rs.el.style.height = newHeight + 'px';
+            if (rs.action === 'start') {
+                let newTop = rs.originalTop + snappedDeltaY;
+                let newHeight = rs.originalHeight - snappedDeltaY;
+                if (newHeight < snapPx) {
+                    newTop = rs.originalTop + rs.originalHeight - snapPx;
+                    newHeight = snapPx;
+                }
+                rs.el.style.top = newTop + 'px';
+                rs.el.style.height = newHeight + 'px';
+            } else {
+                let newHeight = rs.originalHeight + snappedDeltaY;
+                if (newHeight < snapPx) newHeight = snapPx;
+                rs.el.style.height = newHeight + 'px';
+            }
             rs.el.style.opacity = '0.8';
             rs.el.style.zIndex = '50';
         }
@@ -488,56 +466,82 @@ const AdvancedCalendar = {
 
         if (!AdvancedCalendar.resizeState) return;
         const rs = AdvancedCalendar.resizeState;
+        AdvancedCalendar.resizeState = null;
 
         const deltaY = e.pageY - rs.startY;
         const snapPx = rs.pxPerHour / 4;
         const snappedDeltaY = Math.round(deltaY / snapPx) * snapPx;
         const deltaMs = (snappedDeltaY / rs.pxPerHour) * 60 * 60 * 1000;
 
-        let newEndMs = rs.originalEndMs + deltaMs;
+        if (deltaMs === 0) {
+            if (rs.el) {
+                rs.el.style.top = rs.originalTop + 'px';
+                rs.el.style.height = rs.originalHeight + 'px';
+                rs.el.style.opacity = '1';
+                rs.el.style.zIndex = '';
+            }
+            return;
+        }
 
-        const state = AdvancedTable.getState(rs.tableId);
+        const state = AdvancedTable.getState(rs.realTableId);
+        const viewState = AdvancedTable.getState(rs.tableId);
+        if (!state || !viewState) return;
+
         const row = state.rows.find(r => r.id === rs.rowId);
-        const dateCol = state.columns.find(c => c.id === state.calendarDateCol);
+        const dateCol = state.columns.find(c => c.id === viewState.calendarDateCol);
+        if (!row || !dateCol) return;
 
-        const d = new Date(newEndMs);
-        d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
-        const formattedEnd = dateCol.type === 'datetime' ? d.toISOString().slice(0, 16) : d.toISOString().split('T')[0];
+        const formatMs = (ms) => {
+            const d = new Date(ms);
+            d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+            return dateCol.type === 'datetime' ? d.toISOString().slice(0, 16) : d.toISOString().split('T')[0];
+        };
+
+        const minDurationMs = 15 * 60000;
+        let finalStartMs = rs.originalStartMs;
+        let finalEndMs = rs.originalEndMs;
+
+        if (rs.action === 'start') {
+            finalStartMs = rs.originalStartMs + deltaMs;
+            if (finalEndMs > rs.originalStartMs && finalStartMs > finalEndMs - minDurationMs) {
+                finalStartMs = finalEndMs - minDurationMs;
+            }
+        } else {
+            finalEndMs = rs.originalEndMs + deltaMs;
+            if (finalEndMs < finalStartMs + minDurationMs) {
+                finalEndMs = finalStartMs + minDurationMs;
+            }
+        }
+
+        const formattedStart = formatMs(finalStartMs);
+        const formattedEnd = formatMs(finalEndMs);
 
         if (!row.cells[dateCol.id] || typeof row.cells[dateCol.id] !== 'object') {
-            const startVal = row.cells[dateCol.id] || formattedEnd;
-            row.cells[dateCol.id] = { start: startVal, end: formattedEnd };
+            row.cells[dateCol.id] = { start: formattedStart, end: formattedEnd };
         } else {
-            row.cells[dateCol.id].end = formattedEnd;
+            if (rs.action === 'start') {
+                row.cells[dateCol.id].start = formattedStart;
+                if (!row.cells[dateCol.id].end) row.cells[dateCol.id].end = formattedEnd;
+            } else {
+                row.cells[dateCol.id].end = formattedEnd;
+                if (!row.cells[dateCol.id].start) row.cells[dateCol.id].start = formattedStart;
+            }
         }
 
         row.updatedAt = Date.now();
-        AdvancedTable.setState(rs.tableId, state);
-        Store.triggerAutoSave();
+        if (typeof AdvancedTable.buildVirtualRow === 'function') {
+            const freshVRow = AdvancedTable.buildVirtualRow(rs.realTableId, row, state);
+            row.virtualCells = freshVRow.virtualCells;
+        }
 
-        AdvancedCalendar.resizeState = null;
+        AdvancedTable.setState(rs.realTableId, state);
+        AdvancedTable.updateDependentViews(rs.realTableId);
+        Store.triggerAutoSave();
         AdvancedTable.renderTable(rs.tableId);
     },
 
     _buildTooltipHTML: (title, timeLabelText, r, propCols) => {
-        let tooltipHtml = `<b>${String(title).replace(/</g, '&lt;').replace(/>/g, '&gt;')}</b>`;
-        if (timeLabelText) tooltipHtml += `<br><span style="color:var(--text-secondary); font-size:0.85rem;">🕒 ${timeLabelText}</span>`;
-        
-        if (propCols && propCols.length > 0) {
-            tooltipHtml += `<div style="margin-top:6px; border-top:1px solid rgba(150,150,150,0.3); padding-top:6px; font-size:0.8rem;">`;
-            propCols.forEach(p => {
-                let rawV = r.virtualCells[p.id];
-                
-                if (rawV !== '' && rawV !== null && rawV !== undefined && !(Array.isArray(rawV) && rawV.length === 0)) {
-                    let displayV = AdvancedTable.getFormatDisplayValue(p, rawV);
-                    const safeName = String(p.name).replace(/</g, '&lt;').replace(/>/g, '&gt;');
-                    const safeVal = displayV.replace(/</g, '&lt;').replace(/>/g, '&gt;');
-                    tooltipHtml += `<div style="margin-bottom:2px;"><span style="color:var(--text-secondary);">${safeName}:</span> ${safeVal}</div>`;
-                }
-            });
-            tooltipHtml += `</div>`;
-        }
-        return tooltipHtml.replace(/"/g, '&quot;'); 
+        return AdvancedTable.buildEventTooltipHTML(title, timeLabelText, r, propCols);
     },
 
     /**
@@ -556,10 +560,11 @@ const AdvancedCalendar = {
         cleaned = cleaned.replace(/-webkit-box-orient\s*:\s*[^;]+;?/gi, '');
         cleaned = cleaned.replace(/display\s*:\s*-webkit-box;?/gi, 'display: block;');
 
-        // 3. Gestione allineamento (a sinistra per testi lunghi impilati sotto la label, a destra per valori compatti)
+        // 3. Gestione allineamento (a sinistra per testi lunghi/card strette impilati sotto la label, a destra per valori compatti)
         if (alignLeft) {
             cleaned = cleaned.replace(/justify-content:\s*flex-end/gi, 'justify-content: flex-start');
-            cleaned = cleaned.replace(/class=["']([^"']*?\badv-select-container\b[^"']*)["']/g, 'class="$1" style="justify-content:flex-start; width:100%; margin:0;"');
+            cleaned = cleaned.replace(/class=["']([^"']*?\badv-select-container\b[^"']*)["']/g, 'class="$1" style="justify-content:flex-start; flex-wrap:wrap; width:100%; margin:0;"');
+            cleaned = cleaned.replace(/class=["']([^"']*?\badv-relation-container\b[^"']*)["']/g, 'class="$1" style="justify-content:flex-start; flex-wrap:wrap; width:100%; padding:0; margin:0;"');
             cleaned = cleaned.replace(/class=["']([^"']*?\badv-cell-text\b[^"']*)["']/g, 'class="$1" style="text-align:left; width:100%; margin:0; white-space:pre-wrap; word-break:break-word;"');
             cleaned = cleaned.replace(/class=["']([^"']*?\badv-cell-number\b[^"']*)["']/g, 'class="$1" style="text-align:left; width:100%; margin:0;"');
         } else {
@@ -576,9 +581,10 @@ const AdvancedCalendar = {
         return cleaned;
     },
 
-    _renderPropRowsHtml: (tableId, r, propCols, state, mode) => {
+    _renderPropRowsHtml: (tableId, r, propCols, state, mode, colCount = 1) => {
         if (!propCols || propCols.length === 0) return '';
         let rowsHtml = '';
+        const isNarrowCard = (mode === 'week' || mode === 'workweek') && colCount >= 2;
 
         propCols.forEach(pCol => {
             let pVal = r.virtualCells[pCol.id];
@@ -587,9 +593,13 @@ const AdvancedCalendar = {
             const displayStr = AdvancedTable.getFormatDisplayValue(pCol, pVal) || '';
             const isErrorToken = typeof pVal === 'string' && pVal.startsWith('ERROR:');
             const isTextualType = ['text', 'url', 'formula', 'rollup'].includes(pCol.type);
-            const isLongTextProp = isTextualType &&
-                !isErrorToken &&
-                (displayStr.length > 50 || displayStr.includes('\n'));
+            const isMultiPillType = ['relation', 'relation_backlink', 'multi-select'].includes(pCol.type);
+            const isRangeOrLongDate = ['date', 'datetime'].includes(pCol.type) && (pCol.hasEndDate || displayStr.length > 10);
+
+            const useVerticalLayout = !isErrorToken && (
+                (isTextualType && (displayStr.length > 50 || displayStr.includes('\n'))) ||
+                (isNarrowCard ? (displayStr.length > 10 || isMultiPillType || isRangeOrLongDate) : (displayStr.length > 22 || isRangeOrLongDate))
+            );
 
             // Nella visualizzazione settimanale tronca i testi oltre 200 caratteri (il testo integrale resta in tooltip e pannello record)
             let cellValToRender = pVal;
@@ -602,11 +612,11 @@ const AdvancedCalendar = {
             }
 
             let rendered = AdvancedTable.renderCell(tableId, r, cellColToRender, cellValToRender, state, false);
-            rendered = AdvancedCalendar._cleanFormulaRendering(rendered, isLongTextProp);
+            rendered = AdvancedCalendar._cleanFormulaRendering(rendered, useVerticalLayout);
 
             const safePColName = String(pCol.name || '').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-            if (isLongTextProp) {
+            if (useVerticalLayout) {
                 rowsHtml += `
                     <div class="adv-cal-prop-row-long">
                         <span class="adv-cal-prop-label">${safePColName}</span>
@@ -697,16 +707,9 @@ const AdvancedCalendar = {
             pickerInputValue = `${isoYear}-W${String(weekNo).padStart(2, '0')}`;
         }
 
-        // Risoluzione colonna Select per la colorazione degli eventi (scelta utente o prima Select disponibile)
+        // Risoluzione colonna Select per la colorazione degli eventi tramite helper centralizzato
         const selectCols = state.columns.filter(c => c.type === 'select');
-        let selectCol = null;
-        if (selectCols.length > 0 && state.calendarColorCol !== '__none__') {
-            if (state.calendarColorCol) {
-                selectCol = selectCols.find(c => c.id === state.calendarColorCol) || selectCols[0];
-            } else {
-                selectCol = selectCols[0];
-            }
-        }
+        const selectCol = AdvancedTable.getColorSelectCol(state, 'calendarColorCol');
 
         const hasFilter = state.filters && Object.keys(state.filters).some(k => state.filters[k].trim() !== '');
         const hasSort = state.sorts && state.sorts.length > 0;
@@ -717,33 +720,7 @@ const AdvancedCalendar = {
             tools.push({ id: `adv-view-btn-${tableId}`, icon: Icons.viewCalendar, label: I18n.t('adv_board.calendar_view'), onClick: AdvancedBoard.openViewMenu });
 
             // Controllo compatto per la colorazione Select nella riga superiore (tra Calendario e Automazioni)
-            if (selectCols.length > 0) {
-                const colorTitle = I18n.t('calendar_view.color_by_title', {
-                    name: selectCol ? selectCol.name : I18n.t('calendar_view.color_none')
-                });
-                tools.push({
-                    id: `adv-cal-color-btn-${tableId}`,
-                    icon: Icons.palette,
-                    label: selectCol ? UI.escapeHTML(selectCol.name) : '',
-                    iconOnly: !selectCol,
-                    title: colorTitle,
-                    active: !!selectCol,
-                    onClick: AdvancedCalendar.openColorMenu
-                });
-            } else {
-                const canQuickCreateSelect = isEdit && !state.isLinkedView && AdvancedTable._resolveSourceId(tableId) !== 'SYS_PROPERTIES_DB';
-                const hintMsg = canQuickCreateSelect
-                    ? I18n.t('calendar_view.no_select_color_edit_hint')
-                    : I18n.t('calendar_view.no_select_color_hint');
-                tools.push({
-                    id: `adv-cal-color-btn-${tableId}`,
-                    icon: Icons.palette,
-                    iconOnly: true,
-                    title: hintMsg,
-                    active: false,
-                    onClick: AdvancedCalendar.openColorMenu
-                });
-            }
+            tools.push(AdvancedTable.buildViewColorTool(tableId, state, selectCol, selectCols, 'calendarColorCol', 'adv-cal-color-btn'));
 
             if (!state.isLinkedView) {
                 tools.push({ icon: Icons.lightning, active: hasActiveAuto, editOnly: true, title: I18n.t('table.automations'), onClick: AdvancedAutomations.openPanel });
@@ -809,20 +786,31 @@ const AdvancedCalendar = {
             if (dateCol.type === 'created_time') rawDate = vRow.createdAt || r.createdAt;
             else if (dateCol.type === 'last_edited_time') rawDate = vRow.updatedAt || r.updatedAt;
 
-            let parsedStart = null, parsedEnd = null;
+            let rawStartMs = null, rawEndMs = null;
 
             if (rawDate && typeof rawDate === 'object') {
-                if (rawDate.start) parsedStart = parseCalendarDateMs(rawDate.start);
-                if (rawDate.end) parsedEnd = parseCalendarDateMs(rawDate.end);
-                else parsedEnd = parsedStart;
+                if (rawDate.start) {
+                    const p = parseCalendarDateMs(rawDate.start);
+                    if (!isNaN(p)) rawStartMs = p;
+                }
+                if (rawDate.end) {
+                    const p = parseCalendarDateMs(rawDate.end);
+                    if (!isNaN(p)) rawEndMs = p;
+                }
             } else if (rawDate !== undefined && rawDate !== null && rawDate !== '') {
-                parsedStart = parseCalendarDateMs(rawDate);
-                parsedEnd = parsedStart;
+                const p = parseCalendarDateMs(rawDate);
+                if (!isNaN(p)) rawStartMs = p;
             }
 
-            if (parsedStart && !isNaN(parsedStart)) {
+            const hasStart = rawStartMs !== null;
+            const hasEnd = rawEndMs !== null;
+            const parsedStart = hasStart ? rawStartMs : rawEndMs;
+            const parsedEnd = hasEnd ? rawEndMs : rawStartMs;
+
+            if (parsedStart !== null && !isNaN(parsedStart)) {
                 vRow._timeStart = parsedStart;
-                vRow._timeEnd = parsedEnd && !isNaN(parsedEnd) ? parsedEnd : parsedStart;
+                vRow._timeEnd = (parsedEnd !== null && !isNaN(parsedEnd)) ? parsedEnd : parsedStart;
+                vRow._isIncompleteDate = !!(dateCol.hasEndDate && (hasStart !== hasEnd));
                 if (vRow._timeEnd < vRow._timeStart) {
                     let temp = vRow._timeStart; vRow._timeStart = vRow._timeEnd; vRow._timeEnd = temp;
                 }
@@ -1000,23 +988,10 @@ const AdvancedCalendar = {
             }
             tVal = String(tVal).replace(/</g, '&lt;').replace(/>/g, '&gt;');
             
-            let barColor = 'var(--accent-color)';
-            let barBg = 'rgba(37, 99, 235, 0.1)';
-
-            if (selectCol && r.virtualCells[selectCol.id]) {
-                const optVal = r.virtualCells[selectCol.id];
-                const colorClass = state.selectColors && state.selectColors[selectCol.id] && state.selectColors[selectCol.id][optVal] ? state.selectColors[selectCol.id][optVal] : '';
-                if (colorClass.includes('c1')) { barColor = 'var(--tx-c1)'; barBg = 'var(--hl-c1)'; }
-                if (colorClass.includes('c2')) { barColor = 'var(--tx-c2)'; barBg = 'var(--hl-c2)'; }
-                if (colorClass.includes('c3')) { barColor = 'var(--tx-c3)'; barBg = 'var(--hl-c3)'; }
-                if (colorClass.includes('c4')) { barColor = 'var(--tx-c4)'; barBg = 'var(--hl-c4)'; }
-                if (colorClass.includes('c5')) { barColor = 'var(--tx-c5)'; barBg = 'var(--hl-c5)'; }
-                if (colorClass.includes('c6')) { barColor = 'var(--tx-c6)'; barBg = 'var(--hl-c6)'; }
-                if (colorClass.includes('c7')) { barColor = 'var(--tx-c7)'; barBg = 'var(--hl-c7)'; }
-                if (colorClass.includes('c8')) { barColor = 'var(--tx-c8)'; barBg = 'var(--hl-c8)'; }
-                if (colorClass.includes('c9')) { barColor = 'var(--tx-c9)'; barBg = 'var(--hl-c9)'; }
-                if (colorClass.includes('c10')) { barColor = 'var(--tx-c10)'; barBg = 'var(--hl-c10)'; }
-            }
+            const { barColor, barBg } = AdvancedTable.resolveSelectBarColors(state, selectCol, r, 'var(--accent-color)', 'rgba(37, 99, 235, 0.1)');
+            const bgStyle = r._isIncompleteDate
+                ? `background-color:${barBg}; background-image:repeating-linear-gradient(-45deg, transparent, transparent 5px, rgba(128,128,128,0.14) 5px, rgba(128,128,128,0.14) 10px); border:1px dashed ${barColor}; border-left:3px dashed ${barColor};`
+                : `background:${barBg}; border-left:3px solid ${barColor};`;
 
             const dragAttrs = canDrag ? `draggable="true" ondragstart="AdvancedCalendar.onDragStart(event, '${tableId}', '${r.id}')" ondragend="AdvancedCalendar.onDragEnd(event)"` : '';
             const cursor = canDrag ? 'cursor:grab;' : 'cursor:pointer;';
@@ -1029,7 +1004,7 @@ const AdvancedCalendar = {
                 timeLabelHtml = `<span class="adv-cal-event-time-inline">${timeLabelText}</span>`;
             }
 
-            const tooltipHtml = AdvancedCalendar._buildTooltipHTML(tVal, timeLabelText, r, propCols);
+            const tooltipHtml = AdvancedTable.buildEventTooltipHTML(tVal, timeLabelText, r, propCols);
 
             let extraClasses = 'adv-cal-event-std';
             if (mode !== 'month') extraClasses += ' is-multiline';
@@ -1037,14 +1012,14 @@ const AdvancedCalendar = {
 
             let extraPropsHtml = '';
             if (mode !== 'month' && propCols.length > 0) {
-                const rowsInner = AdvancedCalendar._renderPropRowsHtml(tableId, r, propCols, state, mode);
+                const rowsInner = AdvancedCalendar._renderPropRowsHtml(tableId, r, propCols, state, mode, 1);
                 if (rowsInner) {
                     extraPropsHtml = `<div class="adv-cal-event-props">${rowsInner}</div>`;
                 }
             }
 
             return `
-                <div class="${extraClasses}" ${dragAttrs} style="background:${barBg}; border-left:3px solid ${barColor}; ${cursor}"
+                <div class="${extraClasses}" ${dragAttrs} style="${bgStyle} ${cursor}"
                      onclick="AdvancedTable.openRecordView('${tableId}', '${r.id}')" data-tooltip="${tooltipHtml}">
                     ${timeLabelHtml}${tVal}
                     ${extraPropsHtml}
@@ -1060,24 +1035,11 @@ const AdvancedCalendar = {
             }
             tVal = String(tVal).replace(/</g, '&lt;').replace(/>/g, '&gt;');
             
-            let barColor = 'var(--accent-color)';
-            let barBg = 'rgba(37, 99, 235, 0.15)';
-            let textCol = 'var(--text-primary)';
-
-            if (selectCol && r.virtualCells[selectCol.id]) {
-                const optVal = r.virtualCells[selectCol.id];
-                const colorClass = state.selectColors && state.selectColors[selectCol.id] && state.selectColors[selectCol.id][optVal] ? state.selectColors[selectCol.id][optVal] : '';
-                if (colorClass.includes('c1')) { barColor = 'var(--tx-c1)'; barBg = 'var(--hl-c1)'; }
-                if (colorClass.includes('c2')) { barColor = 'var(--tx-c2)'; barBg = 'var(--hl-c2)'; }
-                if (colorClass.includes('c3')) { barColor = 'var(--tx-c3)'; barBg = 'var(--hl-c3)'; }
-                if (colorClass.includes('c4')) { barColor = 'var(--tx-c4)'; barBg = 'var(--hl-c4)'; }
-                if (colorClass.includes('c5')) { barColor = 'var(--tx-c5)'; barBg = 'var(--hl-c5)'; }
-                if (colorClass.includes('c6')) { barColor = 'var(--tx-c6)'; barBg = 'var(--hl-c6)'; }
-                if (colorClass.includes('c7')) { barColor = 'var(--tx-c7)'; barBg = 'var(--hl-c7)'; }
-                if (colorClass.includes('c8')) { barColor = 'var(--tx-c8)'; barBg = 'var(--hl-c8)'; }
-                if (colorClass.includes('c9')) { barColor = 'var(--tx-c9)'; barBg = 'var(--hl-c9)'; }
-                if (colorClass.includes('c10')) { barColor = 'var(--tx-c10)'; barBg = 'var(--hl-c10)'; }
-            }
+            const { barColor, barBg } = AdvancedTable.resolveSelectBarColors(state, selectCol, r, 'var(--accent-color)', 'rgba(37, 99, 235, 0.15)');
+            const textCol = 'var(--text-primary)';
+            const boxStyle = r._isIncompleteDate
+                ? `background-color:${barBg}; background-image:repeating-linear-gradient(-45deg, transparent, transparent 5px, rgba(128,128,128,0.14) 5px, rgba(128,128,128,0.14) 10px); border:1.5px dashed ${barColor};`
+                : `background:${barBg}; border:1px solid ${barColor};`;
 
             let sMs = Math.max(r._timeStart, gridDateMs);
             let eMs = Math.min(r._timeEnd, gridDateMs + 86400000);
@@ -1099,56 +1061,84 @@ const AdvancedCalendar = {
             const dragAttrs = canDrag ? `draggable="true" ondragstart="AdvancedCalendar.onDragStart(event, '${tableId}', '${r.id}')" ondragend="AdvancedCalendar.onDragEnd(event)"` : '';
             const cursor = canDrag ? 'cursor:grab;' : 'cursor:pointer;';
             const dayClass = mode === 'day' ? ' is-day' : '';
-            const resizeHandle = (canDrag && dateCol.hasEndDate && eMs === r._timeEnd) ?
-                `<div class="adv-cal-resize-handle" onmousedown="AdvancedCalendar.startResize(event, '${tableId}', '${r.id}')"></div>` : '';
+            const handleH = heightPx < 28 ? 4 : 5;
+            const handleBaseStyle = `position:absolute; left:0; right:0; height:${handleH}px; min-height:0; padding:0; margin:0; line-height:0; font-size:0; cursor:ns-resize; z-index:12; display:block;`;
+            const topResizeHandle = (canDrag && dateCol.hasEndDate && sMs === r._timeStart) ?
+                `<span style="top:0; ${handleBaseStyle}" onmousedown="AdvancedCalendar.startResize(event, '${tableId}', '${r.id}', 'start')"></span>` : '';
+            const bottomResizeHandle = (canDrag && dateCol.hasEndDate && eMs === r._timeEnd) ?
+                `<span style="bottom:0; ${handleBaseStyle}" onmousedown="AdvancedCalendar.startResize(event, '${tableId}', '${r.id}', 'end')"></span>` : '';
 
             const timeLabelText = new Date(sMs).toLocaleTimeString(currentLocale, { hour: '2-digit', minute: '2-digit' });
 
             let extraPropsHtml = '';
             if (propCols.length > 0) {
-                const rowsInner = AdvancedCalendar._renderPropRowsHtml(tableId, r, propCols, state, mode);
+                const rowsInner = AdvancedCalendar._renderPropRowsHtml(tableId, r, propCols, state, mode, colCount);
                 if (rowsInner) {
                     extraPropsHtml = `<div class="adv-cal-event-props">${rowsInner}</div>`;
                 }
             }
 
-            const tooltipHtml = AdvancedCalendar._buildTooltipHTML(tVal, timeLabelText, r, propCols);
+            const tooltipHtml = AdvancedTable.buildEventTooltipHTML(tVal, timeLabelText, r, propCols);
 
             return `
-                <div class="adv-cal-event-abs${dayClass}" ${dragAttrs} style="top:${topPx}px; left:${leftPct}; width:${widthPct}; height:${heightPx}px; background:${barBg}; border:1px solid ${barColor}; color:${textCol}; ${cursor}"
+                <div class="adv-cal-event-abs${dayClass}" ${dragAttrs} style="top:${topPx}px; left:${leftPct}; width:${widthPct}; height:${heightPx}px; ${boxStyle} color:${textCol}; ${cursor}"
                      data-base-height="${heightPx}"
                      onclick="AdvancedTable.openRecordView('${tableId}', '${r.id}')" data-tooltip="${tooltipHtml}">
-                    <div class="adv-cal-abs-time">${timeLabelText}</div>
+                    ${topResizeHandle}
                     <div class="adv-cal-abs-title">${tVal}</div>
                     ${extraPropsHtml}
-                    ${resizeHandle}
+                    ${bottomResizeHandle}
                 </div>
             `;
         };
 
         const layoutDayEvents = (events) => {
             if (events.length === 0) return [];
-            events.sort((a, b) => a._timeStart - b._timeStart || b._timeEnd - a._timeEnd);
-            let columns = [];
-            events.forEach(ev => {
-                let placed = false;
-                for (let i = 0; i < columns.length; i++) {
-                    const colLastEvent = columns[i][columns[i].length - 1];
-                    if (ev._timeStart >= colLastEvent._timeEnd) {
-                        columns[i].push(ev);
-                        placed = true;
-                        break;
-                    }
-                }
-                if (!placed) columns.push([ev]);
-            });
+            const minVisualDurationMs = 30 * 60000;
+            const getVisualEnd = (ev) => Math.max(ev._timeEnd, ev._timeStart + minVisualDurationMs);
+
+            const sorted = [...events].sort((a, b) => a._timeStart - b._timeStart || getVisualEnd(b) - getVisualEnd(a));
             let formattedEvents = [];
-            const colCount = columns.length;
-            columns.forEach((col, idx) => {
-                col.forEach(ev => {
-                    formattedEvents.push({ record: ev, colIdx: idx, colCount: colCount });
+
+            const flushCluster = (cluster) => {
+                let columns = [];
+                cluster.forEach(ev => {
+                    let placed = false;
+                    for (let i = 0; i < columns.length; i++) {
+                        const colLastEvent = columns[i][columns[i].length - 1];
+                        if (ev._timeStart >= getVisualEnd(colLastEvent)) {
+                            columns[i].push(ev);
+                            placed = true;
+                            break;
+                        }
+                    }
+                    if (!placed) columns.push([ev]);
                 });
+
+                const colCount = columns.length;
+                columns.forEach((col, idx) => {
+                    col.forEach(ev => {
+                        formattedEvents.push({ record: ev, colIdx: idx, colCount: colCount });
+                    });
+                });
+            };
+
+            let cluster = [];
+            let clusterMaxEnd = -Infinity;
+
+            sorted.forEach(ev => {
+                const evEnd = getVisualEnd(ev);
+                if (cluster.length > 0 && ev._timeStart >= clusterMaxEnd) {
+                    flushCluster(cluster);
+                    cluster = [ev];
+                    clusterMaxEnd = evEnd;
+                } else {
+                    cluster.push(ev);
+                    if (evEnd > clusterMaxEnd) clusterMaxEnd = evEnd;
+                }
             });
+
+            if (cluster.length > 0) flushCluster(cluster);
             return formattedEvents;
         };
 

@@ -13,6 +13,8 @@
  * Ancoraggio al bordo destro dell'input con espansione fluida verso sinistra (fino a 2x) e contenimento verticale nella viewport con scrollbar automatica.
  * Tooltip mostrato solo quando il testo della voce è effettivamente troncato (scrollWidth > clientWidth).
  * Placeholder esplicito per guidare l'utente nei campi di tipo checkbox.
+ * FIX DATE AUTOCOMPLETE SORT: Ordinamento cronologico decrescente (dalla più recente alla più vecchia)
+ * per i suggerimenti delle colonne data (incluse le colonne raggruppate Pivot).
  */
 
 Object.assign(AdvancedTable, {
@@ -725,10 +727,34 @@ Object.assign(AdvancedTable, {
             return;
         }
 
-        valArray.sort((a, b) => {
-            if (!isNaN(parseFloat(a)) && !isNaN(parseFloat(b))) return parseFloat(a) - parseFloat(b);
-            return a.localeCompare(b);
-        });
+        let isTargetDateCol = !!(tgtColDef && ['date', 'datetime', 'created_time', 'last_edited_time'].includes(tgtColDef.type));
+        if (!isTargetDateCol && state.isPivot && targetColId.startsWith('grp_')) {
+            const sourceState = AdvancedTable.getTableState(state.sourceTableId);
+            const scId = tgtColDef ? tgtColDef.sourceColId : null;
+            const sCol = (sourceState?.columns || []).find(c => c.id === scId);
+            if (sCol && ['date', 'datetime', 'created_time', 'last_edited_time'].includes(sCol.type)) {
+                isTargetDateCol = true;
+            }
+        }
+
+        if (isTargetDateCol && typeof AdvancedTable._extractIntervalFromValue === 'function') {
+            valArray.sort((a, b) => {
+                const intA = AdvancedTable._extractIntervalFromValue(a);
+                const intB = AdvancedTable._extractIntervalFromValue(b);
+                const tA = intA ? intA.startMs : -Infinity;
+                const tB = intB ? intB.startMs : -Infinity;
+                if (tB !== tA) return tB - tA;
+                const eA = intA ? intA.endMs : -Infinity;
+                const eB = intB ? intB.endMs : -Infinity;
+                if (eB !== eA) return eB - eA;
+                return b.localeCompare(a);
+            });
+        } else {
+            valArray.sort((a, b) => {
+                if (!isNaN(parseFloat(a)) && !isNaN(parseFloat(b))) return parseFloat(a) - parseFloat(b);
+                return a.localeCompare(b);
+            });
+        }
 
         AdvancedTable._activeAutocompleteData = {
             tableId,

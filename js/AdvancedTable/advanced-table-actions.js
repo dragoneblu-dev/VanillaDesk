@@ -544,10 +544,10 @@ Object.assign(AdvancedTable, {
 
             AppState.getRelationalDatabaseIds().forEach(id => {
                 const s = AppState.databases[id];
-                if (id === tableId || !s || !Array.isArray(s.columns)) return;
+                if (id === tableId || !s || s.isPivot || s.isLinkedView || !Array.isArray(s.columns)) return;
                 
                 s.columns.forEach(c => {
-                    if ((c.type === 'relation' || c.type === 'relation_backlink') && (c.targetTableId === tableId || c.linkedTableId === tableId)) {
+                    if (c.type === 'relation' && c.targetTableId === tableId) {
                         isTargetOfRelation = true;
                         pointingTableName = s.title;
                     }
@@ -581,6 +581,68 @@ Object.assign(AdvancedTable, {
         }
 
         if (!state.isLinkedView && !state.isPivot) {
+            // Rimuove automaticamente le eventuali colonne relation_backlink generate negli altri database
+            if (typeof AppState !== 'undefined' && AppState.databases) {
+                AppState.getRelationalDatabaseIds().forEach(otherId => {
+                    const otherState = AppState.databases[otherId];
+                    if (!otherState || otherState.isLinkedView || otherState.isPivot || !Array.isArray(otherState.columns)) return;
+
+                    const removedBlIds = otherState.columns
+                        .filter(c => c.type === 'relation_backlink' && c.linkedTableId === tableId)
+                        .map(c => c.id);
+
+                    if (removedBlIds.length > 0) {
+                        const removedSet = new Set(removedBlIds);
+                        otherState.columns = otherState.columns.filter(c => !removedSet.has(c.id));
+
+                        if (otherState.filters) {
+                            removedBlIds.forEach(cId => { delete otherState.filters[cId]; });
+                        }
+                        if (Array.isArray(otherState.sorts)) {
+                            otherState.sorts = otherState.sorts.filter(s => !removedSet.has(s.colId));
+                        }
+                        if (Array.isArray(otherState.conditionalColors)) {
+                            otherState.conditionalColors.forEach(rule => {
+                                if (Array.isArray(rule.conditions)) {
+                                    rule.conditions = rule.conditions.filter(cond => !removedSet.has(cond.colId));
+                                }
+                            });
+                            otherState.conditionalColors = otherState.conditionalColors.filter(rule => rule.conditions && rule.conditions.length > 0);
+                        }
+                        if (otherState.viewConfig) {
+                            Object.keys(otherState.viewConfig).forEach(vKey => {
+                                if (otherState.viewConfig[vKey] && Array.isArray(otherState.viewConfig[vKey].hiddenCols)) {
+                                    otherState.viewConfig[vKey].hiddenCols = otherState.viewConfig[vKey].hiddenCols.filter(id => !removedSet.has(id));
+                                }
+                            });
+                        }
+
+                        Object.keys(AppState.databases).forEach(depId => {
+                            const depState = AppState.databases[depId];
+                            if (depState && depState.sourceTableId === otherId) {
+                                if (depState.filters) {
+                                    removedBlIds.forEach(cId => { delete depState.filters[cId]; });
+                                }
+                                if (Array.isArray(depState.sorts)) {
+                                    depState.sorts = depState.sorts.filter(s => !removedSet.has(s.colId));
+                                }
+                                if (depState.viewConfig) {
+                                    Object.keys(depState.viewConfig).forEach(vKey => {
+                                        if (depState.viewConfig[vKey] && Array.isArray(depState.viewConfig[vKey].hiddenCols)) {
+                                            depState.viewConfig[vKey].hiddenCols = depState.viewConfig[vKey].hiddenCols.filter(id => !removedSet.has(id));
+                                        }
+                                    });
+                                }
+                                AdvancedTable.setState(depId, depState);
+                            }
+                        });
+
+                        AdvancedTable.setState(otherId, otherState);
+                        AdvancedTable.updateDependentViews(otherId);
+                    }
+                });
+            }
+
             AdvancedTable.updateDependentViews(tableId);
         }
 

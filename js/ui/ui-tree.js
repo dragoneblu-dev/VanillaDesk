@@ -640,24 +640,31 @@ Object.assign(UI, {
         if (node.id === AppState.currentNoteId && node.content) {
             const temp = document.createElement('div');
             temp.innerHTML = node.content;
-            tocHeaders = Array.from(temp.querySelectorAll('h1, h2, h3')).filter(h => !h.closest('.adv-widget-shell'));
+            tocHeaders = (typeof Editor !== 'undefined' && typeof Editor.getChapterHeaders === 'function')
+                ? Editor.getChapterHeaders(temp)
+                : Array.from(temp.querySelectorAll('h1, h2, h3')).filter(h => !h.closest('.adv-widget-shell'));
 
             if (hasTerms && tocHeaders.length > 0 && typeof UI._extractSearchPreviewLines === 'function') {
+                const isChapterScope = isMultiTerm && activeScope === 'chapter';
                 tocMatchCounts = tocHeaders.map((hEl) => {
                     const level = parseInt(hEl.tagName.charAt(1), 10);
                     let sectionHtml = hEl.outerHTML;
                     let curr = hEl.nextElementSibling;
                     while (curr) {
                         if (/^H[1-6]$/i.test(curr.tagName) && !curr.closest('.adv-widget-shell')) {
-                            const nextLvl = parseInt(curr.tagName.charAt(1), 10);
-                            if (nextLvl <= level) break;
+                            if (!isChapterScope) {
+                                if (/^H[1-3]$/i.test(curr.tagName)) break;
+                            } else {
+                                const nextLvl = parseInt(curr.tagName.charAt(1), 10);
+                                if (nextLvl <= level) break;
+                            }
                         }
                         sectionHtml += curr.outerHTML;
                         curr = curr.nextElementSibling;
                     }
 
                     const sectionVirtualNote = { id: node.id, title: '', content: sectionHtml };
-                    if (isMultiTerm && activeScope === 'chapter') {
+                    if (isChapterScope) {
                         const chScope = UI._getValidChapterNoteScope(sectionVirtualNote, searchTerms);
                         if (!chScope.hasMatch) return 0;
                         const lines = UI._extractSearchPreviewLines({ content: chScope.validHtml });
@@ -735,6 +742,7 @@ Object.assign(UI, {
                 }
 
                 UI._pendingSearchTarget = null;
+                if (hasTerms) AppState._currentHighlightIndex = 0;
                 if (typeof UI.selectNote !== 'undefined') UI.selectNote(node.id);
             }
         };
@@ -1080,44 +1088,33 @@ Object.assign(UI, {
         const editor = document.getElementById('noteContent');
         if (!editor) return;
 
-        const headers = Array.from(editor.querySelectorAll('h1, h2, h3')).filter(h => !h.closest('.adv-widget-shell'));
+        const headers = (typeof Editor !== 'undefined' && typeof Editor.getChapterHeaders === 'function')
+            ? Editor.getChapterHeaders(editor)
+            : Array.from(editor.querySelectorAll('h1, h2, h3')).filter(h => !h.closest('.adv-widget-shell'));
         const targetHeader = headers[headerIndex];
         if (!targetHeader) {
             UI.scrollToHeader(anchorText);
             return;
         }
 
+        const searchTerms = AppState.searchFilter ? AppState.parseSearchTerms(AppState.searchFilter.toLowerCase()) : [];
+        const isChapterScope = searchTerms.length > 1 && AppState.multiSearchScope === 'chapter';
+
         const level = parseInt(targetHeader.tagName.charAt(1), 10);
         const sectionNodes = [targetHeader];
         let curr = targetHeader.nextElementSibling;
         while (curr) {
             if (/^H[1-6]$/i.test(curr.tagName) && !curr.closest('.adv-widget-shell')) {
-                const nextLvl = parseInt(curr.tagName.charAt(1), 10);
-                if (nextLvl <= level) break;
+                if (!isChapterScope) {
+                    if (/^H[1-3]$/i.test(curr.tagName)) break;
+                } else {
+                    const nextLvl = parseInt(curr.tagName.charAt(1), 10);
+                    if (nextLvl <= level) break;
+                }
             }
             sectionNodes.push(curr);
             curr = curr.nextElementSibling;
         }
-
-        const highlightTargetElement = (targetEl) => {
-            if (!targetEl) return;
-            let p = targetEl.parentElement;
-            while (p && p.id !== 'noteContent') {
-                if (p.classList && p.classList.contains('collapsed')) p.classList.remove('collapsed');
-                p = p.parentElement;
-            }
-            targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
-            targetEl.style.transition = 'box-shadow 0.4s ease';
-            targetEl.style.boxShadow = '0 0 0 4px var(--marked-border), 0 0 24px var(--marked-border)';
-            setTimeout(() => {
-                if (document.body.contains(targetEl)) {
-                    targetEl.style.boxShadow = '';
-                    setTimeout(() => {
-                        if (document.body.contains(targetEl)) targetEl.style.transition = '';
-                    }, 400);
-                }
-            }, 1200);
-        };
 
         // Se l'utente ha selezionato con ALT+Rotella o click un elemento speciale/nascosto del capitolo
         if (activeEntry && activeEntry.kind && activeEntry.kind !== 'text' && activeEntry.kind !== 'table') {
@@ -1152,7 +1149,7 @@ Object.assign(UI, {
             }
 
             if (specialEl) {
-                highlightTargetElement(specialEl);
+                UI.focusAndPulseElement(specialEl, { duration: 1200, spread: 24 });
                 return;
             }
         }
@@ -1177,7 +1174,6 @@ Object.assign(UI, {
         }
 
         // Fallback: se nella sezione non ci sono <mark> nel testo visibile, controlla immagini con descrizione corrispondente
-        const searchTerms = AppState.searchFilter ? AppState.parseSearchTerms(AppState.searchFilter.toLowerCase()) : [];
         if (searchTerms.length > 0) {
             for (const s of sectionNodes) {
                 const imgs = [];
@@ -1190,7 +1186,7 @@ Object.assign(UI, {
                     return searchTerms.some(t => txt.includes(t));
                 });
                 if (matchedImg) {
-                    highlightTargetElement(matchedImg);
+                    UI.focusAndPulseElement(matchedImg, { duration: 1200, spread: 24 });
                     return;
                 }
             }
@@ -1202,18 +1198,12 @@ Object.assign(UI, {
     scrollToHeader: (anchorText) => {
         const editor = document.getElementById('noteContent');
         if (!editor) return;
-        const headers = editor.querySelectorAll('h1, h2, h3');
+        const headers = (typeof Editor !== 'undefined' && typeof Editor.getChapterHeaders === 'function')
+            ? Editor.getChapterHeaders(editor)
+            : Array.from(editor.querySelectorAll('h1, h2, h3')).filter(h => !h.closest('.adv-widget-shell'));
         for (let h of headers) {
             if (h.innerText.trim() === anchorText) {
-                h.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                
-                h.style.transition = 'box-shadow 0.6s ease';
-                h.style.boxShadow = '0 0 0 4px var(--marked-border), 0 0 30px var(--marked-border)';
-                
-                setTimeout(() => {
-                    h.style.boxShadow = '';
-                    setTimeout(() => h.style.transition = '', 600);
-                }, 800);
+                UI.focusAndPulseElement(h);
                 break;
             }
         }

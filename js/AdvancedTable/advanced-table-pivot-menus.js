@@ -129,7 +129,19 @@ const AdvancedPivotMenus = {
             menuItems.push({ type: 'divider' });
         }
 
-        menuItems.push({ icon: Icons.export, label: I18n.t('adv_menus.export_csv'), onClick: () => AdvancedTable.exportCSV(tableId) });
+        if (!state.isPivot) {
+            menuItems.push({
+                icon: Icons.tableSimple || Icons.export,
+                label: I18n.t('adv_menus.csv_submenu'),
+                type: 'submenu',
+                items: [
+                    { icon: Icons.export, label: I18n.t('adv_menus.export_csv'), onClick: () => AdvancedTable.exportCSV(tableId) },
+                    { icon: Icons.export, label: I18n.t('adv_menus.export_csv_schema'), onClick: () => AdvancedTable.exportCSVWithSchema(tableId) }
+                ]
+            });
+        } else {
+            menuItems.push({ icon: Icons.export, label: I18n.t('adv_menus.export_csv'), onClick: () => AdvancedTable.exportCSV(tableId) });
+        }
         menuItems.push({ type: 'divider' });
         
         menuItems.push({ 
