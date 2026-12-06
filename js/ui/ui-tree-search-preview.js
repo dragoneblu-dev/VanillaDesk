@@ -1000,7 +1000,7 @@ Object.assign(UI, {
 
         tooltip.style.cssText = `display: block; visibility: hidden; height: auto; min-height: 0; max-height: ${maxHeightPx}px; overflow: hidden; padding: 10px 14px; box-sizing: border-box; width: ${availableWidth}px; max-width: ${availableWidth}px; position: fixed; top: 10px; left: ${leftPos}px; opacity: 1; transition: none; z-index: 100000; pointer-events: auto; line-height: 1.45; white-space: normal; color: var(--text-primary); background: color-mix(in srgb, var(--sidebar-bg) 78%, transparent); border: 1px solid var(--border-color); border-radius: 8px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.22); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);`;
 
-        // Fallback automatico per temi in cui lo stile fosse associato all'ID #advCustomTooltip anziché alla classe .adv-custom-tooltip
+        /*// Fallback automatico per temi in cui lo stile fosse associato all'ID #advCustomTooltip anziché alla classe .adv-custom-tooltip
         const csPortal = window.getComputedStyle(tooltip);
         if (csPortal.backgroundColor === 'rgba(0, 0, 0, 0)' || csPortal.backgroundColor === 'transparent') {
             const refTooltip = document.getElementById('advCustomTooltip');
@@ -1012,8 +1012,7 @@ Object.assign(UI, {
                 tooltip.style.borderRadius = csRef.borderRadius;
                 tooltip.style.boxShadow = csRef.boxShadow;
             }
-        }
-
+        }*/
         if (matchEntries.length > 0) {
             const headerHintText = typeof I18n !== 'undefined'
                 ? I18n.t('tree.preview_multipage_hint')

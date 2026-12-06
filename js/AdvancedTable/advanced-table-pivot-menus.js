@@ -10,13 +10,14 @@
  * allineamento flex dell'icona di ricerca e pieno supporto al tasto Invio.
  * FEAT DUAL ANALYTICS BUTTONS: Separazione del pulsante analitico dello Step 2 in due pulsanti distinti
  * per l'autoselezione immediata di "Tabella Pivot" o "Grafico Visivo".
- * FEAT TIME SERIES CHART: Opzioni Asse Temporale (Granularità, Finestra, Riempimento giorni vuoti),
+ * FEAT TIME SERIES CHART: Opzioni Asse Temporale (Granularità, Finestra con 15d/160d, Riempimento giorni vuoti),
  * palette ereditata da colonne Select, pre-impostazione Conteggio e auto-stacking.
  * FEAT LIVE PREVIEW & CHART OPTIONS: Pulsante "Applica" con ripristino su Annulla, ordinamento categorie,
  * limite Top-N + Altri, opzione beginAtZero e scala 100% per grafici impilati.
  * FEAT VISUAL ICON CONTROLS: Sostituzione dei dropdown di Ordine, Legenda e Altezza con selettori
  * visivi ad icone SVG dotati di tooltip, griglia palette responsive (2/3 colonne) e visibilità contestuale per Ciambella/Stacking.
  * FEAT AUTO-FOCUS TITLE ON CREATE: Selezione automatica del titolo del widget alla creazione fisica di una vista collegata o pivot.
+ * FIX SELECT PALETTE PREVIEW: Escluso --tx-c1 (bianco/nero) dalla preview dei colori Select mappandolo su --tx-c2 e allineando il fallback al tema.
  */
 
 const AdvancedPivotMenus = {
@@ -286,19 +287,27 @@ const AdvancedPivotMenus = {
                     const resolvedSquares = [];
                     const used = new Set();
 
-                    const fallbackPool = [];
-                    for (let i = 1; i <= 10; i++) {
-                        const t = style.getPropertyValue(`--tx-c${i}`).trim();
-                        if (t) fallbackPool.push(t);
-                    }
+                    const fallbackPool = [
+                        style.getPropertyValue('--accent-color').trim() || '#2563eb',
+                        style.getPropertyValue('--tx-c4').trim() || '#ff8600',
+                        style.getPropertyValue('--tx-c6').trim() || '#00a856',
+                        style.getPropertyValue('--tx-c8').trim() || '#853bc7',
+                        style.getPropertyValue('--tx-c9').trim() || '#c52779',
+                        style.getPropertyValue('--tx-c3').trim() || '#b15a35',
+                        style.getPropertyValue('--tx-c7').trim() || '#0f8ddf',
+                        style.getPropertyValue('--tx-c5').trim() || '#c09d00',
+                        style.getPropertyValue('--tx-c10').trim() || '#ce1711',
+                        style.getPropertyValue('--tx-c2').trim() || '#878787'
+                    ];
 
                     opts.slice(0, 6).forEach(opt => {
                         const cls = colorsMap[opt] || '';
                         const m = cls.match(/(?:hl|tx)-c(\d+)/);
-                        let hex = m ? style.getPropertyValue(`--tx-c${m[1]}`).trim() : '';
+                        const colorIdx = m && m[1] ? (m[1] === '1' ? '2' : m[1]) : null;
+                        let hex = colorIdx ? style.getPropertyValue(`--tx-c${colorIdx}`).trim() : '';
                         if (hex) used.add(hex.toLowerCase());
                         if (!hex) {
-                            hex = fallbackPool.find(c => !used.has(c.toLowerCase())) || (style.getPropertyValue('--accent-color').trim() || '#2563eb');
+                            hex = fallbackPool.find(c => !used.has(c.toLowerCase())) || fallbackPool[0];
                             used.add(hex.toLowerCase());
                         }
                         resolvedSquares.push(`<div style="width:16px; height:16px; border-radius:3px; background-color:${hex}; border:1px solid rgba(0,0,0,0.1);"></div>`);
@@ -891,8 +900,10 @@ const AdvancedPivotMenus = {
                                 <label style="font-size:0.8rem; color:var(--text-secondary); width:130px;">${I18n.t('adv_pivot_menu.time_window_label')}</label>
                                 <select id="chartTimeWindow" class="modern-input" style="padding:4px 8px; font-size:0.8rem; flex:1; margin:0;">
                                     <option value="auto" ${timeWindow === 'auto' ? 'selected' : ''}>${I18n.t('adv_pivot_menu.window_auto')}</option>
+                                    <option value="15d" ${timeWindow === '15d' ? 'selected' : ''}>${I18n.t('adv_pivot_menu.window_15d')}</option>
                                     <option value="30d" ${timeWindow === '30d' ? 'selected' : ''}>${I18n.t('adv_pivot_menu.window_30d')}</option>
                                     <option value="90d" ${timeWindow === '90d' ? 'selected' : ''}>${I18n.t('adv_pivot_menu.window_90d')}</option>
+                                    <option value="160d" ${timeWindow === '160d' ? 'selected' : ''}>${I18n.t('adv_pivot_menu.window_160d')}</option>
                                     <option value="365d" ${timeWindow === '365d' ? 'selected' : ''}>${I18n.t('adv_pivot_menu.window_365d')}</option>
                                     <option value="year" ${timeWindow === 'year' ? 'selected' : ''}>${I18n.t('adv_pivot_menu.window_year')}</option>
                                 </select>

@@ -475,7 +475,7 @@ Object.assign(AdvancedTable, {
 
             if (col.comment) {
                 const safeComment = col.comment.replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '<br>');
-                tooltipHTML += `<div style='color:var(--text-secondary); margin-bottom:4px;'>${safeComment}</div>`;
+                tooltipHTML += `<div style='color:var(--tooltip-text-secondary); margin-bottom:4px;'>${safeComment}</div>`;
                 hasTooltipInfo = true;
             }
 

@@ -18,6 +18,7 @@
  * FEAT RESIZE INIZIO/FINE & ZEBRA & CLUSTER LAYOUT: Maniglie span compatte (4-5px, esenti da .editor-content div) su inizio/fine,
  * riempimento zebrato per date incomplete, rimozione orario ridondante nei blocchi orari e layout a cluster per estendere al 100% gli eventi non in conflitto.
  * FEAT ADAPTIVE COMPACT PROPS: Impilamento verticale adattivo (label sopra, valore al 100% sotto a sinistra) per date range, relazioni, multi-select e valori lunghi su card affiancate.
+ * FEAT VIEW BUTTON LABEL: Il pulsante Vista mostra il nome del campo data selezionato abbinato all'icona Calendario.
  */
 
 const AdvancedCalendar = {
@@ -717,7 +718,8 @@ const AdvancedCalendar = {
 
         if (typeof WidgetManager !== 'undefined') {
             const tools = [];
-            tools.push({ id: `adv-view-btn-${tableId}`, icon: Icons.viewCalendar, label: I18n.t('adv_board.calendar_view'), onClick: AdvancedBoard.openViewMenu });
+            const safeDateColName = UI.escapeHTML(dateCol.name);
+            tools.push({ id: `adv-view-btn-${tableId}`, icon: Icons.viewCalendar, title: `${I18n.t('adv_board.select_view_title')} (${I18n.t('adv_board.calendar_view')}: ${dateCol.name})`, label: `<span style="max-width:140px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${safeDateColName}</span>`, onClick: AdvancedBoard.openViewMenu });
 
             // Controllo compatto per la colorazione Select nella riga superiore (tra Calendario e Automazioni)
             tools.push(AdvancedTable.buildViewColorTool(tableId, state, selectCol, selectCols, 'calendarColorCol', 'adv-cal-color-btn'));

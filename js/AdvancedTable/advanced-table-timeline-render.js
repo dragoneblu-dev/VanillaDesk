@@ -13,6 +13,7 @@
  * FIX ORTHOGONAL ROUTING: Router ortogonale pesato per evitare sovrapposizioni con blocchi/frecce, con percorso diretto per blocchi vicini in avanti (x2 >= x1).
  * FIX GROUP BY RELATION & LABEL: Risoluzione dei nomi nei raggruppamenti per colonna Relazione tramite AdvancedTable.resolveRelationDetails e visualizzazione del nome colonna attiva sul pulsante Raggruppa.
  * FIX TODAY CIRCLE, SVG MARKERS & UNSCHEDULED DROP: Normalizzazione a mezzanotte di startDate/endDate per il cerchio Oggi su datetime, marker SVG isolati per tabella, calcolo iterativo di firstTask e supporto drop da record non schedulati.
+ * FEAT VIEW BUTTON & GROUPING: Pulsante Vista con nome campo selezionato e supporto raggruppamento per multi-select, checkbox, formula, rollup e relation_backlink.
  */
 
 Object.assign(AdvancedTimeline, {
@@ -398,7 +399,8 @@ Object.assign(AdvancedTimeline, {
 
         if (typeof WidgetManager !== 'undefined') {
             const tools = [];
-            tools.push({ id: `adv-view-btn-${tableId}`, icon: Icons.viewTimeline, label: I18n.t('adv_board.timeline_view'), onClick: AdvancedBoard.openViewMenu });
+            const safeDateColName = UI.escapeHTML(dateCol.name);
+            tools.push({ id: `adv-view-btn-${tableId}`, icon: Icons.viewTimeline, title: `${I18n.t('adv_board.select_view_title')} (${I18n.t('adv_board.timeline_view')}: ${dateCol.name})`, label: `<span style="max-width:140px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${safeDateColName}</span>`, onClick: AdvancedBoard.openViewMenu });
             tools.push({ id: `adv-timeline-group-btn-${tableId}`, icon: Icons.group, label: activeGroupCol ? UI.escapeHTML(activeGroupCol.name) : I18n.t('timeline_render.group_btn'), active: isGrouped && !!activeGroupCol, onClick: AdvancedTimeline.openGroupMenu });
             tools.push(AdvancedTable.buildViewColorTool(tableId, state, selectCol, selectCols, 'timelineColorCol', 'adv-tl-color-btn'));
             if (!state.isLinkedView) {
@@ -776,20 +778,29 @@ Object.assign(AdvancedTimeline, {
             if(!groupCol) return AdvancedTimeline.setGroupBy(tableId, null);
 
             let groupedRows = {};
+            const noGroupLabel = I18n.t('timeline_render.no_group');
             scheduledRows.forEach(r => {
                 let gVal = r.virtualCells[groupCol.id];
-                if (groupCol.type === 'relation') {
-                    const details = AdvancedTable.resolveRelationDetails(groupCol, gVal, renderCache);
-                    if (details.length > 0) {
-                        gVal = details.map(d => d.name).filter(Boolean).join(', ');
+                if (groupCol.type === 'relation' || groupCol.type === 'relation_backlink') {
+                    if (groupCol.type === 'relation_backlink' && (groupCol.backlinkDisplay === 'count' || groupCol.backlinkDisplay === 'property')) {
+                        gVal = AdvancedTable.getFormatDisplayValue(groupCol, gVal, renderCache);
                     } else {
-                        gVal = I18n.t('timeline_render.no_group');
+                        const details = AdvancedTable.resolveRelationDetails(groupCol, gVal, renderCache);
+                        gVal = details.length > 0 ? details.map(d => d.name).filter(Boolean).join(', ') : noGroupLabel;
                     }
+                } else if (groupCol.type === 'checkbox') {
+                    gVal = gVal === true ? I18n.t('sidebar_filter.yes') : I18n.t('sidebar_filter.no');
+                } else if (groupCol.type === 'multi-select') {
+                    const vals = Array.isArray(gVal) ? [...gVal] : (gVal ? [gVal] : []);
+                    vals.sort((a, b) => String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: 'base' }));
+                    gVal = vals.join(', ');
+                } else if (groupCol.type === 'formula' || groupCol.type === 'rollup') {
+                    gVal = AdvancedTable.getFormatDisplayValue(groupCol, gVal, renderCache);
                 } else if (Array.isArray(gVal)) {
                     gVal = gVal.join(', ');
                 }
                 
-                gVal = String(gVal || I18n.t('timeline_render.no_group')).trim();
+                gVal = String(gVal !== undefined && gVal !== null && String(gVal).trim() !== '' ? gVal : noGroupLabel).trim();
                 if(!groupedRows[gVal]) groupedRows[gVal] = [];
                 groupedRows[gVal].push(r);
             });

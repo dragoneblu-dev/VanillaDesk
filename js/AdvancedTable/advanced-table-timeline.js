@@ -4,6 +4,7 @@
  * FIX ZOOM: Abbassato il clamp minimo a 6px per consentire una visualizzazione trimestrale/annuale fluida.
  * FIX OGGI: Garantito lo scorrimento accurato della data corrente anche su scale temporali ampie.
  * FIX JUMP & NEGATIVE PX: Corretto ID barra in jumpToTask (bar-tableId-taskId) e normalizzazione modulo negativo in _getDateFromPx.
+ * FEAT GROUPABLE TYPES: Estesi i raggruppamenti Timeline a select, multi-select, checkbox, formula, rollup, relation e relation_backlink (escluso columns[0]).
  */
 
 const AdvancedTimeline = {
@@ -176,14 +177,14 @@ const AdvancedTimeline = {
             { type: 'divider' }
         ];
 
-        const groupableCols = state.columns.filter(c => c.id === state.columns[0].id || c.type === 'select' || c.type === 'relation');
+        const allowedGroupTypes = ['select', 'multi-select', 'checkbox', 'formula', 'rollup', 'relation', 'relation_backlink'];
+        const groupableCols = state.columns.filter(c => allowedGroupTypes.includes(c.type));
         if (groupableCols.length === 0) {
             menuItems.push({ type: 'custom', html: `<div style="font-size:0.75rem; color:var(--text-secondary); padding:4px;">${I18n.t('adv_timeline.no_groupable_cols')}</div>` });
         } else {
             groupableCols.forEach(c => {
                 const isActive = state.timelineGroupBy === c.id;
-                let icon = c.type === 'select' ? Icons.select : Icons.relation;
-                if (c.id === state.columns[0].id) icon = Icons.text;
+                const icon = AdvancedTable.getColumnTypeIcon(c.type);
                 menuItems.push({ icon: icon, label: c.name + (isActive ? chk : ''), onClick: () => AdvancedTimeline.setGroupBy(tableId, c.id) });
             });
         }

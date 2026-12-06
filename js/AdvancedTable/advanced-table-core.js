@@ -136,7 +136,7 @@ const AdvancedTable = {
 
     buildEventTooltipHTML: (title, timeLabelText, r, propCols) => {
         let tooltipHtml = `<b>${String(title).replace(/</g, '&lt;').replace(/>/g, '&gt;')}</b>`;
-        if (timeLabelText) tooltipHtml += `<br><span style="color:var(--text-secondary); font-size:0.85rem;">🕒 ${timeLabelText}</span>`;
+        if (timeLabelText) tooltipHtml += `<br><span style="color:var(--tooltip-text-secondary); font-size:0.85rem;">🕒 ${timeLabelText}</span>`;
 
         if (propCols && propCols.length > 0 && r && r.virtualCells) {
             let propsRowsHtml = '';
@@ -147,7 +147,7 @@ const AdvancedTable = {
                     if (displayV === '') return;
                     const safeName = String(p.name).replace(/</g, '&lt;').replace(/>/g, '&gt;');
                     const safeVal = String(displayV).replace(/</g, '&lt;').replace(/>/g, '&gt;');
-                    propsRowsHtml += `<div style="margin-bottom:2px;"><span style="color:var(--text-secondary);">${safeName}:</span> ${safeVal}</div>`;
+                    propsRowsHtml += `<div style="margin-bottom:2px;"><span style="color:var(--tooltip-text-secondary);">${safeName}:</span> ${safeVal}</div>`;
                 }
             });
             if (propsRowsHtml) {

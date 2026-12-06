@@ -7,6 +7,8 @@
  * Supporto all'ordinamento rapido su th con ondblclick per tabelle pivot.
  * Preservazione dell'altezza reale del contenitore grafico per evitare sbalzi verticali durante gli aggiornamenti.
  * Motore dedicato buildTimeSeriesChartData per grafici temporali continui con granularità, finestre e limite di sicurezza.
+ * FIX TOOLTIP CONTRAST: Utilizzo di var(--tooltip-text-secondary) nel tooltip di colonna Pivot.
+ * FIX TIME SERIES DECOUPLING: Disaccoppiato fillTimeGaps da granularità e finestra temporale (con supporto a 15d e 160d).
  */
 
 const AdvancedPivot = {
@@ -263,7 +265,6 @@ const AdvancedPivot = {
         if (!state || !state.isPivot || !state.groupBy || state.groupBy.length === 0) return null;
 
         const config = state.chartConfig || {};
-        if (config.fillTimeGaps === false) return null;
         if (config.type === 'pie' || config.type === 'doughnut') return null;
 
         const sourceState = AdvancedTable.getTableState(state.sourceTableId);
@@ -337,7 +338,11 @@ const AdvancedPivot = {
         let rangeStart = null;
         let rangeEnd = null;
 
-        if (timeWindow === '30d') {
+        if (timeWindow === '15d') {
+            rangeEnd = new Date(todayMidnight);
+            rangeStart = new Date(todayMidnight);
+            rangeStart.setDate(rangeStart.getDate() - 14);
+        } else if (timeWindow === '30d') {
             rangeEnd = new Date(todayMidnight);
             rangeStart = new Date(todayMidnight);
             rangeStart.setDate(rangeStart.getDate() - 29);
@@ -345,6 +350,10 @@ const AdvancedPivot = {
             rangeEnd = new Date(todayMidnight);
             rangeStart = new Date(todayMidnight);
             rangeStart.setDate(rangeStart.getDate() - 89);
+        } else if (timeWindow === '160d') {
+            rangeEnd = new Date(todayMidnight);
+            rangeStart = new Date(todayMidnight);
+            rangeStart.setDate(rangeStart.getDate() - 159);
         } else if (timeWindow === '365d') {
             rangeEnd = new Date(todayMidnight);
             rangeStart = new Date(todayMidnight);
@@ -384,61 +393,32 @@ const AdvancedPivot = {
             return t >= startLimitMs && t <= endLimitMs;
         });
 
+        const fillTimeGaps = config.fillTimeGaps !== false;
         let effectiveGranularity = config.timeGranularity || 'day';
         let autoGranularityScaled = false;
         const MAX_BUCKETS = 750;
 
-        const estimateBuckets = (sDate, eDate, gran) => {
-            const diffDays = Math.max(1, Math.round((eDate.getTime() - sDate.getTime()) / 86400000) + 1);
-            if (gran === 'day') return diffDays;
-            if (gran === 'week') return Math.ceil(diffDays / 7);
-            return Math.ceil(diffDays / 28);
-        };
+        if (fillTimeGaps) {
+            const estimateBuckets = (sDate, eDate, gran) => {
+                const diffDays = Math.max(1, Math.round((eDate.getTime() - sDate.getTime()) / 86400000) + 1);
+                if (gran === 'day') return diffDays;
+                if (gran === 'week') return Math.ceil(diffDays / 7);
+                return Math.ceil(diffDays / 28);
+            };
 
-        if (effectiveGranularity === 'day' && estimateBuckets(rangeStart, rangeEnd, 'day') > MAX_BUCKETS) {
-            effectiveGranularity = 'week';
-            autoGranularityScaled = true;
-        }
-        if (effectiveGranularity === 'week' && estimateBuckets(rangeStart, rangeEnd, 'week') > MAX_BUCKETS) {
-            effectiveGranularity = 'month';
-            autoGranularityScaled = true;
-        }
-
-        // Generazione continua dell'asse temporale (Gap Filling)
-        const buckets = [];
-        const startBucket = AdvancedPivot._getBucketStartDate(rangeStart, effectiveGranularity);
-        const endBucket = AdvancedPivot._getBucketStartDate(rangeEnd, effectiveGranularity);
-
-        let iter = new Date(startBucket);
-        let guard = 0;
-        while (iter.getTime() <= endBucket.getTime() && guard < MAX_BUCKETS + 50) {
-            guard++;
-            const info = AdvancedPivot._formatTimeBucket(iter, effectiveGranularity, locale);
-
-            if (effectiveGranularity === 'day') {
-                const dayOfMonth = iter.getDate();
-                const daysInCurrMonth = new Date(iter.getFullYear(), iter.getMonth() + 1, 0).getDate();
-                const isFirstDay = dayOfMonth === 1;
-                const isCleanOpeningMonth = buckets.length === 0 && (daysInCurrMonth - dayOfMonth >= 10);
-
-                if (isFirstDay || isCleanOpeningMonth) {
-                    const mShort = iter.toLocaleString(locale, { month: 'short' });
-                    const capM = mShort.charAt(0).toUpperCase() + mShort.slice(1).replace('.', '');
-                    info.monthLabel = (iter.getMonth() === 0 || buckets.length === 0)
-                        ? `${capM} '${String(iter.getFullYear()).slice(-2)}`
-                        : capM;
-                }
+            if (effectiveGranularity === 'day' && estimateBuckets(rangeStart, rangeEnd, 'day') > MAX_BUCKETS) {
+                effectiveGranularity = 'week';
+                autoGranularityScaled = true;
             }
-
-            buckets.push(info);
-
-            if (effectiveGranularity === 'day') iter.setDate(iter.getDate() + 1);
-            else if (effectiveGranularity === 'week') iter.setDate(iter.getDate() + 7);
-            else iter.setMonth(iter.getMonth() + 1);
+            if (effectiveGranularity === 'week' && estimateBuckets(rangeStart, rangeEnd, 'week') > MAX_BUCKETS) {
+                effectiveGranularity = 'month';
+                autoGranularityScaled = true;
+            }
         }
 
         // Raggruppamento O(N) tramite Map indicizzata
         const bucketMap = new Map();
+        const bucketInfoMap = new Map();
         const foundSeriesSet = new Set();
 
         itemsInWindow.forEach(it => {
@@ -446,11 +426,53 @@ const AdvancedPivot = {
             const bInfo = AdvancedPivot._formatTimeBucket(bStart, effectiveGranularity, locale);
             foundSeriesSet.add(it.seriesKey);
 
-            if (!bucketMap.has(bInfo.key)) bucketMap.set(bInfo.key, new Map());
+            if (!bucketMap.has(bInfo.key)) {
+                bucketMap.set(bInfo.key, new Map());
+                bucketInfoMap.set(bInfo.key, bInfo);
+            }
             const sMap = bucketMap.get(bInfo.key);
             if (!sMap.has(it.seriesKey)) sMap.set(it.seriesKey, []);
             sMap.get(it.seriesKey).push(it.row);
         });
+
+        const buckets = [];
+        if (fillTimeGaps) {
+            // Generazione continua dell'asse temporale (Gap Filling)
+            const startBucket = AdvancedPivot._getBucketStartDate(rangeStart, effectiveGranularity);
+            const endBucket = AdvancedPivot._getBucketStartDate(rangeEnd, effectiveGranularity);
+
+            let iter = new Date(startBucket);
+            let guard = 0;
+            while (iter.getTime() <= endBucket.getTime() && guard < MAX_BUCKETS + 50) {
+                guard++;
+                const info = AdvancedPivot._formatTimeBucket(iter, effectiveGranularity, locale);
+
+                if (effectiveGranularity === 'day') {
+                    const dayOfMonth = iter.getDate();
+                    const daysInCurrMonth = new Date(iter.getFullYear(), iter.getMonth() + 1, 0).getDate();
+                    const isFirstDay = dayOfMonth === 1;
+                    const isCleanOpeningMonth = buckets.length === 0 && (daysInCurrMonth - dayOfMonth >= 10);
+
+                    if (isFirstDay || isCleanOpeningMonth) {
+                        const mShort = iter.toLocaleString(locale, { month: 'short' });
+                        const capM = mShort.charAt(0).toUpperCase() + mShort.slice(1).replace('.', '');
+                        info.monthLabel = (iter.getMonth() === 0 || buckets.length === 0)
+                            ? `${capM} '${String(iter.getFullYear()).slice(-2)}`
+                            : capM;
+                    }
+                }
+
+                buckets.push(info);
+
+                if (effectiveGranularity === 'day') iter.setDate(iter.getDate() + 1);
+                else if (effectiveGranularity === 'week') iter.setDate(iter.getDate() + 7);
+                else iter.setMonth(iter.getMonth() + 1);
+            }
+        } else {
+            // Modalità compatta (senza periodi vuoti): include solo i bucket con dati ordinati cronologicamente
+            const sortedInfos = Array.from(bucketInfoMap.values()).sort((a, b) => a.sortMs - b.sortMs);
+            sortedInfos.forEach(info => buckets.push(info));
+        }
 
         // Ordinamento logico delle serie (Select segue l'ordine definito nelle opzioni del DB)
         let seriesKeys = [];
@@ -832,7 +854,7 @@ const AdvancedPivot = {
                     const srcCol = sourceState.columns.find(c => c.id === col.sourceColId);
                     if (srcCol && srcCol.comment) {
                         const safeComment = srcCol.comment.replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '<br>');
-                        tooltipAttr = `data-tooltip="<b>${srcCol.name}</b><br><span style='color:var(--text-secondary);'>${safeComment}</span>"`;
+                        tooltipAttr = `data-tooltip="<b>${srcCol.name}</b><br><span style='color:var(--tooltip-text-secondary);'>${safeComment}</span>"`;
                         commentIcon = `<span style="opacity:0.5; margin-left:4px; display:inline-flex; align-items:center;">${Icons.info}</span>`;
                     }
                 }

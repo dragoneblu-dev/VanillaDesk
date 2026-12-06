@@ -11,6 +11,7 @@
  * soppressione automatica delle etichette numeriche, geometria ottimizzata delle barre e tooltip unificato.
  * Supporto a ordinamento per valore (desc/asc), raggruppamento Top-N + Altri, ereditarietà unità/decimali,
  * opzione beginAtZero e scala percentuale 100% per grafici impilati.
+ * FIX SELECT PALETTE COLOR: Mappato c1 su --tx-c2 (grigio visibile) ed escluso --tx-c1 (bianco/nero) dal pool di fallback.
  */
 
 const AdvancedTableCharts = {
@@ -71,7 +72,8 @@ const AdvancedTableCharts = {
 
         const match = cls.match(/(?:hl|tx)-c(\d+)/);
         if (match && match[1]) {
-            const tokenColor = style.getPropertyValue(`--tx-c${match[1]}`).trim();
+            const colorIdx = match[1] === '1' ? '2' : match[1];
+            const tokenColor = style.getPropertyValue(`--tx-c${colorIdx}`).trim();
             if (tokenColor) return tokenColor;
         }
         return null;
@@ -82,9 +84,9 @@ const AdvancedTableCharts = {
         const resultMap = new Map();
         const usedColors = new Set();
 
-        // Pool completo di colori distinti disponibili (palette tema + tutti i token --tx-c1..c10)
+        // Pool completo di colori distinti disponibili (palette tema + token --tx-c2..c10, escluso --tx-c1 che è bianco/nero)
         const pool = [...fallbackPalette];
-        for (let i = 1; i <= 10; i++) {
+        for (let i = 2; i <= 10; i++) {
             const c = style.getPropertyValue(`--tx-c${i}`).trim();
             if (c && !pool.some(p => p.toLowerCase() === c.toLowerCase())) {
                 pool.push(c);

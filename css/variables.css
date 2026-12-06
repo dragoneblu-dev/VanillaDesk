@@ -25,6 +25,7 @@
     /* Variabili specifiche per il Tooltip Custom */
     --tooltip-bg: #f5f1de;
     --tooltip-text: #27251f;
+    --tooltip-text-secondary: #597f53;
 
     /* --- PALETTE 10 COLORI (Light Mode - Più Brillanti) --- */
     --hl-c1: #eeeeee; /* Grigio Default */
@@ -86,8 +87,9 @@
     --code-text: #1f2937;
     --block-citations-bg: #0066ff12;
     
-    --tooltip-bg: #eee8cc; /*f6f3e6*/
+    --tooltip-bg: #f7f5d2; /*f6f3e6*/
     --tooltip-text: #000000;
+    --tooltip-text-secondary: #595545;
 }
 
 [data-theme="dark"] {
@@ -112,6 +114,7 @@
     
     --tooltip-bg: #2a3856; /* 111827 */
     --tooltip-text: #f9fafb;
+    --tooltip-text-secondary: #cbd5e1;
 
     /* --- PALETTE 10 COLORI (Dark Mode) --- */
     --hl-c1: #101010; /* Grigio Default */
@@ -173,6 +176,7 @@
     
     --tooltip-bg: #2f2f2f;
     --tooltip-text: #ffffff;
+    --tooltip-text-secondary: #d2d4b1;
 
     /* Palette tenui stile Notion Dark */
     --hl-c1: #101010; /* Grigio Default */
@@ -233,6 +237,7 @@
     
     --tooltip-bg: #40908f;
     --tooltip-text: #F8FAF9;
+    --tooltip-text-secondary: #9bffdf;
 
     --hl-c1: #eeeeee; /* Grigio Default */
     --hl-c2: #d1d1d1; /* Grigio Scuro */

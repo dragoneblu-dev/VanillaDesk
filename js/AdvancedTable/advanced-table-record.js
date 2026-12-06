@@ -27,6 +27,7 @@
  * sia in modalità modifica che in sola lettura, condizionando unicamente gli handler interattivi (onclick e title).
  * SIMBOLO/UNITÀ NUMERICA: Visualizzazione del simbolo (%, €, $) anche nel Dettaglio Record in modalità modifica.
  * FEAT BUTTON COMMENT: Tooltip custom unificato con commento utente e azione tra parentesi quadre.
+ * FIX TOOLTIP CONTRAST: Utilizzo di var(--tooltip-text-secondary) nel tooltip dei commenti colonna.
  */
 
 Object.assign(AdvancedTable, {
@@ -580,7 +581,7 @@ Object.assign(AdvancedTable, {
             if (col.comment) {
                 const safeComment = col.comment.replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '<br>');
                 const safeColName = String(col.name || '').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-                const tooltipHTML = `<b>${safeColName}</b><br><span style='color:var(--text-secondary);'>${safeComment}</span>`;
+                const tooltipHTML = `<b>${safeColName}</b><br><span style='color:var(--tooltip-text-secondary);'>${safeComment}</span>`;
                 commentIcon = `<span style="opacity:0.5; margin-left:4px; display:inline-flex; align-items:center; cursor:help; vertical-align:middle;" data-tooltip="${tooltipHTML}" title="" onclick="event.stopPropagation();">${Icons.info}</span>`;
             }
 

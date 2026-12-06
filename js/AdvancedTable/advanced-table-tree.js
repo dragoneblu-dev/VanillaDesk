@@ -286,7 +286,8 @@ const AdvancedTree = {
 
         if (typeof WidgetManager !== 'undefined') {
             const tools = [];
-            tools.push({ id: `adv-view-btn-${tableId}`, icon: Icons.treeNode, title: I18n.t('adv_board.select_view_title'), label: I18n.t('table.view_tree'), onClick: AdvancedBoard.openViewMenu });
+            const safeRelColName = UI.escapeHTML(relCol.name);
+            tools.push({ id: `adv-view-btn-${tableId}`, icon: Icons.treeNode, title: `${I18n.t('adv_board.select_view_title')} (${I18n.t('table.view_tree')}: ${relCol.name})`, label: `<span style="max-width:140px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${safeRelColName}</span>`, onClick: AdvancedBoard.openViewMenu });
             
             // Pulsante di Usabilità Operativa: Espandi / Collassa Tutti i Rami
             if (allParentIds.size > 0) {

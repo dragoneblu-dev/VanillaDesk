@@ -14,6 +14,7 @@
  * inclusi campi automatici Data Creazione e Ultima Modifica) e raggruppamento delle viste non ancora disponibili
  * nel sottomenu finale "Altre viste..." con scorciatoie azionabili.
  * FEAT TINTED KANBAN COLUMNS: Ereditarietà cromatica tenue su colonne, header e bordi in base al colore dell'opzione Select.
+ * FEAT VIEW BUTTON LABEL: Il pulsante Vista mostra il nome del campo di raggruppamento selezionato abbinato all'icona Bacheca.
  */
 
 const AdvancedBoard = {
@@ -383,7 +384,8 @@ const AdvancedBoard = {
 
         if (typeof WidgetManager !== 'undefined') {
             const tools =[];
-            tools.push({ id: `adv-view-btn-${tableId}`, icon: Icons.viewBoard, title: I18n.t('adv_board.select_view_title'), label: I18n.t('table.view'), onClick: AdvancedBoard.openViewMenu });
+            const safeGroupColName = UI.escapeHTML(groupCol.name);
+            tools.push({ id: `adv-view-btn-${tableId}`, icon: Icons.viewBoard, title: `${I18n.t('adv_board.select_view_title')} (${I18n.t('table.view_board')}: ${groupCol.name})`, label: `<span style="max-width:140px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${safeGroupColName}</span>`, onClick: AdvancedBoard.openViewMenu });
             if (!state.isLinkedView && !isSysDB) {
                 tools.push({ icon: Icons.lightning, active: hasActiveAuto, editOnly: true, title: I18n.t('table.automations'), onClick: AdvancedAutomations.openPanel });
             }
