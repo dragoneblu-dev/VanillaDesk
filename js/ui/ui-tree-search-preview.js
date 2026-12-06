@@ -11,6 +11,8 @@
  *   sfondo traslucido sfocato su token di superficie (--sidebar-bg / --bg-color / --text-primary per pieno contrasto su tutti i temi),
  *   card direttamente cliccabili per il salto immediato all'occorrenza, rotella diretta su pagina/card
  *   con ancoraggio verticale sul puntatore al cambio pagina, e supporto continuo a ALT + Rotella dalla sidebar.
+ * - Evidenziazione persistente (.search-preview-anchor) dell'elemento anchorEl (riga nota o capitolo TOC)
+ *   e inversione cromatica della relativa pillola per tutto il tempo in cui l'anteprima resta aperta.
  */
 
 Object.assign(UI, {
@@ -38,6 +40,9 @@ Object.assign(UI, {
     // Nasconde solo il DOM del portale senza cancellare un eventuale _searchPreviewTimer già avviato per un altro nodo
     _hidePortalOnly: () => {
         UI._cancelHideSearchPreview();
+        if (UI._searchPreviewState && UI._searchPreviewState.anchorEl) {
+            UI._searchPreviewState.anchorEl.classList.remove('search-preview-anchor');
+        }
         UI._searchPreviewState = null;
         const portal = document.getElementById('searchPreviewPortal');
         if (portal) {
@@ -852,6 +857,10 @@ Object.assign(UI, {
         const tooltip = UI._getSearchPreviewPortal();
         if (!tooltip || !anchorEl || !document.body.contains(anchorEl)) return;
 
+        if (UI._searchPreviewState && UI._searchPreviewState.anchorEl && UI._searchPreviewState.anchorEl !== anchorEl) {
+            UI._searchPreviewState.anchorEl.classList.remove('search-preview-anchor');
+        }
+
         const terms = (typeof AppState !== 'undefined' && typeof AppState.parseSearchTerms === 'function')
             ? AppState.parseSearchTerms(rawFilter)
             : (rawFilter ? [rawFilter] : []);
@@ -1096,6 +1105,7 @@ Object.assign(UI, {
                 activeEntryIdx: -1,
                 activeCardEl: null
             };
+            anchorEl.classList.add('search-preview-anchor');
 
             const savedIdx = UI._searchPreviewLastIndexByNote.get(previewKey);
             const initialIdx = (typeof savedIdx === 'number' && savedIdx >= 0 && savedIdx < matchEntries.length)
@@ -1146,6 +1156,7 @@ Object.assign(UI, {
                 anchorEl,
                 tooltip
             };
+            anchorEl.classList.add('search-preview-anchor');
         }
     },
 

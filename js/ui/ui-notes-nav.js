@@ -9,6 +9,7 @@
  * con scroll condizionale solo se il record risultasse fuori dall'area visibile (stili in css/advanced-table.css).
  * HISTORY & HIERARCHY CONTEXT MENU: Pressione prolungata (con drag-and-release) e tasto destro su Indietro,
  * Avanti e Livello Superiore per saltare direttamente a qualsiasi nota nella cronologia o nella gerarchia.
+ * Preservazione dello storico Undo/Redo della nota corrente in LRU al ritorno alla Dashboard (goHome).
  */
 
 Object.assign(UI, {
@@ -328,7 +329,13 @@ Object.assign(UI, {
                 if (typeof Editor !== 'undefined' && AppState.isEditMode && typeof Editor.syncCurrentNoteFromDOM === 'function') {
                     Editor.syncCurrentNoteFromDOM();
                 }
-                Editor.clearHistory();
+            }
+            if (typeof Editor !== 'undefined') {
+                if (typeof Editor.switchNoteHistory === 'function') {
+                    Editor.switchNoteHistory(AppState.currentNoteId, null);
+                } else {
+                    Editor.clearHistory();
+                }
             }
             if (typeof Store !== 'undefined' && currentNote && (currentNote._isDirty || Store.isDirty)) {
                 Store.triggerAutoSave(true);

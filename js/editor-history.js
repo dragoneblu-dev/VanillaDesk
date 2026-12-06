@@ -19,10 +19,13 @@
  * dagli snapshot e azzeramento selettore TableManager.Selection al ripristino per garantire il funzionamento perfetto di Ctrl+Z e Ctrl+Y.
  * Preservazione assoluta della selezione attiva per comandi di formattazione (B, I, Colori)
  * e neutralizzazione del fallback a riga 1 mediante ancoraggio al blocco corrente su ripristino Undo.
+ * Storico multi-nota LRU (_historyCache, max 5 note modificate) con strip dei data-b64-state dei widget autonomi (database, pivot, journal, buttonbar) al cambio nota per garantire integrità Cross-DB e minimo consumo RAM.
  */
 Object.assign(Editor, {
     undoStack: [],
     redoStack: [],
+    _historyCache: new Map(),
+    MAX_CACHED_NOTES: 4,
     isTyping: false,
     typingTimer: null,
 
@@ -60,11 +63,79 @@ Object.assign(Editor, {
         }
     },
 
-    clearHistory: () => {
+    clearHistory: (clearAll = false) => {
         Editor.undoStack = [];
         Editor.redoStack = [];
         Editor.isTyping = false;
         clearTimeout(Editor.typingTimer);
+        if (Editor._b64Cache) Editor._b64Cache.clear();
+        if (clearAll && Editor._historyCache) Editor._historyCache.clear();
+        Editor.updateUndoRedoUI();
+    },
+
+    clearAllHistory: () => {
+        Editor.clearHistory(true);
+    },
+
+    invalidateNoteHistory: (noteId) => {
+        if (!noteId) return;
+        if (Editor._historyCache) Editor._historyCache.delete(noteId);
+        if (typeof AppState !== 'undefined' && AppState.currentNoteId === noteId) {
+            Editor.clearHistory(false);
+        }
+    },
+
+    _stripAutonomousWidgetStates: (html) => {
+        if (!html || typeof html !== 'string' || !html.includes('data-b64-state')) return html;
+        const tempDiv = document.createElement('div');
+        tempDiv.innerHTML = html;
+        let changed = false;
+        tempDiv.querySelectorAll('[data-b64-state]').forEach(el => {
+            const wType = el.getAttribute('data-widget-type');
+            const isCodeOrCols = wType === 'code' || wType === 'columns' ||
+                el.classList.contains('code-wrapper') || el.classList.contains('widget-type-columns');
+            if (!isCodeOrCols) {
+                el.removeAttribute('data-b64-state');
+                changed = true;
+            }
+        });
+        return changed ? tempDiv.innerHTML : html;
+    },
+
+    switchNoteHistory: (oldNoteId, newNoteId) => {
+        if (oldNoteId && oldNoteId === newNoteId) return;
+
+        Editor.isTyping = false;
+        clearTimeout(Editor.typingTimer);
+
+        if (oldNoteId && (Editor.undoStack.length > 0 || Editor.redoStack.length > 0)) {
+            const sanitizedUndo = Editor.undoStack.map(Editor._stripAutonomousWidgetStates);
+            const sanitizedRedo = Editor.redoStack.map(Editor._stripAutonomousWidgetStates);
+
+            if (Editor._historyCache.has(oldNoteId)) {
+                Editor._historyCache.delete(oldNoteId);
+            }
+            Editor._historyCache.set(oldNoteId, {
+                undoStack: sanitizedUndo,
+                redoStack: sanitizedRedo
+            });
+
+            while (Editor._historyCache.size > Editor.MAX_CACHED_NOTES) {
+                const oldestKey = Editor._historyCache.keys().next().value;
+                Editor._historyCache.delete(oldestKey);
+            }
+        }
+
+        if (newNoteId && Editor._historyCache.has(newNoteId)) {
+            const cached = Editor._historyCache.get(newNoteId);
+            Editor._historyCache.delete(newNoteId);
+            Editor.undoStack = cached.undoStack || [];
+            Editor.redoStack = cached.redoStack || [];
+        } else {
+            Editor.undoStack = [];
+            Editor.redoStack = [];
+        }
+
         if (Editor._b64Cache) Editor._b64Cache.clear();
         Editor.updateUndoRedoUI();
     },
@@ -430,6 +501,15 @@ Object.assign(Editor, {
                     }
                 } catch(e) {}
                 wrapper.removeAttribute('data-b64-state');
+            }
+        });
+
+        // Rimuove eventuali gusci di widget autonomi privi sia di data-b64-state sia di stato in AppState.databases (es. eliminati dopo il cambio nota)
+        tempDiv.querySelectorAll('[data-widget-type="database"], [data-widget-type="pivot"], [data-widget-type="journal"], [data-widget-type="buttonbar"], .adv-table-wrapper, .adv-journal-wrapper, .adv-action-button-wrapper').forEach(wrapper => {
+            if (!wrapper.id) return;
+            const trueId = wrapper.id.split('_cited_')[0];
+            if (!AppState.databases || !AppState.databases[trueId]) {
+                wrapper.remove();
             }
         });
 

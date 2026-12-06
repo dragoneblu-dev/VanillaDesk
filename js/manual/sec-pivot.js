@@ -1,3 +1,4 @@
+/* DOC UPDATE: Aggiunte opzioni Serie Temporali, ordinamento categorie, Top-N, Scala 100%, palette Select, anteprima live (Applica) e rimozione dimensioni in px obsolete. */
 Manual.registerSection(
     'sec-7',
     '7. Tabelle Pivot e Grafici (Dashboard Analitiche)',
@@ -8,8 +9,8 @@ Manual.registerSection(
     <h4>A. Come creare una Vista Analitica</h4>
     <ol>
         <li>Apri il menu "Blocchi" e inserisci <b>"Vista / Pivot / Grafico"</b>.</li>
-        <li>Dal menu a tendina, scegli il Database originale che vuoi analizzare.</li>
-        <li>Clicca sul grande pulsante arancione <b>"Crea Tabella Pivot / Grafico"</b> per aprire il costruttore (Builder).</li>
+        <li>Seleziona il Database originale dall'elenco ricercabile (Step 1).</li>
+        <li>Nella sezione inferiore <b>Vista Analitica</b> scegli subito se avviare una <b>"Tabella Pivot"</b> (griglia aggregata) oppure un <b>"Grafico Visivo"</b> (barre, torta, linee) per aprire il costruttore (Builder).</li>
     </ol>
 
     <h4>B. I Raggruppamenti (Asse X)</h4>
@@ -30,18 +31,19 @@ Manual.registerSection(
     </ul>
 
     <h4>D. Visualizzazione: Tabella vs Grafici</h4>
-    <p>In fondo al costruttore, puoi decidere come mostrare i risultati:</p>
+    <p>In fondo al costruttore puoi usare il pulsante <b>"Applica"</b> per vedere l'anteprima dal vivo sul documento prima di confermare con Salva (premendo Annulla ogni modifica temporanea viene annullata):</p>
     <ol>
-        <li><b>🔲 Tabella Pivot:</b> Mostra i dati come una classica griglia. Puoi ridimensionare le colonne, cliccare sulle intestazioni per ordinare i totali (es. dal più alto al più basso) e persino applicare <b>Filtri e Colorazioni Condizionali</b> direttamente sulla Pivot!</li>
+        <li><b>🔲 Tabella Pivot:</b> Mostra i dati come una classica griglia. Puoi ridimensionare le colonne, cliccare due volte sulle intestazioni per ordinare i totali (es. dal più alto al più basso) e persino applicare <b>Filtri e Colorazioni Condizionali</b> direttamente sulla Pivot!</li>
         <li><b>📊 Grafico Visivo:</b> L'app genera un grafico interattivo (Chart.js) personalizzabile.
             <ul>
                 <li><b>Tipi di Grafico:</b> A Barre, Barre Orizzontali, Linea, Ciambella (Doughnut) o Torta (Pie).</li>
-                <li><b>Altezza del Blocco Grafico (3 Dimensioni):</b> Puoi configurare l'altezza del riquadro scegliendo tra <i>Piccola (200px)</i> per dashboard compatte, <i>Media (320px)</i> standard, o <i>Grande (480px)</i> per grafici complessi o con molte etichette.</li>
-                <li><b>Palette Cromatiche:</b> Puoi scegliere tra temi automatici: <i>Predefinita, Pastello, Vibrante, Oceano, Tramonto</i>.</li>
+                <li><b>Serie Temporali Continue:</b> Se il primo raggruppamento è una colonna <i>Data</i> (su Barre o Linee), compaiono le opzioni per raggruppare per <i>Giorno / Settimana / Mese</i>, scegliere la finestra temporale (tutto l'intervallo, ultimi 30/90/365 giorni, anno corrente) e mostrare i periodi vuoti su asse continuo.</li>
+                <li><b>Altezza del Blocco Grafico (3 Dimensioni):</b> Puoi configurare l'altezza del riquadro scegliendo tra <i>Piccola (Compatta)</i> per dashboard dense, <i>Media (Standard)</i> o <i>Grande (Estesa)</i> per grafici complessi o con molte etichette.</li>
+                <li><b>Palette Cromatiche:</b> Puoi scegliere tra temi automatici (<i>Predefinita, Pastello, Vibrante, Oceano, Tramonto</i>) oppure ereditare i colori direttamente dalle opzioni della colonna <i>Select</i> usata nei gruppi.</li>
                 <li><b>Opzioni Strutturali Avanzate:</b> 
-                    <br>- <b>Raggruppa a blocchi (Stacking):</b> Se hai configurato esattamente <i>due raggruppamenti</i> (Asse X), il grafico a barre impilerà i valori del secondo gruppo sopra quelli del primo.
-                    <br>- <b>Etichette Dati (Data Labels):</b> Puoi attivare la spunta per sovrimprimere i valori calcolati direttamente in cima alla barra o dentro la fetta di torta per una lettura più immediata senza passare il mouse.
-                    <br>- <b>Totale al Centro:</b> Sui grafici a Ciambella, puoi attivare una spunta per calcolare la grande Somma Globale di tutte le fette e piazzarla a caratteri cubitali nel buco centrale del grafico!</li>
+                    <br>- <b>Raggruppa a blocchi (Stacking) e Scala 100%:</b> Se hai configurato <i>due raggruppamenti</i> (Asse X), il grafico a barre impila i valori del secondo gruppo sopra quelli del primo, con opzione per normalizzare le barre in percentuale (Scala 100%).
+                    <br>- <b>Ordinamento, Limite Top-N e Asse Zero:</b> Puoi ordinare le categorie (Predefinito, Decrescente, Crescente), limitare il grafico ai primi <i>Top 5 / 8 / 10 / 12 + Altri</i> e scegliere se far partire l'asse dei valori da zero.
+                    <br>- <b>Etichette Dati e Legenda:</b> Puoi mostrare i valori direttamente sul grafico, scegliere la posizione della legenda (Basso, Destra, Sinistra, Nascosta) e attivare il <b>Totale al Centro</b> nei grafici a Ciambella.</li>
             </ul>
         </li>
     </ol>`

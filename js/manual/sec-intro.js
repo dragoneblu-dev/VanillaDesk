@@ -1,12 +1,14 @@
-/* FIX SHORTCUT: Corretta scorciatoia ricerca sidebar da Ctrl+P a Ctrl+F. */
+/* FIX SHORTCUT: Corretta scorciatoia ricerca sidebar da Ctrl+P a Ctrl+F.
+ * DOC UPDATE: Aggiunti menu cronologia/gerarchia su pressione prolungata/tasto destro e pillole estese sidebar.
+ */
 Manual.registerSection(
     'sec-1',
     '1. Interfaccia, Minimappa, Drawer e Navigazione',
     `<p>L'applicazione è strutturata per farti concentrare sui contenuti, mantenendo l'ordine gerarchico sempre a portata di mano e fornendo strumenti di layout pensati per massimizzare la produttività.</p>
     <ul>
-        <li><b>L'Albero delle Note (Sidebar):</b> Sulla sinistra troverai tutte le tue note. Puoi creare infiniti livelli di "sotto-note". Clicca sul simbolo <b>+</b> accanto a una nota per creare immediatamente una nota figlia. L'albero supporta il <b>Drag & Drop</b> strutturale: trascina e rilascia per riordinare le note. Premendo <kbd>Ctrl + F</kbd> da qualsiasi punto dell'app, la sidebar si apre automaticamente e focalizza la barra di ricerca.</li>
+        <li><b>L'Albero delle Note (Sidebar):</b> Sulla sinistra troverai tutte le tue note. Puoi creare infiniti livelli di "sotto-note". Clicca sul simbolo <b>+</b> accanto a una nota per creare immediatamente una nota figlia. L'albero supporta il <b>Drag & Drop</b> strutturale: trascina e rilascia per riordinare le note. Passando il mouse su titoli molto lunghi e troncati, una pillola estesa in sovraimpressione mostra il nome completo senza dover allargare la barra. Premendo <kbd>Ctrl + F</kbd> da qualsiasi punto dell'app, la sidebar si apre automaticamente e focalizza la barra di ricerca.</li>
 
-        <li><b>Navigazione Cronologica e Gerarchica:</b> Nella barra superiore sono presenti i pulsanti <b>Indietro</b> (<kbd>Alt + ←</kbd>), <b>Avanti</b> (<kbd>Alt + →</kbd>) per muoverti nello storico delle note visitate, e <b>Livello Superiore</b> per risalire rapidamente alla nota genitore o al database di origine di una Pagina Record. Cliccando sul nome del Workspace o della Nota nell'intestazione, tornerai alla <b>Dashboard Home</b> (dove puoi organizzare Citazioni Live tramite Drag & Drop e consultare le statistiche globali del Workspace).</li>
+        <li><b>Navigazione Cronologica e Gerarchica:</b> Nella barra superiore sono presenti i pulsanti <b>Indietro</b> (<kbd>Alt + ←</kbd>), <b>Avanti</b> (<kbd>Alt + →</kbd>) per muoverti nello storico delle note visitate (ricordando anche il capitolo in lettura), e <b>Livello Superiore</b> per risalire rapidamente alla nota genitore o al database di origine di una Pagina Record. Tenendo premuto o cliccando con il <b>tasto destro</b> su queste tre frecce si apre il menu rapido per saltare direttamente a qualsiasi nota nella cronologia o nella gerarchia. Cliccando sul nome del Workspace o della Nota nell'intestazione, tornerai alla <b>Dashboard Home</b> (dove puoi organizzare Citazioni Live tramite Drag & Drop e consultare le statistiche globali del Workspace).</li>
 
         <li><b>Software Multilingua:</b> VanillaDesk supporta nativamente 4 lingue (Italiano, Inglese, Spagnolo e Tedesco). Puoi cambiare lingua dal menu principale (☰) sotto <i>"Personalizza ➔ Lingua / Language"</i>.</li>
         
@@ -17,7 +19,7 @@ Manual.registerSection(
             <ul style="margin-top:5px; margin-bottom:5px;">
                 <li><b>Dock Destra/Sinistra:</b> Cliccando sull'icona delle frecce nell'intestazione del pannello, puoi sganciarlo e incollarlo sul lato destro o sinistro dello schermo, togliendolo da eventuali aree della tabella che ti serve leggere. L'app ricorderà la tua scelta.</li>
                 <li><b>Modalità X-Ray / Ghost Mode (👁️):</b> Hai bisogno di copiare un testo o leggere una cella della tabella che si trova <b>esattamente</b> dietro al pannello che stai compilando? Clicca sull'icona dell'Occhio: il pannello svanirà temporaneamente diventando intangibile, lasciando galleggiare solo l'intestazione. Fai ciò che devi fare nell'editor sottostante, poi riclicca l'occhio per far riapparire il tuo modulo intatto!</li>
-                <li><b>Storico Nidificato (←):</b> Se da dentro il pannello apri un sottomenu o un'altra vista (es. apri un record, e da lì apri la scheda di un record collegato), apparirà una freccia indietro. Cliccandola tornerai al pannello precedente senza perdere ciò che stavi digitando.</li>
+                <li><b>Storico Nidificato (←) e Salvataggio Rapido:</b> Se da dentro il pannello apri un sottomenu o un'altra vista (es. apri un record, e da lì apri la scheda di un record collegato), apparirà una freccia indietro. Cliccandola tornerai al pannello precedente senza perdere ciò che stavi digitando. Premendo <kbd>Ctrl + Invio</kbd> confermi e chiudi rapidamente il pannello.</li>
             </ul>
         </li>
 
@@ -31,7 +33,7 @@ Manual.registerSection(
 
         <li><b>Modelli (Templates):</b> Scrivi spesso lo stesso tipo di documento (es. Verbali o Schede)? Crea la struttura una volta, apri il menu delle opzioni della nota (⋮) in alto a destra e scegli <b>"Salva come Template Locale"</b>. La prossima volta che creerai una nota vuota, ti verrà proposto di applicarlo con un solo click (incluse eventuali proprietà e tag di pagina).</li>
         
-        <li><b>Impostazioni di Editazione:</b> Dal menu principale (☰), puoi attivare l'<b>Edit Continuo</b> (navigando da una nota all'altra, l'editor resterà in modalità scrittura; ora attivo di default alla creazione di un nuovo workspace) o disabilitare l'andata a capo automatica (<b>No Word Wrap</b>).</li>
+        <li><b>Impostazioni di Editazione:</b> Dal menu principale (☰), puoi attivare l'<b>Edit Continuo</b> (navigando da una nota all'altra, l'editor resterà in modalità scrittura; attivo di default alla creazione di un nuovo workspace) o disabilitare l'andata a capo automatica (<b>No Word Wrap</b>).</li>
         
         <li><b>Sommario Dinamico (TOC):</b> Se all'interno di una nota scrivi dei titoli (H1, H2 o H3), questi appariranno automaticamente sotto il nome della nota nell'albero di sinistra. Cliccandoci, la pagina scorrerà in quel punto. Il TOC integra uno "Scroll Spy": mentre leggi, il titolo corrente nell'albero si illuminerà.</li>
     </ul>`

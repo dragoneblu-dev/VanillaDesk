@@ -1,3 +1,7 @@
+/* Stili principali VanillaDesk.
+ * Aggiunto stato .search-preview-anchor per evidenziare la riga sidebar (nota/TOC) e invertire i colori della pillola conteggio durante l'anteprima risultati.
+ */
+
 /* --- INTEGRAZIONE FONT CUSTOM LOCALE --- */
 @font-face {
     font-family: 'EasyReading PRO';
@@ -524,6 +528,13 @@ aside.collapsed {
     box-sizing: border-box;
 }
 
+.node-content.search-preview-anchor .search-match-count,
+.toc-node.search-preview-anchor .toc-match-pill {
+    background: var(--accent-color);
+    color: var(--accent-color-tx);
+    border-color: var(--accent-color);
+}
+
 /* --- NUOVE TABS SIDEBAR (NOTION STYLE) --- */
 .sidebar-tabs-container {
     display: flex;
@@ -643,7 +654,8 @@ aside.collapsed {
     position: relative;
 }
 
-.node-content:hover {
+.node-content:hover,
+.node-content.search-preview-anchor {
     background: var(--item-hover);
 }
 
@@ -847,7 +859,8 @@ aside.collapsed {
     gap: 4px;
 }
 
-.toc-node:hover {
+.toc-node:hover,
+.toc-node.search-preview-anchor {
     background: var(--item-hover);
     color: var(--accent-color);
 }

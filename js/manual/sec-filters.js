@@ -1,15 +1,20 @@
-/* FIX SHORTCUT: Corretta scorciatoia ricerca sidebar da Ctrl+P a Ctrl+F. */
+/* FIX SHORTCUT: Corretta scorciatoia ricerca sidebar da Ctrl+P a Ctrl+F.
+ * DOC UPDATE: Corretta sintassi ricerca rapida (spazio = AND, "..." per spazi esatti; ; riservato ai filtri colonna),
+ * aggiunti storico 10 ricerche, selettore di ambito multi-termine e anteprima interattiva in sidebar.
+ */
 Manual.registerSection(
     'sec-6',
     '6. Ricerca, Filtri, Tag Globali e Paginazione',
     `<p>L'applicazione distingue tra la ricerca generale (usata per trovare le Note e filtrare tramite metadati globali) e la manipolazione analitica dei database tramite le condizioni WHERE.</p>
     
-    <h4>Ricerca Globale e Autocompletamento Tag (Sidebar)</h4>
-    <p>La barra di ricerca in alto a sinistra (<i>"Cerca testo o digita #tag..."</i>, apribile rapidamente con <kbd>Ctrl + F</kbd>) scandaglia l'intero spazio di lavoro. Cerca le parole in tempo reale (a partire da 2 caratteri, oppure 1 premendo <kbd>Invio</kbd>) sia nei titoli che nei contenuti, <b>inclusi tutti i campi dei database, i testi degli appunti nascosti (Footnotes), i blocchi di codice e i diari</b>.</p>
+    <h4>Ricerca Globale, Storico e Anteprima Risultati (Sidebar)</h4>
+    <p>La barra di ricerca in alto a sinistra (<i>"Cerca testo o digita #tag..."</i>, apribile rapidamente con <kbd>Ctrl + F</kbd>) scandaglia l'intero spazio di lavoro. Cerca le parole in tempo reale (a partire da 2 caratteri, oppure 1 premendo <kbd>Invio</kbd>) sia nei titoli che nei contenuti, <b>inclusi tutti i campi dei database, i testi degli appunti nascosti (Footnotes), le descrizioni delle immagini, i link, i blocchi di codice e i diari</b>.</p>
 
     <ul>
-        <li><b>Contatore Risultati a 2 Cifre:</b> Nel campo di ricerca il contatore indica con precisione <code>attuale/totale</code> della nota aperta (es. <code>1/3</code>, oppure <code>0/0</code> se non vi sono riscontri nella nota corrente).</li>
-        <li><b>Pillole Occorrenze per Singola Nota:</b> Accanto al nome di ciascuna nota che contiene il testo cercato compare una piccola pillola colorata con il numero di corrispondenze trovate (es. <code>[5]</code>), consentendo di valutare immediatamente dove risiedono le informazioni. Il colore della pillola si adatta dinamicamente a qualunque tema attivo.</li>
+        <li><b>Ricerca Multi-Termine e Ambito:</b> Separando più parole con uno spazio (es. <code>fattura acme</code>) cerchi in logica AND; racchiudendo tra doppie virgolette <code>"..."</code> cerchi la frase esatta con gli spazi (usa <code>\\"</code> per includere apici). Quando inserisci più termini, compaiono i selettori di ambito: <i>Stesso paragrafo</i>, <i>Stesso capitolo</i> o <i>Tutta la nota</i>.</li>
+        <li><b>Storico delle Ricerche:</b> Cliccando o premendo <kbd>↓</kbd> nella barra di ricerca vuota, appare l'elenco delle ultime 10 ricerche effettuate, navigabile con le frecce e richiamabile con <kbd>Invio</kbd>.</li>
+        <li><b>Anteprima Interattiva dei Risultati:</b> Passando il mouse sopra una nota o un capitolo del sommario (TOC) che contiene riscontri, si apre lateralmente il pannello di anteprima con i singoli estratti evidenziati (la riga e la relativa pillola numerica restano evidenziate nella sidebar per non perdere il riferimento). Puoi scorrere tra le pagine/occorrenze con la rotella del mouse (o <kbd>Alt + Rotella</kbd>) e cliccare su una card per saltare esattamente a quel punto nella nota.</li>
+        <li><b>Contatore Risultati e Pillole Occorrenze:</b> Nel campo di ricerca il contatore indica <code>attuale/totale</code> nella nota aperta, mentre accanto a ciascuna nota e capitolo nella sidebar compare la pillola con il numero di corrispondenze trovate.</li>
         <li><b>Hashtag Cliccabili nel Testo:</b> Scrivendo un <code>#tag</code> nel corpo della nota, questo viene evidenziato automaticamente. In modalità lettura puoi cliccarlo direttamente (oppure usare <kbd>Ctrl + Click</kbd> in modalità modifica) per filtrare all'istante l'albero laterale.</li>
         <li><b>Reset Istantaneo con la Croce (✕) o <kbd>ESC</kbd>:</b> Cliccando sulla ✕ o premendo <kbd>ESC</kbd>, tutte le evidenziazioni gialle vengono rimosse all'istante dall'editor della nota aperta.</li>
     </ul>
@@ -52,7 +57,7 @@ Manual.registerSection(
     <hr style="border: 0; border-top: 1px dashed var(--border-color); margin: 30px 0;">
 
     <h4>Ricerca Rapida e Filtri Database (Sulle singole Tabelle)</h4>
-    <p>Nell'intestazione di ogni Database trovi l'icona della <b>Lente (🔍)</b> per attivare la barra di <b>Ricerca Rapida Universale</b> (cerca istantaneamente su tutti i campi della riga; puoi separare più parole con <code>;</code> per combinarle in logica AND). I tasti "Filtra" e "Viste Salvate" permettono invece di filtrare per singola colonna usando operatori logici e matematici. Cliccando sull'icona a imbuto aprirai l'impostazione dei filtri attuali, mentre l'icona a segnalibro ti permetterà di salvare quelle configurazioni e richiamarle in seguito (Viste Personalizzate).</p>
+    <p>Nell'intestazione di ogni Database trovi l'icona della <b>Lente (🔍)</b> per attivare la barra di <b>Ricerca Rapida Universale</b> (cerca su tutti i campi della riga: lo spazio combina i termini in logica AND, mentre <code>"..."</code> cerca spazi esatti). I tasti "Filtra" e "Viste Salvate" permettono invece di filtrare per singola colonna usando operatori logici, matematici o più termini separati da <code>;</code> (in OR). Cliccando sull'icona a imbuto aprirai l'impostazione dei filtri attuali, mentre l'icona a segnalibro ti permetterà di salvare quelle configurazioni e richiamarle in seguito (Viste Personalizzate).</p>
     
     <div style="background: rgba(0,0,0,0.03); padding: 15px; border-radius: 6px; border: 1px solid var(--border-color); margin-bottom: 20px;">
         <ul style="list-style-type: none; padding-left: 0; margin: 0;">

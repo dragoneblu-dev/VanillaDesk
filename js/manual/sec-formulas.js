@@ -3,12 +3,13 @@
  * Sezione 8 del Manuale d'Uso: Motore delle Formule (Sintassi, Funzioni e Pattern).
  * Arricchita con spiegazioni approfondite, riferimenti cross-database e
  * i 20 esempi canonici di risoluzione.
+ * DOC UPDATE: Aggiunto riepilogo delle funzioni native integrate, feedback errori (#VALORE!) e aggiornamento automatico su rinomina.
  */
 
 Manual.registerSection(
     'sec-8',
     '8. Le Formule (I 20 Esempi Pratici e Funzioni Avanzate)',
-    `<p id="sec-8">Le colonne di tipo <b>Formula (∑)</b> trasformano il database in un ambiente di programmazione reattivo. Ogni formula viene valutata in una sandbox Javascript sicura che risolve automaticamente le dipendenze topologiche tra colonne calcolate.</p>
+    `<p id="sec-8">Le colonne di tipo <b>Formula (∑)</b> trasformano il database in un ambiente di programmazione reattivo. Ogni formula viene valutata in una sandbox Javascript sicura che risolve automaticamente le dipendenze topologiche tra colonne calcolate, mostra errori espliciti (<code>⚠️ #VALORE!</code> con dettaglio al passaggio del mouse) e si aggiorna in automatico quando rinomini una colonna o un database.</p>
 
     <div style="background: rgba(234, 179, 8, 0.1); border-left: 4px solid #eab308; padding: 12px 16px; margin: 15px 0; border-radius: 6px; font-size: 0.88rem; line-height:1.5;">
         <b>⚠️ Regola Fondamentale: Distinzione Maiuscole/Minuscole (Case-Sensitive)</b><br>
@@ -21,6 +22,13 @@ Manual.registerSection(
         <li><code>righe</code>: È un array contenente tutti i record del database corrente (utile per calcolare somme complessive, massimi o medie percentuali rispetto al totale).</li>
         <li><code>tabella["Nome Altro DB"]</code>: Consente di interrogare in tempo reale qualsiasi altro database dello spazio di lavoro, restituendo l'array delle sue righe per eseguire ricerche e filtri incrociati.</li>
         <li><code>origine</code>: Nei pulsanti Macro interni a una colonna, rappresenta i dati della riga esatta in cui è stato premuto il pulsante.</li>
+    </ul>
+
+    <h4>Funzioni di Sistema Integrate</h4>
+    <ul>
+        <li><b>Logica e Aggregazione:</b> <code>SE(cond, vero, falso)</code>, <code>SOMMA(...)</code>, <code>MEDIA(...)</code>, <code>CERCA(array, colRicerca, val, colRitorno)</code>, <code>CONTA(array, col, val)</code>, <code>UNISCI(...)</code>.</li>
+        <li><b>Date e Orari:</b> <code>OGGI()</code>, <code>ADESSO()</code>, <code>DATA_DIFF(fine, inizio, "giorni/ore/minuti/secondi/mesi/anni")</code>, <code>DATA_AGGIUNGI(data, qta, unita)</code>, <code>ANNO(d)</code>, <code>MESE(d)</code>, <code>GIORNO(d)</code>, <code>GIORNO_SETTIMANA(d)</code>, <code>ORA(d)</code>, <code>MINUTO(d)</code>.</li>
+        <li><b>Gerarchia Note:</b> <code>NOTA_CORRENTE()</code>, <code>PADRE(id)</code>, <code>FIGLI(id)</code>, <code>PROPRIETA(id, "Campo")</code>.</li>
     </ul>
 
     <h4 id="sec-8-ai-prompt">Assistente IA & Prompt Generator</h4>

@@ -15,6 +15,7 @@
  * Memorizzazione e innesco dell'evidenziazione temporanea sulla riga quando si torna indietro da una record note.
  * Normalizzazione degli spazi multipli nel titolo differita su blur per evitare salti del cursore durante la digitazione.
  * Parametrizzazione di UI.deleteNote(noteId) per supportare l'eliminazione diretta dalla sidebar senza cambiare la nota aperta.
+ * Transizione storico multi-nota LRU tramite Editor.switchNoteHistory in addNote/selectNote e invalidazione su aggiornamento esterno da disco.
  */
 
 Object.assign(UI, {
@@ -49,7 +50,6 @@ Object.assign(UI, {
                     Editor.syncCurrentNoteFromDOM();
                 }
             }
-            if (typeof Editor !== 'undefined') Editor.clearHistory();
             if (typeof Store !== 'undefined' && currentNote && (currentNote._isDirty || Store.isDirty)) {
                 Store.triggerAutoSave(false);
             }
@@ -169,10 +169,12 @@ Object.assign(UI, {
         const tc = document.getElementById('treeContainer');
         if (tc) tc.classList.remove('drag-over-root');
 
-        if (AppState.currentNoteId && AppState.currentNoteId !== id) {
+        const prevNoteId = AppState.currentNoteId;
+
+        if (prevNoteId && prevNoteId !== id) {
             clearTimeout(UI.updateCurrentNoteTimer);
             const scrollArea = document.querySelector('.editor-scroll-content');
-            const currentNote = Store.getNote(AppState.currentNoteId);
+            const currentNote = Store.getNote(prevNoteId);
             
             if (currentNote) {
                 if (scrollArea) currentNote._lastScroll = scrollArea.scrollTop;
@@ -196,7 +198,6 @@ Object.assign(UI, {
             }
             
             // Salvataggio della nota precedente SOLO SE vi sono modifiche reali in sospeso
-            if (typeof Editor !== 'undefined') Editor.clearHistory();
             if (typeof Store !== 'undefined' && currentNote && (currentNote._isDirty || Store.isDirty)) {
                 Store.triggerAutoSave(false);
             }
@@ -221,7 +222,11 @@ Object.assign(UI, {
         if (contextBtn) contextBtn.style.display = 'none';
 
         if (typeof Editor !== 'undefined') {
-            Editor.clearHistory();
+            if (typeof Editor.switchNoteHistory === 'function') {
+                Editor.switchNoteHistory(prevNoteId, id);
+            } else {
+                Editor.clearHistory();
+            }
         }
 
         let note = Store.getNote(id);
@@ -261,6 +266,9 @@ Object.assign(UI, {
         if ((AppState.workspaceHandle !== null || AppState.storageMode === 'idb') && !note._isDraft) {
             const syncRes = await Store.syncNoteFromDisk(id);
             if (syncRes.status === 'deleted') {
+                if (typeof Editor !== 'undefined' && typeof Editor.invalidateNoteHistory === 'function') {
+                    Editor.invalidateNoteHistory(id);
+                }
                 const idx = AppState.notes.findIndex(n => n.id === id);
                 if (idx > -1) AppState.notes.splice(idx, 1);
                 if (typeof AdvancedTable !== 'undefined' && AdvancedTable.deleteSystemPropertiesRow) {
@@ -277,6 +285,11 @@ Object.assign(UI, {
                 return;
             } else if (syncRes.status === 'success' && syncRes.note) {
                 if (!note._isDirty) {
+                    if (syncRes.note.revId && note.revId && syncRes.note.revId !== note.revId) {
+                        if (typeof Editor !== 'undefined' && typeof Editor.invalidateNoteHistory === 'function') {
+                            Editor.invalidateNoteHistory(id);
+                        }
+                    }
                     const currentExpanded = note.expanded;
                     const currentTocCollapsed = note._tocCollapsed;
                     const currentLastScroll = note._lastScroll;

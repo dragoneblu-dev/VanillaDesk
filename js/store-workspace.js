@@ -18,6 +18,7 @@
  * FEAT DUAL STORAGE ENGINE (IDB & FSAA): Supporto trasparente per il salvataggio di asset e note sia su disco sia in IndexedDB.
  * ZERO OVERHEAD: Nessun accesso o scrittura su IndexedDB durante il lavoro su Hard Disk.
  * CLEAN I18N CALLS: Chiamate dirette a I18n.t() senza controlli ternari o stringhe di fallback duplicate.
+ * Azzeramento completo dello storico multi-nota (Editor.clearAllHistory) al cambio/creazione Workspace su disco e invalidazione su sync multi-scheda (BroadcastChannel).
  */
 
 Object.assign(Store, {
@@ -914,6 +915,10 @@ Object.assign(Store, {
         try {
             const dirHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
 
+            if (typeof Editor !== 'undefined' && typeof Editor.clearAllHistory === 'function') {
+                Editor.clearAllHistory();
+            }
+
             AppState.storageMode = 'fsaa';
             localStorage.setItem('vanilladesk_storage_mode', 'fsaa');
             localStorage.removeItem('vanilladesk_active_idb_ws');
@@ -1079,7 +1084,8 @@ Object.assign(Store, {
             const shouldReset = forceFresh || isSwitchingFromExistingWorkspace || !hadExistingNotesInRAM;
 
             if (shouldReset) {
-                Editor.clearHistory();
+                if (typeof Editor.clearAllHistory === 'function') Editor.clearAllHistory();
+                else Editor.clearHistory();
                 Editor.imageCache = {};
                 Editor.audioCache = {};
                 AppState.notes = []; 
@@ -1395,6 +1401,9 @@ if (typeof BroadcastChannel !== 'undefined') {
                         const existingNote = Store.getNote(noteId);
                         if (existingNote) {
                             if (!existingNote._isDirty) {
+                                if (typeof Editor !== 'undefined' && typeof Editor.invalidateNoteHistory === 'function') {
+                                    Editor.invalidateNoteHistory(noteId);
+                                }
                                 const curExp = existingNote.expanded;
                                 const curToc = existingNote._tocCollapsed;
                                 const curScroll = existingNote._lastScroll;
@@ -1410,6 +1419,9 @@ if (typeof BroadcastChannel !== 'undefined') {
                             AppState.notes.push(syncRes.note);
                         }
                     } else if (syncRes.status === 'deleted') {
+                        if (typeof Editor !== 'undefined' && typeof Editor.invalidateNoteHistory === 'function') {
+                            Editor.invalidateNoteHistory(noteId);
+                        }
                         const idx = AppState.notes.findIndex(n => n.id === noteId);
                         if (idx > -1) AppState.notes.splice(idx, 1);
                         if (typeof AdvancedTable !== 'undefined' && AdvancedTable.deleteSystemPropertiesRow) {
@@ -1425,6 +1437,9 @@ if (typeof BroadcastChannel !== 'undefined') {
                     if (currentNote && !currentNote._isDirty) {
                         const syncRes = await Store.syncNoteFromDisk(noteId);
                         if (syncRes.status === 'success' && syncRes.note) {
+                            if (typeof Editor !== 'undefined' && typeof Editor.invalidateNoteHistory === 'function') {
+                                Editor.invalidateNoteHistory(noteId);
+                            }
                             const curExp = currentNote.expanded;
                             const curToc = currentNote._tocCollapsed;
                             const curScroll = currentNote._lastScroll;
@@ -1455,6 +1470,9 @@ if (typeof BroadcastChannel !== 'undefined') {
                                 UI.renderTree();
                             }
                         } else if (syncRes.status === 'deleted') {
+                            if (typeof Editor !== 'undefined' && typeof Editor.invalidateNoteHistory === 'function') {
+                                Editor.invalidateNoteHistory(noteId);
+                            }
                             const idx = AppState.notes.findIndex(n => n.id === noteId);
                             if (idx > -1) AppState.notes.splice(idx, 1);
                             if (typeof AdvancedTable !== 'undefined' && AdvancedTable.deleteSystemPropertiesRow) {

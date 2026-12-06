@@ -4,7 +4,7 @@
  * Colori delle palette letti dinamicamente dalle variabili CSS definite in variables.css (con fallback espliciti)
  * e supporto alla palette Select con assegnazione univoca anti-duplicazione per opzioni prive di colore esplicito.
  * Layout della Torta/Ciambella con marginazione dinamica, Flexbox affiancato, anti-collisione etichette per rilevanza,
- * adattamento del bordo spicchi ad alta densità e auto-scaling del totale centrale (centerText) basato su innerRadius.
+ * adattamento del bordo spicchi ad alta densità e auto-scaling del valore centrale (centerText) basato su innerRadius e tipo di metrica (sum/count/avg/max/min).
  * Supporto per 3 altezze configurabili (Piccola, Media, Grande) per Barre, Linee, Torta e Ciambella.
  * Guardia preventiva isPie in cima ad afterDatasetsDraw prima di ctx.save() per eliminare overhead.
  * Supporto Time-Series ad alta densità (365+ giorni) con asse adattivo (cambi mese),
@@ -279,17 +279,31 @@ const AdvancedTableCharts = {
                 const textColor = getComputedStyle(document.body).getPropertyValue('--text-primary').trim() || '#000';
                 const meta0 = chart.getDatasetMeta(0);
                 const metricMeta = pluginOptions.metricMeta || null;
+                const aggType = pluginOptions.aggType || 'sum';
 
-                let sum = 0;
+                const visibleVals = [];
                 data.datasets[0].data.forEach((val, i) => {
                     const visibleByApi = typeof chart.getDataVisibility === 'function' ? chart.getDataVisibility(i) : true;
                     const hiddenByMeta = !!(meta0 && meta0.data && meta0.data[i] && meta0.data[i].hidden);
-                    if (visibleByApi && !hiddenByMeta) {
-                        sum += (val || 0);
+                    if (visibleByApi && !hiddenByMeta && val !== null && val !== undefined && !isNaN(Number(val))) {
+                        visibleVals.push(Number(val));
                     }
                 });
 
-                const sumText = AdvancedTableCharts._formatMetricValue(sum, metricMeta);
+                let centerVal = 0;
+                if (visibleVals.length > 0) {
+                    if (aggType === 'avg') {
+                        centerVal = visibleVals.reduce((a, b) => a + b, 0) / visibleVals.length;
+                    } else if (aggType === 'max') {
+                        centerVal = Math.max(...visibleVals);
+                    } else if (aggType === 'min') {
+                        centerVal = Math.min(...visibleVals);
+                    } else {
+                        centerVal = visibleVals.reduce((a, b) => a + b, 0);
+                    }
+                }
+
+                const centerText = AdvancedTableCharts._formatMetricValue(centerVal, metricMeta);
 
                 const centerX = (chartArea.left + chartArea.right) / 2;
                 const centerY = (chartArea.top + chartArea.bottom) / 2;
@@ -322,7 +336,7 @@ const AdvancedTableCharts = {
 
                     // Verifica la larghezza del testo e scala verso il basso se eccede
                     ctx.font = `bold ${targetFontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
-                    let textWidth = ctx.measureText(sumText).width;
+                    let textWidth = ctx.measureText(centerText).width;
 
                     if (textWidth > maxAllowedWidth && textWidth > 0) {
                         targetFontSize = Math.max(9, Math.floor(targetFontSize * (maxAllowedWidth / textWidth)));
@@ -331,7 +345,7 @@ const AdvancedTableCharts = {
 
                 ctx.font = `bold ${targetFontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
                 ctx.fillStyle = textColor;
-                ctx.fillText(sumText, centerX, centerY);
+                ctx.fillText(centerText, centerX, centerY);
 
                 ctx.restore();
             }
@@ -594,7 +608,8 @@ const AdvancedTableCharts = {
                             centerText: { 
                                 display: config.centerTotal !== false && chartType === 'doughnut',
                                 chartHeight: chartHeight,
-                                metricMeta
+                                metricMeta,
+                                aggType: agg.type
                             }
                         }
                     },

@@ -1,3 +1,4 @@
+/* DOC UPDATE: Aggiunti tipo Solo Ora, unità numeriche (%, €, $), Floating Header, ordinamento con doppio click, duplicazione record, selezione rapida visibili e rinomina a cascata. */
 Manual.registerSection(
     'sec-4',
     '4. Tabelle Semplici vs Database (Guida Completa)',
@@ -35,7 +36,7 @@ Manual.registerSection(
         <li><b>Comportamento del Layout (⚙️ Ingranaggio):</b>
             <ul>
                 <li><b>🤖 Adattivo (Testo):</b> Le colonne modulano la loro larghezza automaticamente in base al contenuto testuale inserito.</li>
-                <li><b>% Percentuale (Schermo):</b> La tabella occupa il 100% della pagina. Le colonne si ridimensionano in percentuale preservando l'adattabilità responsiva.</li>
+                <li><b>% Percentuale (Schermo):</b> La tabella occupa il 100% della pagina. Le colonne si ridimensionano in percentuale preservando l'adattabilità responsiva. È inoltre disponibile il comando rapido <i>"Distribuisci Colonne Uniformemente"</i>.</li>
                 <li><b>⬄ Libera (Pixel):</b> Assegna larghezze fisse alle colonne e abilita lo scorrimento orizzontale qualora la tabella ecceda i limiti visivi del monitor.</li>
                 <li><b>Intestazione Fissa allo Scorrimento (Sticky):</b> Fissa l'intestazione della tabella subito sotto la toolbar durante lo scorrimento della pagina.</li>
             </ul>
@@ -47,12 +48,12 @@ Manual.registerSection(
         <li><b>Selezione a Blocco o Sparsa (<kbd>Ctrl + Click</kbd>):</b> Cliccando e trascinando con il mouse è possibile selezionare un'area rettangolare di celle. Tenendo premuto <kbd>Ctrl</kbd> (o <kbd>Cmd</kbd> su Mac), si possono selezionare anche celle non contigue.</li>
         <li><b>Menu Fluttuante Contestuale (Ghost Mode):</b> Al rilascio del mouse su una selezione compare un popover con le azioni rapide:
             <ul>
-                <li><i>Grassetto Collettivo:</i> Applica o rimuove il grassetto a tutte le celle selezionate.</li>
+                <li><i>Formattazione Collettiva:</i> Applica o rimuove Grassetto, Corsivo, Sottolineato, Barrato, Maiuscolo/Minuscolo, Font, Colore Testo ed Evidenziatore a tutte le celle selezionate in un colpo solo.</li>
                 <li><i>Allineamento:</i> Modifica l'orientamento del testo (sinistra, centro, destra) con un click.</li>
                 <li><i>Tavolozza Colori:</i> Assegna tinte di sfondo specifiche per evidenziare totali o anomalie.</li>
                 <li><i>Unisci Celle (${typeof Icons !== 'undefined' ? Icons.merge : '⊞'}):</i> Fonde un blocco di celle contigue (generando attributi <code>colspan</code> e <code>rowspan</code> validi W3C).</li>
                 <li><i>Dividi Cella (${typeof Icons !== 'undefined' ? Icons.split : '⊟'}):</i> Selezionando una cella precedentemente unita, il comando la scompone ripristinando la griglia originale.</li>
-                <li><i>Copia per Excel (📋):</i> Copia i dati in formato TSV negli appunti. Aprendo Excel o Fogli Google e premendo <kbd>Ctrl+V</kbd>, la tabella verrà incollata con righe e colonne perfettamente allineate. È inoltre possibile copiare l'intera tabella dal menu ingranaggio (⚙️) sotto "Importa / Esporta Dati".</li>
+                <li><i>Copia per Excel (📋):</i> Copia i dati in formato TSV negli appunti. Aprendo Excel o Fogli Google e premendo <kbd>Ctrl+V</kbd>, la tabella verrà incollata con righe e colonne perfettamente allineate. È inoltre possibile copiare o modificare in blocco la tabella dal menu ingranaggio (⚙️) sotto "Importa / Esporta Dati".</li>
             </ul>
         </li>
         <li><b>Conversione in Database:</b> Se un progetto inizialmente redatto su tabella semplice richiede filtri complessi o formule, dal menu ingranaggio (⚙️) puoi selezionare <i>"Converti in Database"</i>: la tabella statica verrà istantaneamente trasformata in un database relazionale.</li>
@@ -63,7 +64,11 @@ Manual.registerSection(
     <h3 id="sec-4-rdbms" style="color: var(--accent-color); display:flex; align-items:center; gap:8px;">
         ${typeof Icons !== 'undefined' ? Icons.tableDatabase : '📊'} I Database Relazionali (RDBMS)
     </h3>
-    <p>Nei Database le informazioni non sono memorizzate come semplice markup visivo, ma come record strutturati isolati in memoria. Questo garantisce che modifiche a formule, ordinamenti o filtri non corrompano mai i dati grezzi. Le intestazioni delle colonne rimangono sempre visibili durante lo scorrimento grazie alla barra galleggiante superiore, e puoi duplicare qualsiasi record con un click dal pannello Dettaglio Record.</p>
+    <p>Nei Database le informazioni non sono memorizzate come semplice markup visivo, ma come record strutturati isolati in memoria. Questo garantisce che modifiche a formule, ordinamenti o filtri non corrompano mai i dati grezzi.</p>
+    <ul>
+        <li><b>Intestazioni Fisse, Ordinamento Rapido & Resize:</b> Durante lo scorrimento di tabelle lunghe, una barra galleggiante mantiene sempre visibili le intestazioni delle colonne. Con un <b>doppio click</b> sull'intestazione di una colonna ordini rapidamente i dati (o ne inverti la direzione); con un doppio click sul bordo destro della colonna la adatti automaticamente al contenuto.</li>
+        <li><b>Selezione Multipla, Duplicazione & Rinomina Sicura:</b> Passando il mouse sul margine sinistro di una riga compare la casella di selezione (con pulsante rapido nel footer per selezionare tutti i record visibili ed eliminarli in blocco). Nel pannello <i>Dettaglio Record</i> è presente il pulsante <b>Duplica Record</b> per clonare istantaneamente una riga (incluse eventuali note semplici collegate). Inoltre, rinominando una colonna o un database, tutte le formule collegate vengono aggiornate automaticamente.</li>
+    </ul>
 
     <h4>Architettura Relazionale: Relazioni, Backlink e Rollup</h4>
     <ul>
@@ -75,21 +80,21 @@ Manual.registerSection(
                 <li><i>Estrazione Proprietà (Distinct):</i> Estrae una specifica colonna dai record collegati (es. i singoli importi), rimuovendo i duplicati o calcolandone la somma/conteggio.</li>
             </ol>
         </li>
-        <li><b>Rollup (Lookup - 🔍):</b> Permette di proiettare sul record corrente una proprietà presente nel record collegato tramite la Relazione (ad esempio, visualizzare l'indirizzo email o il codice fiscale del cliente collegato senza doverlo duplicare a mano). Ora la funzione Rollup funziona in modo bidirezionale: sia sulla tabella che crea la relazione (uscente), sia sulla tabella di destinazione collegata (entrante).</li>
+        <li><b>Rollup (Lookup - 🔍):</b> Permette di proiettare sul record corrente una proprietà presente nel record collegato tramite la Relazione (ad esempio, visualizzare l'indirizzo email o il codice fiscale del cliente collegato senza doverlo duplicare a mano). La funzione Rollup opera in modo bidirezionale: sia sulla tabella che crea la relazione (uscente), sia sulla tabella di destinazione collegata (entrante).</li>
     </ul>
 
     <h4 id="sec-4-types">Tipologie di Dato Supportate</h4>
     <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; font-size:0.85rem; margin-bottom:15px;">
         <div style="background:var(--sidebar-bg); border:1px solid var(--border-color); padding:8px 12px; border-radius:6px;"><b>• Testo (📝):</b> Stringa libera con troncamento visivo configurabile. Premendo Ctrl+Invio (o Shift+Invio) o cliccando l'icona, puoi aprire il testo nel pannello laterale per una comoda lettura e modifica.</div>
-        <div style="background:var(--sidebar-bg); border:1px solid var(--border-color); padding:8px 12px; border-radius:6px;"><b>• Numero (123):</b> Valori numerici con arrotondamento e decimali fissi (0-4).</div>
+        <div style="background:var(--sidebar-bg); border:1px solid var(--border-color); padding:8px 12px; border-radius:6px;"><b>• Numero (123):</b> Valori numerici con arrotondamento a decimali fissi (0-4) e simbolo/unità opzionale (<code>%</code>, <code>€</code>, <code>$</code>).</div>
         <div style="background:var(--sidebar-bg); border:1px solid var(--border-color); padding:8px 12px; border-radius:6px;"><b>• ID Auto-Incrementale (@):</b> Codice progressivo automatico in sola lettura con prefisso e numero di cifre configurabili (es. <code>TASK-001</code>).</div>
         <div style="background:var(--sidebar-bg); border:1px solid var(--border-color); padding:8px 12px; border-radius:6px;"><b>• Select / Multi-Select (▾ / 🍱):</b> Tag colorati con gestione colori e rinomina globale.</div>
-        <div style="background:var(--sidebar-bg); border:1px solid var(--border-color); padding:8px 12px; border-radius:6px;"><b>• Data e Datetime (📅):</b> Date singole o intervalli con <i>Data di Fine</i>.</div>
+        <div style="background:var(--sidebar-bg); border:1px solid var(--border-color); padding:8px 12px; border-radius:6px;"><b>• Data, Datetime e Solo Ora (📅 / 🕒):</b> Date singole, intervalli con <i>Data di Fine</i> oppure solo orario.</div>
         <div style="background:var(--sidebar-bg); border:1px solid var(--border-color); padding:8px 12px; border-radius:6px;"><b>• Checkbox (☑):</b> Booleano (Sì / No).</div>
         <div style="background:var(--sidebar-bg); border:1px solid var(--border-color); padding:8px 12px; border-radius:6px;"><b>• Formula (∑):</b> Valutazione Javascript sincrona ad albero topologico.</div>
         <div style="background:var(--sidebar-bg); border:1px solid var(--border-color); padding:8px 12px; border-radius:6px;"><b>• URL (🔗):</b> Collegamenti ipertestuali a siti web o percorsi locali.</div>
-        <div style="background:var(--sidebar-bg); border:1px solid var(--border-color); padding:8px 12px; border-radius:6px;"><b>• Collegamento a Nota (note_link):</b> Link bidirezionale ad una pagina.</div>
-        <div style="background:var(--sidebar-bg); border:1px solid var(--border-color); padding:8px 12px; border-radius:6px;"><b>• Pulsante Macro (▶):</b> Esegue azioni massive o modifiche preimpostate.</div>
+        <div style="background:var(--sidebar-bg); border:1px solid var(--border-color); padding:8px 12px; border-radius:6px;"><b>• Collegamento a Nota (note_link):</b> Link bidirezionale ad una pagina o capitolo.</div>
+        <div style="background:var(--sidebar-bg); border:1px solid var(--border-color); padding:8px 12px; border-radius:6px;"><b>• Pulsante Macro (▶):</b> Esegue azioni massive o modifiche preimpostate (con commento/tooltip opzionale).</div>
         <div style="background:var(--sidebar-bg); border:1px solid var(--border-color); padding:8px 12px; border-radius:6px;"><b>• Created / Last Edited Time:</b> Timestamp di sistema non alterabili.</div>
     </div>
 

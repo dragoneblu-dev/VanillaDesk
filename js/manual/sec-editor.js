@@ -1,24 +1,26 @@
+/* DOC UPDATE: Aggiunti Editor Immagini (ritaglio, annotazioni, blur), Storico Undo/Redo multi-nota (5 note), Word-Snap, sottolineature colorate e separatore rapido ---. */
 Manual.registerSection(
     'sec-2',
     '2. Editor Testuale, Cursori Multipli e Media',
     `<p>Il cuore dell'applicazione è un elaboratore testi pulito (WYSIWYG) con funzioni professionali di sanificazione e markup pensate per gli sviluppatori.</p>
     <ul>
-        <li><b>Formattazione Rapida:</b> Oltre ai tasti della toolbar, puoi usare la tastiera:
+        <li><b>Formattazione Rapida e Word-Snap:</b> Oltre ai tasti della toolbar, puoi usare la tastiera. Se il cursore si trova su una parola senza averla selezionata manualmente, i comandi di stile (Grassetto, Colori, Maiuscolo/Minuscolo) si applicano automaticamente all'intera parola (<i>Word-Snap</i>):
             <ul style="margin-top:5px; margin-bottom:10px;">
                 <li><kbd>Ctrl + B</kbd> : Grassetto (Bold)</li>
                 <li><kbd>Ctrl + I</kbd> : Corsivo (Italic)</li>
                 <li><kbd>Ctrl + U</kbd> : Sottolineato (Underline)</li>
                 <li><kbd>Ctrl + K</kbd> : Alterna Maiuscolo / Minuscolo (Toggle Case) sul testo selezionato.</li>
-                <li><kbd>Ctrl + Shift + H</kbd> : Applica o rimuove l'ultimo Evidenziatore usato (sfondo o sottolineatura colorata).</li>
+                <li><kbd>Ctrl + Shift + H</kbd> : Applica o rimuove l'ultimo Evidenziatore usato (sfondo pieno o sottolineatura colorata).</li>
                 <li><kbd>Ctrl + Alt + H</kbd> : Applica o rimuove l'ultimo Colore Testo usato.</li>
                 <li><kbd>Ctrl + Alt + 1</kbd> (o <kbd>Ctrl + Shift + 1</kbd>) : Trasforma il blocco in Titolo Principale (H1).</li>
                 <li><kbd>Ctrl + Alt + 2</kbd> (o <kbd>Ctrl + Shift + 2</kbd>) : Trasforma il blocco in Titolo Secondario (H2).</li>
                 <li><kbd>Ctrl + Alt + 3</kbd> (o <kbd>Ctrl + Shift + 3</kbd>) : Trasforma il blocco in Titolo Terziario (H3).</li>
                 <li><kbd>Ctrl + Alt + 0</kbd> : Riconverte il titolo in Paragrafo normale (&lt;p&gt;).</li>
-                <li><kbd>Ctrl + Z</kbd> / <kbd>Ctrl + Y</kbd> : Annulla o Ripeti l'ultima digitazione.</li>
+                <li><kbd>Ctrl + Z</kbd> / <kbd>Ctrl + Y</kbd> (o <kbd>Ctrl + Shift + Z</kbd>) : Annulla o Ripeti l'ultima modifica.</li>
             </ul>
         </li>
-        <li><b>Pulsante Elenchi Interattivo:</b> L'icona degli elenchi nella toolbar è ora dinamica: mostra l'icona dell'elenco attualmente attivo sotto il cursore e permette con un click di attivarlo o disattivarlo per tornare a testo normale.</li>
+        <li><b>Storico Multi-Nota (Undo / Redo):</b> L'editor conserva automaticamente in memoria la cronologia delle modifiche (fino a 50 passaggi) per le ultime <b>5 note modificate</b>. Anche se passi a un'altra pagina e poi torni indietro, potrai continuare a usare <kbd>Ctrl + Z</kbd> su testi, liste, tabelle semplici, immagini, colonne e codice (i Database mantengono invece il loro stato aggiornato per proteggere l'integrità tra viste collegate).</li>
+        <li><b>Pulsante Elenchi Interattivo e Linea di Divisione:</b> L'icona degli elenchi nella toolbar è dinamica: mostra l'icona dell'elenco attualmente attivo sotto il cursore e permette con un click di attivarlo o disattivarlo per tornare a testo normale. Negli elenchi numerati puoi impostare il numero di partenza, continuare la numerazione da un elenco precedente o unire due elenchi separati. Digitando <code>---</code> a inizio riga (o dal menu Inserisci) crei una linea di divisione orizzontale.</li>
         <li><b>Click e Doppio Click nel Margine Sinistro:</b> Cliccando nello spazio di padding sinistro dell'editor, il cursore si posiziona automaticamente all'inizio della riga corrispondente; facendo doppio click nello stesso margine viene selezionato istantaneamente l'intero paragrafo.</li>
         <li><b>Tastiera Avanzata (Smart Home e Liste):</b> L'editor supporta lo "Smart Home": premendo <kbd>Home</kbd> (Inizio) all'interno di un blocco di codice, il cursore si sposterà intelligentemente tra il primo carattere non vuoto e l'inizio effettivo della riga. Inoltre, puoi usare <kbd>Tab</kbd> e <kbd>Shift + Tab</kbd> per aumentare o ridurre l'indentazione (i rientri) di qualsiasi elenco puntato, numerato o Checklist.</li>
         <li><b>Incolla Perfetto da Word, Google Docs ed Excel:</b> Quando incolli testi da Word o Google Docs, il sistema interpreta e converte correttamente gli elenchi numerati e puntati (MsoList) in liste HTML native pulite, rimuovendo gli stili parassiti e gli a capo doppi. Se incolli una selezione di celle da Excel o Fogli Google, l'editor la converte automaticamente in una Tabella Semplice nativa.</li>
@@ -37,9 +39,9 @@ Manual.registerSection(
             </ul>
         </li>
 
-        <li><b>Gestione Media (Immagini e Audio):</b> Puoi incollare o caricare immagini (fino a 50MB) o file Audio (.mp3, .wav). I file non rallentano l'editor perché vengono salvati in streaming sul disco fisso o in IndexedDB. 
+        <li><b>Gestione Media (Immagini, Editor Integrato e Audio):</b> Puoi incollare o caricare immagini (fino a 50MB) o file Audio (.mp3, .wav). I file non rallentano l'editor perché vengono salvati in streaming sul disco fisso o in IndexedDB. 
             <ul>
-                <li><i>Immagini:</i> Cliccaci sopra per attivare le maniglie di <b>ridimensionamento visivo</b>. Dal menu flottante puoi scegliere l'allineamento o <b>Comprimerle</b> forzatamente in formato WebP. Se un'immagine viene rimossa o eliminata dal disco, l'editor mostra un chiaro segnaposto con il nome del file mancante.</li>
+                <li><i>Immagini ed Editor Integrato:</i> Clicca su un'immagine per attivare le maniglie di <b>ridimensionamento visivo</b> e la barra fluttuante: da qui puoi scegliere l'allineamento, aprirla a pieno schermo con zoom (Lightbox), copiarla negli appunti, aggiungere una <b>descrizione/didascalia</b> (ricercabile dalla sidebar) o aprire l'<b>Editor Immagini</b>. Nell'Editor Immagini puoi ritagliare, disegnare riquadri, frecce, testi spostabili, evidenziatori semi-trasparenti, oscurare aree sensibili (Blur) e comprimere l'immagine in formato WebP. Se un'immagine viene eliminata dal disco, l'editor mostra un segnaposto chiaro con il nome del file mancante.</li>
                 <li><i>Audio:</i> Genera un player nativo da cui ascoltare tracce o memo vocali. Dal menu opzioni del player potrai scaricare il file originale in qualsiasi momento.</li>
             </ul>
         </li>

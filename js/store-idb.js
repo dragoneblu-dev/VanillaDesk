@@ -12,6 +12,7 @@
  * 8. Astrazione centralizzata per query singole e pulizia dati (idbGetNote, idbGetDatabase, idbListAssets, idbClearWorkspaceData).
  * Svuotamento coerente dello snapshot crash_recovery al termine positivo della scrittura su IndexedDB.
  * CLEAN I18N CALLS: Chiamate dirette a I18n.t() senza controlli ternari o stringhe di fallback duplicate.
+ * Azzeramento completo dello storico multi-nota (Editor.clearAllHistory) alla creazione/apertura di un Workspace nel browser.
  */
 
 // Costanti di schema centralizzate sull'oggetto Store
@@ -717,7 +718,7 @@ Object.assign(Store, {
             return;
         }
 
-        Editor.clearHistory();
+        Editor.clearAllHistory();
         Editor.imageCache = {};
         Editor.audioCache = {};
         AppState.notes = [];
@@ -895,7 +896,7 @@ Object.assign(Store, {
                 }
             }
 
-            Editor.clearHistory();
+            Editor.clearAllHistory();
             Editor.imageCache = {};
             Editor.audioCache = {};
             CryptoUtils.clearCache();

@@ -17,6 +17,7 @@
  * 10. RECOVERY SELETTIVO: Il pulsante "Ripristina Sessione" si mostra unicamente se era aperta una sessione volatile in sola RAM.
  * CLEAN I18N CALLS: Chiamate dirette a I18n.t() senza controlli ternari o stringhe di fallback duplicate.
  * Ottimizzazione O(1) di hasUnsavedChanges per prevenire blocchi computazionali su collezioni con 1000+ note.
+ * Azzeramento completo dello storico multi-nota (Editor.clearAllHistory) al ripristino sessione e al caricamento backup JSON.
  * REFACTOR: La logica specifica per IndexedDB è delegata a js/store-idb.js.
  */
 
@@ -603,6 +604,10 @@ const Store = {
                 Store._processLoadedMonolith(result);
             }
 
+            if (typeof Editor !== 'undefined' && typeof Editor.clearAllHistory === 'function') {
+                Editor.clearAllHistory();
+            }
+
             AppState.fileName = I18n.t('common.session_recovered');
             AppState.storageMode = 'ram';
             AppState.workspaceHandle = null;
@@ -735,7 +740,11 @@ const Store = {
                 }
             }
 
-            Editor.clearHistory();
+            if (typeof Editor !== 'undefined' && typeof Editor.clearAllHistory === 'function') {
+                Editor.clearAllHistory();
+            } else if (typeof Editor !== 'undefined') {
+                Editor.clearHistory();
+            }
 
             const btnRec = document.getElementById('btnRecoverSession');
             if (btnRec) btnRec.style.display = 'none';
