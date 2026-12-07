@@ -9,6 +9,7 @@
  * FIX AUTOMATIONS, DST & UNSCHEDULED DROP: Ripristino link-handle su annullamento, calcolo DST indipendente per start/end,
  * aggiornamento via AdvancedTable.updateData (con trigger automazioni), controllo i18n per 'no_group' in createRecord,
  * marker SVG per tabella in startLinkDrag e drop sulla griglia dai record non schedulati.
+ * FIX GROUP CREATE RECORD: Gestione corretta dei gruppi checkbox ed esclusione dei campi calcolati/relazionali su doppio click in corsia.
  */
 
 Object.assign(AdvancedTimeline, {
@@ -148,6 +149,21 @@ Object.assign(AdvancedTimeline, {
 
         let groupColId = state.timelineGroupBy || null;
         if (groupVal === I18n.t('timeline_render.no_group') || groupVal === 'Senza Gruppo') groupVal = null;
+
+        if (groupColId && groupVal !== null && groupVal !== undefined) {
+            const grpCol = (state.columns || []).find(c => c.id === groupColId);
+            if (!grpCol || ['formula', 'rollup', 'relation', 'relation_backlink'].includes(grpCol.type)) {
+                groupColId = null;
+                groupVal = null;
+            } else if (grpCol.type === 'checkbox') {
+                if (groupVal === I18n.t('sidebar_filter.yes')) {
+                    groupVal = true;
+                } else {
+                    groupColId = null;
+                    groupVal = null;
+                }
+            }
+        }
 
         AdvancedTable.createRecordAtDate(tableId, snappedMs, state.timelineDateCol, groupColId, groupVal);
     },

@@ -30,6 +30,7 @@
  * Adattamento contestuale in-situ del secondo pulsante di titolo della toolbar
  * sui livelli profondi (H3..H6) con toggle-off naturale a paragrafo e zero layout shift orizzontale.
  * Preservazione degli attributi ID con prefisso 'blk_' in cleanDOMTree e riassegnazione automatica in toggleHeader.
+ * Conversione in cleanDOMTree di strong/em/del/strike/ins/mark, preservazione 'checked' su input e gestione blocchi HTML5 (figure/figcaption, dl/dt/dd, details/summary).
  */
 
 Object.assign(Editor, {
@@ -1187,17 +1188,27 @@ Object.assign(Editor, {
             if (!isProtectedComplexWidget(el)) el.remove();
         });
 
-        // Conversione preventiva di tag legacy <font> in <span> per preservare classi e conformità W3C
-        const fontElements = Array.from(container.querySelectorAll('font'));
-        fontElements.forEach(fontEl => {
-            if (isProtectedComplexWidget(fontEl)) return;
-            const span = doc.createElement('span');
-            Array.from(fontEl.attributes).forEach(attr => {
-                span.setAttribute(attr.name, attr.value);
+        // Conversione preventiva di tag legacy/semantici (font, strong, em, del, strike, ins, mark) nei rispettivi tag canonici VanillaDesk
+        const semanticTagMap = { FONT: 'span', STRONG: 'b', EM: 'i', DEL: 's', STRIKE: 's', INS: 'u', MARK: 'span' };
+        Array.from(container.querySelectorAll('font, strong, em, del, strike, ins, mark')).reverse().forEach(srcEl => {
+            if (isProtectedComplexWidget(srcEl)) return;
+            const srcTag = srcEl.tagName.toUpperCase();
+            const targetTag = semanticTagMap[srcTag];
+            if (!targetTag) return;
+
+            const repl = doc.createElement(targetTag);
+            Array.from(srcEl.attributes).forEach(attr => {
+                repl.setAttribute(attr.name, attr.value);
             });
-            while (fontEl.firstChild) span.appendChild(fontEl.firstChild);
-            if (fontEl.parentNode) {
-                fontEl.parentNode.replaceChild(span, fontEl);
+            if (srcTag === 'MARK') {
+                const curCls = repl.getAttribute('class') || '';
+                if (!/(?:^|\s)hl-/.test(curCls)) {
+                    repl.setAttribute('class', (curCls ? curCls + ' ' : '') + 'hl-c5');
+                }
+            }
+            while (srcEl.firstChild) repl.appendChild(srcEl.firstChild);
+            if (srcEl.parentNode) {
+                srcEl.parentNode.replaceChild(repl, srcEl);
             }
         });
 
@@ -1309,8 +1320,31 @@ Object.assign(Editor, {
             let currentEl = el;
             let tag = currentEl.tagName.toUpperCase();
 
-            // Srotola i contenitori DIV, HEADER, FOOTER, ASIDE, SECTION, ARTICLE creati da copia/incolla
-            if (!isProtectedWidget && ['DIV', 'HEADER', 'FOOTER', 'ASIDE', 'SECTION', 'ARTICLE'].includes(tag)) {
+            // Conversione semantica blocchi didascalia/definizione/summary per preservare separazione di riga e gerarchia
+            if (!isProtectedWidget && ['FIGCAPTION', 'DD', 'DT', 'SUMMARY'].includes(tag)) {
+                const hasBlockChildren = currentEl.querySelector('p, div, h1, h2, h3, h4, h5, h6, table, ul, ol, blockquote, .adv-widget-shell');
+                if (hasBlockChildren) {
+                    const parent = currentEl.parentNode;
+                    while (currentEl.firstChild) parent.insertBefore(currentEl.firstChild, currentEl);
+                    currentEl.remove();
+                    return null;
+                } else {
+                    const p = doc.createElement('p');
+                    if (tag === 'DT' || tag === 'SUMMARY') {
+                        const b = doc.createElement('b');
+                        while (currentEl.firstChild) b.appendChild(currentEl.firstChild);
+                        p.appendChild(b);
+                    } else {
+                        while (currentEl.firstChild) p.appendChild(currentEl.firstChild);
+                    }
+                    currentEl.parentNode.replaceChild(p, currentEl);
+                    currentEl = p;
+                    tag = 'P';
+                }
+            }
+
+            // Srotola i contenitori DIV e tag semantici HTML5 creati da copia/incolla
+            if (!isProtectedWidget && ['DIV', 'HEADER', 'FOOTER', 'ASIDE', 'SECTION', 'ARTICLE', 'MAIN', 'NAV', 'FIGURE', 'DETAILS', 'ADDRESS', 'DL'].includes(tag)) {
                 // Esclude le shell dei widget e le colonne registrate
                 if (!currentEl.classList.contains('adv-widget-shell') && !currentEl.classList.contains('col-box') && !currentEl.classList.contains('adv-columns-independent') && !currentEl.classList.contains('adv-columns-container-wrap')) {
                     const hasBlockChildren = currentEl.querySelector('p, div, h1, h2, h3, h4, h5, h6, table, ul, ol, blockquote, .adv-widget-shell');
@@ -1349,6 +1383,7 @@ Object.assign(Editor, {
                 if (attr.name === 'src' && (tag === 'IMG' || tag === 'AUDIO')) return;
                 if (attr.name === 'controls' && tag === 'AUDIO') return;
                 if (attr.name === 'type' && ['UL', 'OL', 'INPUT'].includes(tag)) return;
+                if (attr.name === 'checked' && tag === 'INPUT') return;
                 // Preserva l'attributo semantico start degli elenchi numerati
                 if (attr.name === 'start' && tag === 'OL') return;
                 // Preserva i modificatori di fusione celle per th e td

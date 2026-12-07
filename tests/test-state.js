@@ -2,10 +2,12 @@
  * tests/test-state.js
  * Suite Modulare di Collaudo Unitario e di Integrazione.
  * Modulo testato: state.js & navigazione note
- * Conteggio test case: 28
+ * FIX TEST BREADCRUMB & COVERAGE: Aggiornato test obsoleto su updateBreadcrumb (esclude la nota corrente)
+ * e aggiunti test unitari per parseSearchTerms, isRelationalTable, getRelationalDatabaseIds,
+ * matchesPropertyFilters e _focusHighlight.
  */
 
-describe("AppState: Gestione Stato Globale, Ricerca & Navigazione Note (28 Test)", () => {
+describe("AppState: Gestione Stato Globale, Ricerca & Navigazione Note (38 Test)", () => {
 
     const ensureEditorDOM = () => {
         let editor = document.getElementById('noteContent');
@@ -60,8 +62,9 @@ describe("AppState: Gestione Stato Globale, Ricerca & Navigazione Note (28 Test)
 
     test("UI: updateBreadcrumb costruisce il percorso ascendente completo delle note", () => {
         const pRoot = { id: 'root', title: 'Root Note', parentId: null };
-        const pSub = { id: 'sub', title: 'Sub Note', parentId: 'root' };
-        AppState.notes = [pRoot, pSub];
+        const pMid = { id: 'mid', title: 'Mid Note', parentId: 'root' };
+        const pSub = { id: 'sub', title: 'Sub Note', parentId: 'mid' };
+        AppState.notes = [pRoot, pMid, pSub];
 
         let bcEl = document.getElementById('breadcrumb');
         if (!bcEl) {
@@ -71,8 +74,9 @@ describe("AppState: Gestione Stato Globale, Ricerca & Navigazione Note (28 Test)
         }
 
         UI.updateBreadcrumb(pSub);
-        Assert.isTrue(bcEl.innerText.includes('Root Note'));
-        Assert.isTrue(bcEl.innerText.includes('Sub Note'));
+        Assert.isTrue(bcEl.textContent.includes('Root Note'));
+        Assert.isTrue(bcEl.textContent.includes('Mid Note'));
+        Assert.isFalse(bcEl.textContent.includes('Sub Note'), "La nota corrente non deve essere duplicata nel breadcrumb");
     });
 
     test("UI: updateBreadcrumb inietta il badge Cestino se la nota è eliminata", () => {
@@ -500,6 +504,131 @@ describe("AppState: Gestione Stato Globale, Ricerca & Navigazione Note (28 Test)
         // Decremento
         AppState.findPrevious();
         Assert.strictEqual(AppState._currentHighlightIndex, 2, "Sotto lo 0 deve ciclare sull'ultimo indice");
+    });
+
+    // =========================================================================
+    // TEST AGGIUNTIVI DI COPERTURA COMPLETA SU STATE.JS
+    // =========================================================================
+
+    test("AppState: parseSearchTerms gestisce spazi AND, virgolette, escape e deduplicazione", () => {
+        Assert.deepEqual(AppState.parseSearchTerms(''), []);
+        Assert.deepEqual(AppState.parseSearchTerms('   '), []);
+        Assert.deepEqual(AppState.parseSearchTerms(null), []);
+
+        const parsed = AppState.parseSearchTerms('alfa "mario\u00A0rossi" \\"citato\\" Alfa beta\\\\gamma');
+        Assert.deepEqual(parsed, ['alfa', 'mario rossi', '"citato"', 'beta\\gamma']);
+    });
+
+    test("AppState: isRelationalTable e getRelationalDatabaseIds filtrano widget non-RDBMS", () => {
+        AppState.databases = {
+            'adv_tbl_1': { title: 'Clienti', columns: [], rows: [] },
+            'SYS_PROPERTIES_DB': { isSystemDB: true, columns: [], rows: [] },
+            'adv_code_1': { title: 'JS', language: 'js', content: '' },
+            'adv_journal_1': { title: 'Diario', entries: [] },
+            'adv_btnbar_1': { buttons: [] },
+            'adv_cols_1': { columns: 2, mode: 'independent' }
+        };
+
+        Assert.isTrue(AppState.isRelationalTable('adv_tbl_1'));
+        Assert.isTrue(AppState.isRelationalTable('SYS_PROPERTIES_DB'));
+        Assert.isFalse(AppState.isRelationalTable('adv_code_1'));
+        Assert.isFalse(AppState.isRelationalTable('adv_journal_1'));
+        Assert.isFalse(AppState.isRelationalTable('adv_btnbar_1'));
+        Assert.isFalse(AppState.isRelationalTable('adv_cols_1'));
+        Assert.isFalse(AppState.isRelationalTable(null));
+
+        const ids = AppState.getRelationalDatabaseIds();
+        Assert.deepEqual(ids.sort(), ['SYS_PROPERTIES_DB', 'adv_tbl_1']);
+    });
+
+    test("AppState: matchesPropertyFilters supporta *EMPTY* su tipi diversi", () => {
+        const emptyRow = {
+            cells: {
+                c_str: '   ',
+                c_arr: [],
+                c_bool: false,
+                c_range: { start: '', end: '' },
+                c_link: { noteId: '', title: '' }
+            }
+        };
+        const valuedRow = {
+            cells: {
+                c_str: 'test',
+                c_arr: ['A'],
+                c_bool: true,
+                c_range: { start: '2026-01-01', end: '' },
+                c_link: { noteId: 'n1', title: 'Nota' }
+            }
+        };
+
+        ['c_str', 'c_arr', 'c_bool', 'c_range', 'c_link'].forEach(colId => {
+            Assert.isTrue(AppState.matchesPropertyFilters(emptyRow, [{ colId, realValue: '*EMPTY*' }]));
+            Assert.isFalse(AppState.matchesPropertyFilters(valuedRow, [{ colId, realValue: '*EMPTY*' }]));
+        });
+        Assert.isTrue(AppState.matchesPropertyFilters(null, [{ colId: 'c_str', realValue: '*EMPTY*' }]));
+    });
+
+    test("AppState: matchesPropertyFilters supporta *EXISTS* su date range e note_link", () => {
+        const row = {
+            cells: {
+                c_range: { start: '2026-05-01', end: '' },
+                c_link: { noteId: 'n_dest', title: 'Specifica' },
+                c_bool: true
+            }
+        };
+        Assert.isTrue(AppState.matchesPropertyFilters(row, [{ colId: 'c_range', realValue: '*EXISTS*' }]));
+        Assert.isTrue(AppState.matchesPropertyFilters(row, [{ colId: 'c_link', realValue: '*EXISTS*' }]));
+        Assert.isTrue(AppState.matchesPropertyFilters(row, [{ colId: 'c_bool', realValue: '*EXISTS*' }]));
+        Assert.isFalse(AppState.matchesPropertyFilters({ cells: { c_bool: false } }, [{ colId: 'c_bool', realValue: '*EXISTS*' }]));
+    });
+
+    test("AppState: matchesPropertyFilters supporta boolean, array, note_link e date range", () => {
+        const row = {
+            cells: {
+                c_bool: true,
+                c_tags: ['Backend', 'Urgente'],
+                c_link: { noteId: 'n_10', title: 'Manuale Operativo' },
+                c_date: { start: '2026-03-10', end: '2026-03-20' }
+            }
+        };
+
+        Assert.isTrue(AppState.matchesPropertyFilters(row, [{ colId: 'c_bool', realValue: true }]));
+        Assert.isFalse(AppState.matchesPropertyFilters(row, [{ colId: 'c_bool', realValue: false }]));
+        Assert.isTrue(AppState.matchesPropertyFilters(row, [{ colId: 'c_tags', realValue: 'urgente' }]));
+        Assert.isTrue(AppState.matchesPropertyFilters(row, [{ colId: 'c_link', realValue: 'operativo' }]));
+        Assert.isTrue(AppState.matchesPropertyFilters(row, [{ colId: 'c_link', realValue: 'n_10' }]));
+        Assert.isTrue(AppState.matchesPropertyFilters(row, [{ colId: 'c_date', realValue: '2026-03-10' }]));
+        Assert.isTrue(AppState.matchesPropertyFilters(row, [{ colId: 'c_date', realValue: '2026-03-20' }]));
+    });
+
+    test("AppState: _focusHighlight evidenzia il target, aggiorna counter ed espande blocchi collassati", () => {
+        const editor = ensureEditorDOM();
+        editor.innerHTML = `
+            <div class="collapsed" id="collapsedParent">
+                <p><mark class="search-highlight">Uno</mark> e <mark class="search-highlight">Due</mark></p>
+            </div>
+        `;
+        let counterEl = document.getElementById('searchCounter');
+        let createdCounter = false;
+        if (!counterEl) {
+            counterEl = document.createElement('span');
+            counterEl.id = 'searchCounter';
+            document.body.appendChild(counterEl);
+            createdCounter = true;
+        }
+
+        try {
+            AppState._totalHighlights = 2;
+            AppState._focusHighlight(1, false);
+
+            const marks = editor.querySelectorAll('mark.search-highlight');
+            Assert.isFalse(marks[0].classList.contains('active-highlight'));
+            Assert.isTrue(marks[1].classList.contains('active-highlight'));
+            Assert.isFalse(document.getElementById('collapsedParent').classList.contains('collapsed'));
+            Assert.strictEqual(counterEl.innerText, '2/2');
+        } finally {
+            if (createdCounter) counterEl.remove();
+        }
     });
 
 });

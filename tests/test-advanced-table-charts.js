@@ -103,9 +103,9 @@ describe("AdvancedTable Charts: Integrazione Chart.js, Stacking, Palette & Plugi
                 }
             }
         };
-        const map = AdvancedTableCharts._buildSelectColorMap(['Aperto', 'Chiuso'], colDef, sourceState, fakeStyle, ['#111111', '#222222']);
-        Assert.strictEqual(map.get('Aperto'), '#111111');
-        Assert.strictEqual(map.get('Chiuso'), '#222222');
+        const map = AdvancedTableCharts._buildSelectColorMap(['Aperto', 'Chiuso'], colDef, sourceState, fakeStyle, ['#222222', '#333333']);
+        Assert.strictEqual(map.get('Aperto'), '#222222');
+        Assert.strictEqual(map.get('Chiuso'), '#333333');
     });
 
     // =========================================================================

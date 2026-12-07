@@ -3,6 +3,7 @@
  * Gestisce la Transclusion dei blocchi (Citazione dinamica).
  * Inserimento riga di uscita dal menu contestuale.
  * Drag & Drop per riordinare le citazioni nella Home Page.
+ * Sezione "Riprendi da..." nella Home Dashboard con le ultime 10 note modificate e relativo contesto.
  * Riquadro informativo e statistiche globali del Workspace in fondo alla Home Dashboard (in stile chip/proprietà).
  * FIX SYNC IMMEDIATO: confirmCitation sincronizza istantaneamente curNote.content in RAM per prevenire
  * sovrascritture stantie prima del debounce dell'autosave.
@@ -337,8 +338,100 @@ const CitationManager = {
             CitationManager.renderLiveCitations(container);
         }
 
-        // Renderizza sempre in fondo le statistiche globali del Workspace
+        // Renderizza le ultime note modificate ("Riprendi da...") e le statistiche globali del Workspace
+        CitationManager.renderHomeRecentNotes();
         CitationManager.renderHomeWorkspaceStats();
+    },
+
+    // =========================================================================
+    // SEZIONE "RIPRENDI DA..." (Ultime note modificate nella Home Dashboard)
+    // =========================================================================
+    renderHomeRecentNotes: () => {
+        const container = document.getElementById('homeRecentNotesContainer');
+        if (!container) return;
+
+        const aliveNotes = (AppState.notes || []).filter(n => !n.deletedAt);
+        if (aliveNotes.length === 0) {
+            container.innerHTML = '';
+            container.style.display = 'none';
+            return;
+        }
+
+        const recentNotes = [...aliveNotes]
+            .sort((a, b) => {
+                const tB = new Date(b.updatedAt || b.createdAt || 0).getTime();
+                const tA = new Date(a.updatedAt || a.createdAt || 0).getTime();
+                return tB - tA;
+            })
+            .slice(0, 9);
+
+        let cardsHtml = '';
+        recentNotes.forEach(n => {
+            const safeId = UI.escapeHTML(n.id);
+            const rawTitle = n.title || I18n.t('editor.untitled');
+            const safeTitle = UI.escapeHTML(rawTitle);
+            const dateStr = UI.formatDate(n.updatedAt || n.createdAt);
+
+            let iconHtml = '';
+            let contextLabel = '';
+
+            if (n.isRecordNote && n.linkedTableId && n.linkedTableId !== 'SYS_PROPERTIES_DB') {
+                iconHtml = `<span style="color:var(--record-color, #10b981); display:inline-flex; flex-shrink:0;">${Icons.recordPage}</span>`;
+                const realDbId = (typeof AdvancedTable !== 'undefined' && typeof AdvancedTable._resolveSourceId === 'function')
+                    ? AdvancedTable._resolveSourceId(n.linkedTableId)
+                    : n.linkedTableId.split('_cited_')[0];
+                const dbState = AppState.databases ? (AppState.databases[n.linkedTableId] || AppState.databases[realDbId]) : null;
+                contextLabel = (dbState && dbState.title) ? dbState.title : I18n.t('editor.database');
+            } else {
+                const isEmpty = typeof UI.isNoteContentEmpty === 'function' ? UI.isNoteContentEmpty(n.content) : false;
+                iconHtml = `<span style="color:var(--accent-color); opacity:0.85; display:inline-flex; flex-shrink:0;">${isEmpty ? Icons.folder : Icons.file}</span>`;
+                if (n.parentId && typeof Store !== 'undefined') {
+                    const parent = Store.getNote(n.parentId);
+                    if (parent && !parent.deletedAt) {
+                        contextLabel = parent.title || I18n.t('editor.untitled');
+                    }
+                }
+            }
+
+            const contextHtml = contextLabel
+                ? `<div style="font-size:0.72rem; color:var(--text-secondary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:1px;">${UI.escapeHTML(contextLabel)}</div>`
+                : '';
+
+            cardsHtml += `
+                <div role="button" tabindex="0"
+                     onclick="UI.selectNote('${safeId}')"
+                     onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();UI.selectNote('${safeId}');}"
+                     onmouseenter="this.style.borderColor='var(--accent-color)'; this.style.background='var(--item-hover)';"
+                     onmouseleave="this.style.borderColor='var(--border-color)'; this.style.background='var(--bg-color)';"
+                     style="display:flex; align-items:center; justify-content:space-between; gap:10px; background:var(--bg-color); border:1px solid var(--border-color); border-radius:6px; padding:8px 10px; cursor:pointer; transition:border-color 0.15s ease, background-color 0.15s ease; min-width:0; text-align:left;">
+                    <div style="display:flex; align-items:center; gap:8px; flex:1; min-width:0;">
+                        ${iconHtml}
+                        <div style="flex:1; min-width:0;">
+                            <div style="font-weight:600; font-size:0.84rem; color:var(--text-primary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${safeTitle}</div>
+                            ${contextHtml}
+                        </div>
+                    </div>
+                    <span style="font-size:0.72rem; color:var(--text-secondary); font-family:monospace; flex-shrink:0; opacity:0.85;">${UI.escapeHTML(dateStr)}</span>
+                </div>
+            `;
+        });
+
+        const sectionTitle = I18n.t('home_dashboard.recent_notes_title');
+
+        container.innerHTML = `
+            <div style="background:var(--box-bg); border:1px dashed var(--border-color); border-radius:6px; padding:12px 16px; width:100%; box-sizing:border-box;">
+                <div style="display:flex; align-items:center; gap:8px; margin-bottom:10px; border-bottom:1px solid var(--border-color); padding-bottom:8px;">
+                    <span style="color:var(--accent-color); display:inline-flex;">${typeof Icons !== 'undefined' ? (Icons.time || Icons.file) : '🕒'}</span>
+                    <span style="font-size:0.78rem; font-weight:bold; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.5px;">
+                        ${sectionTitle}
+                    </span>
+                </div>
+                <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(260px, 1fr)); gap:8px;">
+                    ${cardsHtml}
+                </div>
+            </div>
+        `;
+        container.style.display = 'block';
     },
 
     // =========================================================================

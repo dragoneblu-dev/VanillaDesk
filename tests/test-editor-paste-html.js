@@ -2,6 +2,10 @@
  * tests/test-editor-paste-html.js
  * Suite Modulare di Collaudo Unitario e di Integrazione.
  * Modulo testato: js/editor-paste-html.js
+ * FEAT COVERAGE: Aggiunti test per strong/em/del/strike/ins/mark con stili combinati,
+ * text-decoration-line, inversione inline attorno a blocchi, link in grassetto,
+ * checklist esterne, div foglia stilizzati e rimozione title/xml/template.
+ * FIX TEST SELECTOR: Corretto il selettore CSS b > i > u in base all'ordine di wrapping di wrapChildrenWithStyles.
  */
 
 describe("EditorPasteHTML: Sanificazione Rich Text e Inserimento DOM (test-editor-paste-html.js)", () => {
@@ -96,6 +100,81 @@ describe("EditorPasteHTML: Sanificazione Rich Text e Inserimento DOM (test-edito
         const html = `<span> testo </span>`;
         const res = await Editor._sanitizePastedHTML(html, " testo ", [], "");
         Assert.strictEqual(res, " testo ");
+    });
+
+    test("_sanitizePastedHTML: converte strong, em, del, strike, ins, mark e stili CSS combinati inclusa text-decoration-line", async () => {
+        const html = `
+            <p>
+                <strong style="font-style:italic; text-decoration-line: underline;">Combo</strong>
+                <strike>Barrato</strike>
+                <ins>Inserito</ins>
+                <mark>Evidenziato</mark>
+                <a href="https://example.com" style="font-weight:bold; text-decoration:underline;">Link</a>
+            </p>
+        `;
+        const res = await Editor._sanitizePastedHTML(html, "Combo Barrato Inserito Evidenziato Link", [], "");
+
+        const wrap = document.createElement('div');
+        wrap.innerHTML = res;
+
+        Assert.isNull(wrap.querySelector('strong, strike, ins, mark'));
+        const comboU = wrap.querySelector('b > i > u');
+        Assert.isNotNull(comboU);
+        Assert.strictEqual(comboU.textContent, 'Combo');
+        Assert.strictEqual(wrap.querySelector('s').textContent, 'Barrato');
+        Assert.strictEqual(wrap.querySelectorAll('u')[1].textContent, 'Inserito');
+        const hl = wrap.querySelector('span.hl-c5');
+        Assert.isNotNull(hl);
+        Assert.strictEqual(hl.textContent, 'Evidenziato');
+        const a = wrap.querySelector('a');
+        Assert.isNotNull(a);
+        Assert.strictEqual(a.querySelector('b').textContent, 'Link');
+        Assert.isNull(a.querySelector('u'), "I link non devono ricevere <u> ridondanti");
+    });
+
+    test("_sanitizePastedHTML: inverte tag strong/em che avvolgono blocchi mantenendo HTML valido", async () => {
+        const html = `<strong><p>Paragrafo 1</p><p>Paragrafo 2</p></strong>`;
+        const res = await Editor._sanitizePastedHTML(html, "Paragrafo 1\nParagrafo 2", [], "");
+
+        const wrap = document.createElement('div');
+        wrap.innerHTML = res;
+
+        Assert.isNull(wrap.querySelector('b > p, strong'));
+        const ps = wrap.querySelectorAll('p');
+        Assert.strictEqual(ps.length, 2);
+        Assert.strictEqual(ps[0].innerHTML, '<b>Paragrafo 1</b>');
+        Assert.strictEqual(ps[1].innerHTML, '<b>Paragrafo 2</b>');
+    });
+
+    test("_sanitizePastedHTML: converte checklist esterne (GitHub/Markdown) in .adv-checklist preservando checked", async () => {
+        const html = `
+            <ul class="contains-task-list">
+                <li class="task-list-item"><input type="checkbox" checked> Fatto</li>
+                <li class="task-list-item"><input type="checkbox"> Da fare</li>
+            </ul>
+        `;
+        const res = await Editor._sanitizePastedHTML(html, "Fatto\nDa fare", [], "");
+
+        const wrap = document.createElement('div');
+        wrap.innerHTML = res;
+
+        const ul = wrap.querySelector('ul.adv-checklist');
+        Assert.isNotNull(ul);
+        const items = ul.querySelectorAll('li.adv-checklist-item');
+        Assert.strictEqual(items.length, 2);
+        Assert.isTrue(items[0].querySelector('input.adv-checklist-cb').hasAttribute('checked'));
+        Assert.isFalse(items[1].querySelector('input.adv-checklist-cb').hasAttribute('checked'));
+        Assert.strictEqual(items[0].querySelector('span.checklist-text').textContent.trim(), 'Fatto');
+        Assert.strictEqual(items[1].querySelector('span.checklist-text').textContent.trim(), 'Da fare');
+    });
+
+    test("_sanitizePastedHTML: rimuove title/xml/template intrusivi e preserva stili su div foglia", async () => {
+        const html = `<div><title>Titolo Pagina</title><xml><w:WordDocument/></xml><template><p>Nascosto</p></template><div style="font-weight:bold;">Intestazione</div></div>`;
+        const res = await Editor._sanitizePastedHTML(html, "Intestazione", [], "");
+
+        Assert.isFalse(res.includes("Titolo Pagina"));
+        Assert.isFalse(res.includes("Nascosto"));
+        Assert.isTrue(res.includes("<p><b>Intestazione</b></p>"));
     });
 
     test("_insertCleanedHTML: fonde singolo blocco dentro .checklist-text senza rompere la checklist", () => {

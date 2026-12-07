@@ -8,7 +8,7 @@
  * Preservazione dell'altezza reale del contenitore grafico per evitare sbalzi verticali durante gli aggiornamenti.
  * Motore dedicato buildTimeSeriesChartData per grafici temporali continui con granularità, finestre e limite di sicurezza.
  * FIX TOOLTIP CONTRAST: Utilizzo di var(--tooltip-text-secondary) nel tooltip di colonna Pivot.
- * FIX TIME SERIES DECOUPLING: Disaccoppiato fillTimeGaps da granularità e finestra temporale (con supporto a 15d e 160d).
+ * FIX TIME SERIES DECOUPLING: Disaccoppiato fillTimeGaps da granularità e finestra temporale (con supporto a 15d e 160d) e valorizzazione monthLabel anche senza gap filling.
  */
 
 const AdvancedPivot = {
@@ -471,7 +471,22 @@ const AdvancedPivot = {
         } else {
             // Modalità compatta (senza periodi vuoti): include solo i bucket con dati ordinati cronologicamente
             const sortedInfos = Array.from(bucketInfoMap.values()).sort((a, b) => a.sortMs - b.sortMs);
-            sortedInfos.forEach(info => buckets.push(info));
+            let prevMonthKey = '';
+            sortedInfos.forEach((info, idx) => {
+                if (effectiveGranularity === 'day') {
+                    const d = new Date(info.sortMs);
+                    const mKey = `${d.getFullYear()}-${d.getMonth()}`;
+                    if (mKey !== prevMonthKey) {
+                        const mShort = d.toLocaleString(locale, { month: 'short' });
+                        const capM = mShort.charAt(0).toUpperCase() + mShort.slice(1).replace('.', '');
+                        info.monthLabel = (d.getMonth() === 0 || idx === 0)
+                            ? `${capM} '${String(d.getFullYear()).slice(-2)}`
+                            : capM;
+                        prevMonthKey = mKey;
+                    }
+                }
+                buckets.push(info);
+            });
         }
 
         // Ordinamento logico delle serie (Select segue l'ordine definito nelle opzioni del DB)

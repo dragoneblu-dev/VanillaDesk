@@ -8,10 +8,66 @@
  * - Riconoscimento blocchi di codice per esportazione pulita senza tag parassiti e ripristino esatto del cursore su taglio.
  * - Pulizia elementi di servizio e maniglie UI nel frammento clonato.
  * - Blocco coerente del taglio (cut) anche da menu contestuale sui widget complessi protetti per prevenire perdite di dati in AppState.databases.
- * - Supporto a Copia/Taglio diretto su immagine selezionata tramite ImageManager.activeImage delegando a ImageManager.deleteActiveImage().
+ * - Supporto a Copia/Taglio diretto su immagine singola (via ImageManager.activeImage o selezione di sola immagine) con scrittura dual-MIME (image/png + text/html con Data URI e data-image-ref) nella clipboard di sistema e fallback sincrono su file://.
+ * - Conversione sincrona degli <img src="blob:..."> in Data URI PNG per selezioni miste testo + immagine, garantendo la portabilità verso app esterne e preservando data-image-ref in VanillaDesk.
  */
 
 Object.assign(Editor, {
+
+    _imageElementToDataUrl: (liveImg, mimeType = 'image/png', quality = 0.92) => {
+        if (!liveImg || !liveImg.complete || !liveImg.naturalWidth || !liveImg.naturalHeight) return null;
+        if (liveImg.getAttribute('data-broken') === 'true') return null;
+        try {
+            const canvas = document.createElement('canvas');
+            canvas.width = liveImg.naturalWidth;
+            canvas.height = liveImg.naturalHeight;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) return null;
+            ctx.drawImage(liveImg, 0, 0);
+            return canvas.toDataURL(mimeType, quality);
+        } catch (_) {
+            return null;
+        }
+    },
+
+    _dataUrlToBlob: (dataUrl) => {
+        if (!dataUrl || !dataUrl.includes(',')) return null;
+        try {
+            const [header, base64] = dataUrl.split(',');
+            const mimeMatch = header.match(/data:([^;]+);base64/i);
+            const mime = mimeMatch ? mimeMatch[1] : 'image/png';
+            const binary = atob(base64);
+            const bytes = new Uint8Array(binary.length);
+            for (let i = 0; i < binary.length; i++) {
+                bytes[i] = binary.charCodeAt(i);
+            }
+            return new Blob([bytes], { type: mime });
+        } catch (_) {
+            return null;
+        }
+    },
+
+    _writeImageToSystemClipboard: (pngDataUrl, htmlStr) => {
+        if (!pngDataUrl || !window.isSecureContext || !navigator.clipboard || typeof navigator.clipboard.write !== 'function' || typeof ClipboardItem === 'undefined') {
+            return;
+        }
+        const pngBlob = Editor._dataUrlToBlob(pngDataUrl);
+        if (!pngBlob) return;
+
+        (async () => {
+            try {
+                const payload = { 'image/png': pngBlob };
+                if (htmlStr) {
+                    payload['text/html'] = new Blob([htmlStr], { type: 'text/html' });
+                }
+                await navigator.clipboard.write([new ClipboardItem(payload)]);
+            } catch (_) {
+                try {
+                    await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngBlob })]);
+                } catch (__) {}
+            }
+        })();
+    },
 
     initCopyInterceptor: () => {
         const handleCopyCut = (e) => {
@@ -20,16 +76,26 @@ Object.assign(Editor, {
 
             const sel = window.getSelection();
 
-            // Copia/Taglio diretto di una singola immagine selezionata tramite ImageManager (preserva data-image-ref)
-            if ((!sel || !sel.rangeCount || sel.isCollapsed) &&
-                typeof ImageManager !== 'undefined' &&
+            // Copia/Taglio diretto di una singola immagine selezionata tramite ImageManager (preserva data-image-ref ed esporta PNG + Data URI)
+            if (typeof ImageManager !== 'undefined' &&
                 ImageManager.activeImage &&
-                editorEl.contains(ImageManager.activeImage)) {
+                editorEl.contains(ImageManager.activeImage) &&
+                (!sel || !sel.rangeCount || sel.isCollapsed)) {
                 e.preventDefault();
-                const imgClone = ImageManager.activeImage.cloneNode(true);
+                const liveImg = ImageManager.activeImage;
+                const imgClone = liveImg.cloneNode(true);
                 imgClone.classList.remove('broken-image');
-                e.clipboardData.setData('text/html', imgClone.outerHTML);
+
+                const pngDataUrl = Editor._imageElementToDataUrl(liveImg, 'image/png');
+                if (pngDataUrl) {
+                    imgClone.setAttribute('src', pngDataUrl);
+                }
+
+                const htmlStr = imgClone.outerHTML;
+                e.clipboardData.setData('text/html', htmlStr);
                 e.clipboardData.setData('text/plain', '');
+
+                Editor._writeImageToSystemClipboard(pngDataUrl, htmlStr);
 
                 if (e.type === 'cut' && (typeof AppState === 'undefined' || AppState.isEditMode)) {
                     ImageManager.deleteActiveImage();
@@ -119,7 +185,7 @@ Object.assign(Editor, {
                 CodeManager.forceSyncAll();
             }
 
-            // GESTIONE COPIA STANDARD (Per testo normale, link e tabelle)
+            // GESTIONE COPIA STANDARD (Per testo normale, link, immagini e tabelle)
             const clone = range.cloneContents();
 
             // =========================================================================
@@ -206,6 +272,36 @@ Object.assign(Editor, {
             // 2. Rimuove classi temporanee di selezione dalle celle
             tempDiv.querySelectorAll('.adv-cell-selected').forEach(c => c.classList.remove('adv-cell-selected'));
 
+            // 2.5 Converte eventuali <img src="blob:..."> nel frammento in Data URI PNG per portabilità verso app esterne
+            const clonedImgs = Array.from(tempDiv.querySelectorAll('img'));
+            let singleSelectedImgDataUrl = null;
+            if (clonedImgs.length > 0) {
+                const liveImgs = Array.from(editorEl.querySelectorAll('img'));
+                const MAX_INLINE_IMGS = 10;
+                let convertedCount = 0;
+
+                clonedImgs.forEach(cImg => {
+                    cImg.classList.remove('broken-image');
+                    const cSrc = cImg.getAttribute('src') || '';
+                    if (!cSrc.startsWith('blob:')) return;
+                    if (convertedCount >= MAX_INLINE_IMGS) return;
+
+                    const ref = cImg.getAttribute('data-image-ref');
+                    const liveMatch = ref
+                        ? liveImgs.find(li => li.getAttribute('data-image-ref') === ref && li.complete && li.naturalWidth > 0)
+                        : liveImgs.find(li => li.getAttribute('src') === cSrc && li.complete && li.naturalWidth > 0);
+
+                    if (liveMatch) {
+                        const dataUri = Editor._imageElementToDataUrl(liveMatch, 'image/png');
+                        if (dataUri) {
+                            cImg.setAttribute('src', dataUri);
+                            if (clonedImgs.length === 1) singleSelectedImgDataUrl = dataUri;
+                            convertedCount++;
+                        }
+                    }
+                });
+            }
+
             // 3. Normalizza input e checkbox nei cloni per renderne i dati visibili e copiabili (esclude i checkbox delle checklist)
             tempDiv.querySelectorAll('input:not(.adv-checklist-cb)').forEach(input => {
                 let val = '';
@@ -231,6 +327,14 @@ Object.assign(Editor, {
 
             // Conserva l'HTML pulito con link, metadati data-* (incluso data-link-note) e tabelle intatti
             const clipboardHTML = tempDiv.innerHTML;
+
+            // Se la selezione (es. in Read Mode) contiene esclusivamente una singola immagine senza testo né altri widget,
+            // scrive anche il formato binario image/png nella clipboard di sistema oltre a text/html
+            const isSinglePureImageSelection =
+                clonedImgs.length === 1 &&
+                singleSelectedImgDataUrl &&
+                tempDiv.textContent.replace(/[\u200B\uFEFF\u00A0\s]/g, '') === '' &&
+                !tempDiv.querySelector('table, audio, video, iframe, hr, .adv-widget-shell, .adv-inline-shell');
 
             // 4. Formattazione tabulare snella per plainText (TSV per Excel/Notepad senza cicli quadrupli)
             const orphanTableChildren = Array.from(tempDiv.children).filter(el => ['TBODY', 'THEAD', 'TFOOT', 'TR'].includes(el.tagName));
@@ -318,8 +422,12 @@ Object.assign(Editor, {
             e.clipboardData.setData('text/html', clipboardHTML);
             e.clipboardData.setData('text/plain', plainText);
 
+            if (isSinglePureImageSelection) {
+                Editor._writeImageToSystemClipboard(singleSelectedImgDataUrl, clonedImgs[0].outerHTML);
+            }
+
             // GESTIONE TAGLIO (CUT): Cancellazione controllata con preservazione unione paragrafi
-            if (e.type === 'cut') {
+            if (e.type === 'cut' && (typeof AppState === 'undefined' || AppState.isEditMode)) {
                 Editor.saveSnapshot();
 
                 if (typeof TableManager !== 'undefined' && TableManager.Selection && TableManager.Selection.selectedCells && TableManager.Selection.selectedCells.length > 1) {

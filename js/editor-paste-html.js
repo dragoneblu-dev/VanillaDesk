@@ -7,7 +7,8 @@
  * - Acquisizione e salvataggio fisico immagini incorporate da HTML/RTF/Web (_sanitizePastedHTML).
  * - Re-idratazione corretta di tutti i widget (Database, Pivot, Diario, Codice, Pulsanti, Colonne, Citazioni, Video, Audio, Tabelle Semplici)
  *   con fallback sul DOM clonato per i blocchi di codice e rigenerazione ID univoci per segnalibri.
- * - Pulizia tag proprietari Office/Google Docs, conversione semantica stili e incapsulamento tabelle.
+ * - Pulizia tag proprietari Office/Google Docs, conversione semantica stili combinati (inclusi strong, em, del, strike, ins, mark,
+ *   text-decoration-line, inversione tag inline attorno a blocchi, checklist esterne) e incapsulamento tabelle.
  * - Motore di inserimento DOM con fusione continua di testa/coda, preservazione di intestazioni/citazioni vuote e ripristino esatto del cursore (_insertCleanedHTML).
  */
 
@@ -158,7 +159,7 @@ Object.assign(Editor, {
         });
 
         // FASE 0: RIMOZIONE TAG INTRUSIVI E PROPRIETARI OFFICE
-        doc.querySelectorAll('script, style, meta, link, iframe, object, embed, noscript, o\\:p, o-p, w\\:sdt').forEach(el => {
+        doc.querySelectorAll('script, style, meta, link, iframe, object, embed, noscript, title, xml, template, o\\:p, o-p, w\\:sdt').forEach(el => {
             // Preserva gli iframe video YouTube appartenenti ai widget copiati
             if (el.tagName === 'IFRAME' && el.closest('.widget-type-video')) return;
             el.remove();
@@ -192,6 +193,32 @@ Object.assign(Editor, {
             }
         });
 
+        // Inversione semantica per tag di formattazione che racchiudono elementi a blocco (es. <strong><p>A</p><p>B</p></strong>)
+        Array.from(doc.querySelectorAll('b, strong, i, em, u, s, del, strike, ins, mark')).reverse().forEach(fmtEl => {
+            if (WidgetManager.isProtectedBlock(fmtEl) || (fmtEl.closest && fmtEl.closest('.adv-widget-shell, .adv-inline-shell'))) return;
+            const hasBlocksInside = fmtEl.querySelector('p, div, h1, h2, h3, h4, h5, h6, table, ul, ol, blockquote');
+            if (!hasBlocksInside || !fmtEl.parentNode) return;
+
+            const tag = fmtEl.tagName.toUpperCase();
+            const mapTag = { STRONG: 'b', B: 'b', EM: 'i', I: 'i', U: 'u', INS: 'u', S: 's', DEL: 's', STRIKE: 's', MARK: 'span' };
+            const innerTag = mapTag[tag] || 'b';
+            const frag = doc.createDocumentFragment();
+
+            while (fmtEl.firstChild) {
+                const child = fmtEl.firstChild;
+                if (child.nodeType === Node.ELEMENT_NODE && ['P', 'DIV', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'LI'].includes(child.tagName.toUpperCase())) {
+                    const inner = doc.createElement(innerTag);
+                    if (tag === 'MARK') inner.className = 'hl-c5';
+                    while (child.firstChild) inner.appendChild(child.firstChild);
+                    child.appendChild(inner);
+                    frag.appendChild(child);
+                } else {
+                    frag.appendChild(child);
+                }
+            }
+            fmtEl.parentNode.replaceChild(frag, fmtEl);
+        });
+
         // Conversione preventiva <font> in <span>
         doc.querySelectorAll('font').forEach(fontEl => {
             const span = doc.createElement('span');
@@ -213,6 +240,43 @@ Object.assign(Editor, {
 
         // FASE 0.8: Conversione elenchi Word in <ol> e <ul>
         Editor._convertWordListsToHTML(doc.body);
+
+        // FASE 0.9: Normalizzazione Checklist esterne (GitHub / Notion / Markdown) in formato VanillaDesk
+        doc.querySelectorAll('ul').forEach(ul => {
+            if (ul.classList.contains('adv-checklist') || ul.closest('.adv-widget-shell')) return;
+            const directLis = Array.from(ul.children).filter(c => c.tagName === 'LI');
+            const hasTaskCheckbox = directLis.some(li => {
+                const firstEl = li.firstElementChild;
+                return firstEl && firstEl.tagName === 'INPUT' && firstEl.type === 'checkbox';
+            });
+            if (!hasTaskCheckbox) return;
+
+            ul.className = 'adv-checklist';
+            directLis.forEach(li => {
+                const firstEl = li.firstElementChild;
+                if (firstEl && firstEl.tagName === 'INPUT' && firstEl.type === 'checkbox') {
+                    li.className = 'adv-checklist-item';
+                    const isChecked = firstEl.checked || firstEl.hasAttribute('checked');
+                    firstEl.className = 'adv-checklist-cb';
+                    firstEl.setAttribute('contenteditable', 'false');
+                    if (isChecked) firstEl.setAttribute('checked', 'checked');
+                    else firstEl.removeAttribute('checked');
+
+                    const span = doc.createElement('span');
+                    span.className = 'checklist-text';
+                    span.setAttribute('contenteditable', 'true');
+                    while (firstEl.nextSibling) {
+                        const nextNode = firstEl.nextSibling;
+                        if (nextNode.nodeType === Node.ELEMENT_NODE && nextNode.tagName === 'UL') break;
+                        span.appendChild(nextNode);
+                    }
+                    if (!span.textContent.replace(/[\u200B\uFEFF\u00A0\s]/g, '') && !span.querySelector('img, audio, svg')) {
+                        span.textContent = '\u200B';
+                    }
+                    li.insertBefore(span, firstEl.nextSibling);
+                }
+            });
+        });
 
         // Rigenerazione ID univoci per segnalibri copiati/incollati
         doc.querySelectorAll('.adv-bookmark-marker').forEach(bkm => {
@@ -340,65 +404,102 @@ Object.assign(Editor, {
             const hasItalicStyle = (el.style && (el.style.fontStyle === 'italic' || el.style.fontStyle === 'oblique')) ||
                                    /font-style\s*:\s*(italic|oblique)/i.test(rawStyle);
 
-            const hasUnderlineStyle = (el.style && el.style.textDecoration && el.style.textDecoration.includes('underline')) ||
-                                      /text-decoration\s*:\s*[^;]*underline/i.test(rawStyle);
+            const hasUnderlineStyle = (el.style && (
+                                          (el.style.textDecoration && el.style.textDecoration.includes('underline')) ||
+                                          (el.style.textDecorationLine && el.style.textDecorationLine.includes('underline'))
+                                      )) ||
+                                      /text-decoration(?:-line)?\s*:\s*[^;]*underline/i.test(rawStyle);
 
-            const hasStrikeStyle = (el.style && el.style.textDecoration && el.style.textDecoration.includes('line-through')) ||
-                                   /text-decoration\s*:\s*[^;]*line-through/i.test(rawStyle);
+            const hasStrikeStyle = (el.style && (
+                                       (el.style.textDecoration && el.style.textDecoration.includes('line-through')) ||
+                                       (el.style.textDecorationLine && el.style.textDecorationLine.includes('line-through'))
+                                   )) ||
+                                   /text-decoration(?:-line)?\s*:\s*[^;]*line-through/i.test(rawStyle);
 
-            if (tag === 'STRONG') {
-                const b = doc.createElement('b');
-                while (el.firstChild) b.appendChild(el.firstChild);
-                el.parentNode.replaceChild(b, el);
+            const existingClass = el.getAttribute('class') || '';
+            const hasVanillaDeskClass = /(?:^|\s)(?:ff-|fs-|hl-c|hl-u-c|tx-c|tag-hash)/.test(existingClass);
+
+            const wrapChildrenWithStyles = (frag, needB, needI, needU, needS) => {
+                let node = frag;
+                if (needS) {
+                    const sTag = doc.createElement('s');
+                    sTag.appendChild(node);
+                    node = sTag;
+                }
+                if (needU) {
+                    const uTag = doc.createElement('u');
+                    uTag.appendChild(node);
+                    node = uTag;
+                }
+                if (needI) {
+                    const iTag = doc.createElement('i');
+                    iTag.appendChild(node);
+                    node = iTag;
+                }
+                if (needB) {
+                    const bTag = doc.createElement('b');
+                    bTag.appendChild(node);
+                    node = bTag;
+                }
+                return node;
+            };
+
+            if (['STRONG', 'B', 'EM', 'I', 'U', 'INS', 'S', 'DEL', 'STRIKE', 'MARK'].includes(tag)) {
+                const needB = tag === 'STRONG' || tag === 'B' || hasBoldWeight;
+                const needI = tag === 'EM' || tag === 'I' || hasItalicStyle;
+                const needU = tag === 'U' || tag === 'INS' || hasUnderlineStyle;
+                const needS = tag === 'S' || tag === 'DEL' || tag === 'STRIKE' || hasStrikeStyle;
+
+                if (tag === 'MARK') {
+                    const markSpan = doc.createElement('span');
+                    markSpan.className = hasVanillaDeskClass ? existingClass : 'hl-c5';
+                    const frag = doc.createDocumentFragment();
+                    while (el.firstChild) frag.appendChild(el.firstChild);
+                    markSpan.appendChild(wrapChildrenWithStyles(frag, needB, needI, needU, needS));
+                    el.parentNode.replaceChild(markSpan, el);
+                    return;
+                }
+
+                // Se è già B/I/U/S puro senza altri stili combinati, mantienilo inalterato
+                if ((tag === 'B' && !needI && !needU && !needS) ||
+                    (tag === 'I' && !needB && !needU && !needS) ||
+                    (tag === 'U' && !needB && !needI && !needS) ||
+                    (tag === 'S' && !needB && !needI && !needU)) {
+                    return;
+                }
+
+                const frag = doc.createDocumentFragment();
+                while (el.firstChild) frag.appendChild(el.firstChild);
+                const wrapped = wrapChildrenWithStyles(frag, needB, needI, needU, needS);
+
+                if (hasVanillaDeskClass) {
+                    const clsSpan = doc.createElement('span');
+                    clsSpan.className = existingClass;
+                    clsSpan.appendChild(wrapped);
+                    el.parentNode.replaceChild(clsSpan, el);
+                } else {
+                    el.parentNode.replaceChild(wrapped, el);
+                }
                 return;
             }
-            if (tag === 'EM') {
-                const i = doc.createElement('i');
-                while (el.firstChild) i.appendChild(el.firstChild);
-                el.parentNode.replaceChild(i, el);
-                return;
-            }
-            if (tag === 'DEL') {
-                const s = doc.createElement('s');
-                while (el.firstChild) s.appendChild(el.firstChild);
-                el.parentNode.replaceChild(s, el);
+
+            if (tag === 'A' && (hasBoldWeight || hasItalicStyle || hasStrikeStyle)) {
+                const frag = doc.createDocumentFragment();
+                while (el.firstChild) frag.appendChild(el.firstChild);
+                el.appendChild(wrapChildrenWithStyles(frag, hasBoldWeight, hasItalicStyle, false, hasStrikeStyle));
                 return;
             }
 
             if (tag === 'SPAN' || tag === 'FONT') {
-                const needB = hasBoldWeight && tag !== 'B';
-                const needI = hasItalicStyle && tag !== 'I';
-                const needU = hasUnderlineStyle && tag !== 'U';
-                const needS = hasStrikeStyle && tag !== 'S';
-
-                const existingClass = el.getAttribute('class') || '';
-                const hasVanillaDeskClass = /(?:^|\s)(?:ff-|fs-|hl-c|hl-u-c|tx-c|tag-hash)/.test(existingClass);
+                const needB = hasBoldWeight;
+                const needI = hasItalicStyle;
+                const needU = hasUnderlineStyle;
+                const needS = hasStrikeStyle;
 
                 if (needB || needI || needU || needS) {
                     const frag = doc.createDocumentFragment();
                     while (el.firstChild) frag.appendChild(el.firstChild);
-
-                    let wrapperTag = frag;
-                    if (needS) {
-                        const sTag = doc.createElement('s');
-                        sTag.appendChild(wrapperTag);
-                        wrapperTag = sTag;
-                    }
-                    if (needU) {
-                        const uTag = doc.createElement('u');
-                        uTag.appendChild(wrapperTag);
-                        wrapperTag = uTag;
-                    }
-                    if (needI) {
-                        const iTag = doc.createElement('i');
-                        iTag.appendChild(wrapperTag);
-                        wrapperTag = iTag;
-                    }
-                    if (needB) {
-                        const bTag = doc.createElement('b');
-                        bTag.appendChild(wrapperTag);
-                        wrapperTag = bTag;
-                    }
+                    const wrapperTag = wrapChildrenWithStyles(frag, needB, needI, needU, needS);
 
                     if (hasVanillaDeskClass) {
                         el.appendChild(wrapperTag);
@@ -408,26 +509,17 @@ Object.assign(Editor, {
                 }
             }
 
-            if (tag === 'P' || tag === 'LI') {
+            const isLeafDiv = tag === 'DIV' && !el.querySelector('p, div, h1, h2, h3, h4, h5, h6, table, ul, ol, blockquote');
+            if (tag === 'P' || tag === 'LI' || isLeafDiv) {
                 const needB = hasBoldWeight && !Array.from(el.children).some(c => c.tagName === 'B');
                 const needI = hasItalicStyle && !Array.from(el.children).some(c => c.tagName === 'I');
+                const needU = hasUnderlineStyle && !Array.from(el.children).some(c => c.tagName === 'U');
+                const needS = hasStrikeStyle && !Array.from(el.children).some(c => c.tagName === 'S');
 
-                if (needB || needI) {
+                if (needB || needI || needU || needS) {
                     const frag = doc.createDocumentFragment();
                     while (el.firstChild) frag.appendChild(el.firstChild);
-
-                    let wrapperTag = frag;
-                    if (needI) {
-                        const iTag = doc.createElement('i');
-                        iTag.appendChild(wrapperTag);
-                        wrapperTag = iTag;
-                    }
-                    if (needB) {
-                        const bTag = doc.createElement('b');
-                        bTag.appendChild(wrapperTag);
-                        wrapperTag = bTag;
-                    }
-                    el.appendChild(wrapperTag);
+                    el.appendChild(wrapChildrenWithStyles(frag, needB, needI, needU, needS));
                 }
             }
         });

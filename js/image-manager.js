@@ -1,9 +1,9 @@
 /**
  * ImageManager.js
- * Gestisce l'interazione con le immagini: Lightbox modale interno con zoom, descrizione collegata al tag img,
- * copia negli appunti, download, compressione intelligente nella schermata di Edit, ritaglio (agganciabile anche dall'area esterna) e annotazioni su canvas
+ * Gestisce l'interazione con le immagini: Lightbox modale interno con zoom, copia e shortcut Ctrl+C, descrizione collegata al tag img,
+ * copia negli appunti (dual-MIME image/png + text/html con fallback), download, compressione intelligente nella schermata di Edit, ritaglio (agganciabile anche dall'area esterna) e annotazioni su canvas
  * (riquadro, freccia, testo in-place spostabile con drag & drop, evidenziatore semi-trasparente, oscura/blur) su toolbar a singola linea ad altezza uniforme con scorciatoie da tastiera isolate (Ctrl+Z, Ctrl+S, Ctrl+Invio), mini-menu a tendina per 6 colori (inclusi Bianco e Nero), selettore dimensioni SVG a pallino variabile e persistenza delle preferenze tra un'immagine e l'altra,
- * ridimensionamento visivo dinamico tramite Drag Handles (Maniglie) e Allineamento.
+ * ridimensionamento visivo dinamico tramite Drag Handles (Maniglie) con tooltip dimensioni nascosto fino all'avvio del resize, Allineamento senza pulsante copia nella toolbar contestuale, reset della Selection al click e chiusura automatica su selezione estesa.
  * Inibizione forzata dei menu tabella (TableManager) se l'utente
  * seleziona un'immagine posta all'interno della griglia, dando priorità al Resizer.
  * Apertura e visualizzazione a pieno schermo con recupero on-demand tramite Editor.loadAssetOnDemand.
@@ -133,6 +133,10 @@ const ImageManager = {
             }
             if (e.target.tagName === 'IMG' && e.target.closest('#noteContent')) {
                 if (AppState.isEditMode) {
+                    const curSel = window.getSelection();
+                    if (curSel && !curSel.isCollapsed && curSel.toString().length > 0) {
+                        return;
+                    }
                     e.preventDefault();
                     e.stopPropagation();
                     ImageManager.showResizerOverlay(e.target);
@@ -140,6 +144,15 @@ const ImageManager = {
                     ImageManager.openImage(e.target);
                 }
             } else if (!e.target.closest('#adv-image-resizer-overlay') && !e.target.closest('#adv-image-popover')) {
+                ImageManager.hideResizerOverlay();
+                ImageManager.hideFloatingMenu();
+            }
+        });
+
+        document.addEventListener('selectionchange', () => {
+            if (!ImageManager.activeImage || ImageManager.isDragging) return;
+            const sel = window.getSelection();
+            if (sel && !sel.isCollapsed && sel.rangeCount > 0) {
                 ImageManager.hideResizerOverlay();
                 ImageManager.hideFloatingMenu();
             }
@@ -186,6 +199,20 @@ const ImageManager = {
                 }
             }
 
+            const openLightbox = document.getElementById('adv-image-lightbox');
+            if (openLightbox && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.key || '').toLowerCase() === 'c') {
+                const sel = window.getSelection();
+                if (!sel || sel.isCollapsed) {
+                    const lbCopyBtn = openLightbox.querySelector('#lbCopyBtn');
+                    if (lbCopyBtn) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        lbCopyBtn.click();
+                        return;
+                    }
+                }
+            }
+
             if (ImageManager.activeImage && (e.key === 'Delete' || e.key === 'Backspace')) {
                 if (document.getElementById('adv-image-editor-modal') || document.getElementById('adv-image-lightbox')) return;
                 if (typeof AppState !== 'undefined' && !AppState.isEditMode) return;
@@ -224,6 +251,12 @@ const ImageManager = {
         ImageManager.hideResizerOverlay();
         ImageManager.activeImage = img;
 
+        // Azzera eventuali selezioni testuali residue nell'editor per dare priorità certa a Ctrl+C / Ctrl+X sull'immagine
+        const sel = window.getSelection();
+        if (sel && sel.rangeCount > 0) {
+            sel.removeAllRanges();
+        }
+
         // Disabilita i trigger di TableManager per cedere il passo alla cornice dell'immagine
         if (typeof TableManager !== 'undefined') {
             if (typeof TableManager.UI.hideTriggers === 'function') TableManager.UI.hideTriggers();
@@ -240,7 +273,7 @@ const ImageManager = {
             <div class="adv-image-handle se" data-dir="se"></div>
             <div class="adv-image-handle w" data-dir="w"></div>
             <div class="adv-image-handle e" data-dir="e"></div>
-            <div id="adv-image-resizer-tooltip"></div>
+            <div id="adv-image-resizer-tooltip" style="display:none;"></div>
         `;
 
         document.body.appendChild(overlay);
@@ -551,7 +584,6 @@ const ImageManager = {
             <div style="width:1px; height:16px; background:var(--border-color); margin: 0 2px;"></div>
 
             <button onclick="ImageManager.openImage(ImageManager.activeImage)" title="${I18n.t('image_manager.open_title')}">${Icons.openLink}</button>
-            <button onclick="ImageManager.copyImage(ImageManager.activeImage)" title="${I18n.t('image_manager.copy_image')}">${Icons.clipboard}</button>
             <button onclick="ImageManager.openDescriptionDrawer(ImageManager.activeImage)" style="${noteBtnStyle}" title="${noteBtnTitle}">${Icons.noteInline}</button>
             ${annotateBtnHtml}
         `;
@@ -568,7 +600,7 @@ const ImageManager = {
         if (existing) existing.remove();
     },
 
-    // FUNZIONALITÀ 1: COPIA IMMAGINE NEGLI APPUNTI (PNG tramite ClipboardItem)
+    // FUNZIONALITÀ 1: COPIA IMMAGINE NEGLI APPUNTI (PNG + HTML interno per evitare duplicazione su incolla in VanillaDesk)
     copyImage: async (img) => {
         if (!img) return;
         const src = await ImageManager._resolveImageSource(img);
@@ -592,7 +624,25 @@ const ImageManager = {
             const pngBlob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
             if (!pngBlob) throw new Error('Canvas toBlob failed');
 
-            await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngBlob })]);
+            let wroteDual = false;
+            if (img.getAttribute('data-image-ref')) {
+                try {
+                    const dataUrl = canvas.toDataURL('image/png');
+                    const imgClone = img.cloneNode(true);
+                    imgClone.classList.remove('broken-image');
+                    imgClone.setAttribute('src', dataUrl);
+                    const htmlBlob = new Blob([imgClone.outerHTML], { type: 'text/html' });
+                    await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngBlob, 'text/html': htmlBlob })]);
+                    wroteDual = true;
+                } catch (_) {
+                    wroteDual = false;
+                }
+            }
+
+            if (!wroteDual) {
+                await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngBlob })]);
+            }
+
             if (typeof UI !== 'undefined' && UI.showToast) {
                 UI.showToast(I18n.t('image_manager.copied_toast'), "success");
             }
@@ -639,12 +689,16 @@ const ImageManager = {
         const isGenericAlt = !rawAlt || /^image(\.[a-z0-9]+)?$/i.test(rawAlt) || rawAlt === I18n.t('editor_core.image_label');
         const displayTitle = UI.escapeHTML(!isGenericAlt ? rawAlt : (ref || rawAlt || I18n.t('editor_core.image_label')));
 
-        const hasRef = !!ref && img.getAttribute('data-broken') !== 'true';
+        const isNotBroken = img.getAttribute('data-broken') !== 'true';
+        const hasRef = !!ref && isNotBroken;
         const editBtnHtml = hasRef
             ? `<button id="lbEditBtn" class="btn" style="padding:4px 10px;" title="${I18n.t('common.edit')}">${Icons.editTbl}</button>`
             : '';
+        const copyBtnHtml = isNotBroken
+            ? `<button id="lbCopyBtn" class="btn" style="padding:4px 10px;" title="${I18n.t('image_manager.copy_image')}">${Icons.clipboard}</button>`
+            : '';
 
-        const captionHtml = (img.getAttribute('data-broken') !== 'true' && img.getAttribute('data-tooltip'))
+        const captionHtml = (isNotBroken && img.getAttribute('data-tooltip'))
             ? `<div style="margin-top:12px; max-width:80vw; padding:8px 14px; border-radius:6px; background:var(--sidebar-bg); border:1px solid var(--border-color); color:var(--text-primary); font-size:0.85rem; line-height:1.45; text-align:center;">${img.getAttribute('data-tooltip')}</div>`
             : '';
 
@@ -661,6 +715,7 @@ const ImageManager = {
                     <button id="lbZoomIn" class="btn" style="padding:4px 10px;">${Icons.zoomIn}</button>
                     <div style="width:1px; height:18px; background:var(--border-color); margin:0 4px;"></div>
                     ${editBtnHtml}
+                    ${copyBtnHtml}
                     <button id="lbDownloadBtn" class="btn" style="padding:4px 10px;" title="${I18n.t('image_manager.download_image')}">${Icons.download}</button>
                     <button id="lbCloseBtn" class="btn" style="background:var(--danger-color); color:#fff; border-color:var(--danger-color); padding:4px 10px;" title="${I18n.t('common.close')}">${Icons.close}</button>
                 </div>
@@ -715,6 +770,14 @@ const ImageManager = {
                 e.stopPropagation();
                 lb.remove();
                 ImageManager.openAnnotator(img);
+            };
+        }
+
+        const copyBtn = lb.querySelector('#lbCopyBtn');
+        if (copyBtn) {
+            copyBtn.onclick = (e) => {
+                e.stopPropagation();
+                ImageManager.copyImage(img);
             };
         }
 

@@ -21,6 +21,7 @@
  * Esclusione dei blocchi contenenti immagini, audio, iframe, hr o widget inline dalla rimozione automatica di righe vuote.
  * Uscita pulita con Invio su riga vuota anche quando il blockquote risiede dentro un punto elenco (<li>).
  * Confinamento di handleDeleteKey alle aree editabili interne (celle di tabelle semplici e colonne).
+ * FIX SIDEBAR SYNC ON BULK DELETE: handleBulkWidgetDeletion aggiorna la sidebar tramite UI.renderTree() dopo l'eliminazione dei widget.
  */
 
 Object.assign(Editor, {
@@ -134,6 +135,9 @@ Object.assign(Editor, {
                         if (AppState.databases && AppState.databases[id]) delete AppState.databases[id];
                     }
                 });
+                setTimeout(() => {
+                    if (typeof UI !== 'undefined' && typeof UI.renderTree === 'function') UI.renderTree();
+                }, 0);
                 return true; 
             } else {
                 return false; 

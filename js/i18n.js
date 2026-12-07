@@ -1844,6 +1844,7 @@ onboarding: {
     browser_btn_open_title: "Visualizza, apri o gestisci i Workspace salvati nel browser"
 },
 home_dashboard: {
+    recent_notes_title: "Riprendi da...",
     title: "Dashboard Workspace",
     add_citation: "Aggiungi Citazione Live",
     ws_stats_title: "PANORAMICA E STATISTICHE WORKSPACE",
@@ -3912,6 +3913,7 @@ onboarding: {
     browser_btn_open_title: "View, open or manage Workspaces saved in the browser"
 },
 home_dashboard: {
+    recent_notes_title: "Pick up where you left off",
     title: "Workspace Dashboard",
     add_citation: "Add Live Citation",
     ws_stats_title: "WORKSPACE OVERVIEW AND STATISTICS",
@@ -5979,6 +5981,7 @@ onboarding: {
     browser_btn_open_title: "Visualiza, abre o gestiona los Espacios de Trabajo guardados en el navegador"
 },
 home_dashboard: {
+    recent_notes_title: "Retomar desde...",
     title: "Panel del Espacio de Trabajo",
     add_citation: "Añadir Cita Dinámica",
     ws_stats_title: "RESUMEN Y ESTADÍSTICAS DEL WORKSPACE",
@@ -8045,6 +8048,7 @@ onboarding: {
     browser_btn_open_title: "Im Browser gespeicherte Workspaces anzeigen, öffnen oder verwalten"
 },
 home_dashboard: {
+    recent_notes_title: "Weitermachen bei...",
     title: "Workspace-Dashboard",
     add_citation: "Live-Zitat hinzufügen",
     ws_stats_title: "WORKSPACE-ÜBERSICHT UND STATISTIKEN",

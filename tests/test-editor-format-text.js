@@ -2,7 +2,9 @@
  * tests/test-editor-format-text.js
  * Suite Modulare di Collaudo Unitario e di Integrazione.
  * Modulo testato: editor-format-text
- * Conteggio test case: 25
+ * Conteggio test case: 28
+ * FEAT COVERAGE: Aggiunti test per cleanDOMTree su strong/em/del/strike/ins/mark,
+ * preservazione checked su input checkbox e conversione blocchi HTML5 (figure/figcaption, dl/dt/dd, details/summary).
  */
 
 describe("Editor Format Text: Toggle Header, Blockquote, Gomma & Typography (test-editor-format-text.js)", () => {
@@ -425,6 +427,54 @@ describe("Editor Format Text: Toggle Header, Blockquote, Gomma & Typography (tes
 
         Assert.isNull(container.querySelector('span[style*="font-size"]'));
         Assert.strictEqual(container.querySelector('h2').textContent, 'Titolo con Font Inline');
+    });
+
+    test("Editor.cleanDOMTree: converte strong, em, del, strike, ins e mark nei tag canonici VanillaDesk", () => {
+        const container = document.createElement('div');
+        container.innerHTML = `<p><strong>Forte</strong> <em>Enfasi</em> <del>Del</del> <strike>Strike</strike> <ins>Ins</ins> <mark>Evidenziato</mark></p>`;
+
+        Editor.cleanDOMTree(container);
+
+        Assert.isNull(container.querySelector('strong, em, del, strike, ins, mark'));
+        Assert.strictEqual(container.querySelector('b').textContent, 'Forte');
+        Assert.strictEqual(container.querySelector('i').textContent, 'Enfasi');
+        Assert.strictEqual(container.querySelectorAll('s').length, 2);
+        Assert.strictEqual(container.querySelector('u').textContent, 'Ins');
+        const markSpan = container.querySelector('span.hl-c5');
+        Assert.isNotNull(markSpan);
+        Assert.strictEqual(markSpan.textContent, 'Evidenziato');
+    });
+
+    test("Editor.cleanDOMTree: preserva attributo checked sugli input checkbox delle checklist", () => {
+        const container = document.createElement('div');
+        container.innerHTML = `<ul class="adv-checklist"><li class="adv-checklist-item"><input type="checkbox" class="adv-checklist-cb" checked="checked"><span class="checklist-text">Fatto</span></li></ul>`;
+
+        Editor.cleanDOMTree(container);
+
+        const cb = container.querySelector('input.adv-checklist-cb');
+        Assert.isNotNull(cb);
+        Assert.isTrue(cb.hasAttribute('checked'));
+        Assert.strictEqual(cb.getAttribute('type'), 'checkbox');
+    });
+
+    test("Editor.cleanDOMTree: converte figure/figcaption, dl/dt/dd e details/summary in blocchi separati", () => {
+        const container = document.createElement('div');
+        container.innerHTML = `
+            <figure><img src="blob:x" data-image-ref="img_1.webp"><figcaption>Didascalia</figcaption></figure>
+            <dl><dt>Termine</dt><dd>Definizione</dd></dl>
+            <details><summary>Titolo</summary><p>Dettaglio</p></details>
+        `;
+
+        Editor.cleanDOMTree(container);
+
+        Assert.isNull(container.querySelector('figure, figcaption, dl, dt, dd, details, summary'));
+        Assert.isNotNull(container.querySelector('img[data-image-ref="img_1.webp"]'));
+        const ps = Array.from(container.querySelectorAll('p')).map(p => p.innerHTML);
+        Assert.isTrue(ps.includes('Didascalia'));
+        Assert.isTrue(ps.includes('<b>Termine</b>'));
+        Assert.isTrue(ps.includes('Definizione'));
+        Assert.isTrue(ps.includes('<b>Titolo</b>'));
+        Assert.isTrue(ps.includes('Dettaglio'));
     });
 
 });

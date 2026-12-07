@@ -9,6 +9,7 @@
  * impedendo la ricomparsa di voci risalenti a mesi precedenti.
  * FEAT ORDINAMENTO PER COMPLETAMENTO: Supporto all'ordinamento per data di completamento (sortBy: 'creation' | 'completion')
  * con conservazione della data di creazione sui task pendenti e collocazione coerente a fine storico.
+ * FIX SIDEBAR SYNC ON DELETE: deleteJournal invoca UI.renderTree() per aggiornare la sidebar alla rimozione del diario.
  */
 
 const JournalManager = {
@@ -353,6 +354,7 @@ const JournalManager = {
         }
 
         if (typeof Editor !== 'undefined') Editor.saveSnapshot();
+        if (typeof UI !== 'undefined' && typeof UI.renderTree === 'function') UI.renderTree();
         Store.triggerAutoSave();
     },
 

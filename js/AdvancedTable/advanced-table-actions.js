@@ -9,6 +9,7 @@
  * FIX LONG TEXT DISCARD SAFETY: Memorizzazione di data-original-value sul textarea e chiusura controllata
  * con conferma di annullamento per evitare la perdita silenziosa di testo su chiusura del cassetto.
  * FEAT AUTOINCREMENT: Campo autoincrement trattato come valore calcolato e protetto (read-only).
+ * FIX SIDEBAR SYNC ON DELETE: deleteTable invoca UI.renderTree() per aggiornare istantaneamente l'elenco database/viste nella sidebar.
  */
 
 Object.assign(AdvancedTable, {
@@ -648,6 +649,7 @@ Object.assign(AdvancedTable, {
 
         AdvancedTable.closeDropdowns(true);
         if (typeof Editor !== 'undefined') Editor.sanitizeContent();
+        if (typeof UI !== 'undefined' && typeof UI.renderTree === 'function') UI.renderTree();
         if (typeof Store !== 'undefined') Store.triggerAutoSave();
     },
 

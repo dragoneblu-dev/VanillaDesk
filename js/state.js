@@ -12,6 +12,7 @@
  * escludendo gli ID citati dalle scansioni e normalizzando \u00A0 in spazi standard.
  * Sincronizzazione automatica dell'indice delle occorrenze di ricerca rispetto alla posizione visibile / cursore.
  * Tracciamento esplicito di storageMode ('fsaa' | 'idb' | 'ram') e idbWorkspaceId.
+ * FIX *EMPTY* CHECKBOX: matchesPropertyFilters tratta false come valore vuoto per il filtro *EMPTY*.
  */
 
 const AppState = {
@@ -176,7 +177,7 @@ const AppState = {
             if (f.realValue === '*EMPTY*') {
                 if (cellVal === undefined || cellVal === null || cellVal === '') return true;
                 if (Array.isArray(cellVal)) return cellVal.length === 0;
-                if (typeof cellVal === 'boolean') return false;
+                if (typeof cellVal === 'boolean') return !cellVal;
                 if (typeof cellVal === 'object') {
                     if (cellVal.noteId !== undefined || cellVal.title !== undefined) {
                         return (!cellVal.noteId || String(cellVal.noteId).trim() === '') &&
