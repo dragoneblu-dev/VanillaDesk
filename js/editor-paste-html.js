@@ -7,7 +7,7 @@
  * - Acquisizione e salvataggio fisico immagini incorporate da HTML/RTF/Web (_sanitizePastedHTML).
  * - Re-idratazione corretta di tutti i widget (Database, Pivot, Diario, Codice, Pulsanti, Colonne, Citazioni, Video, Audio, Tabelle Semplici)
  *   con fallback sul DOM clonato per i blocchi di codice e rigenerazione ID univoci per segnalibri.
- * - Pulizia tag proprietari Office/Google Docs, conversione semantica stili combinati (inclusi strong, em, del, strike, ins, mark,
+ * - Pulizia tag proprietari Office/Google Docs, rimozione decorazioni nascoste (svg[aria-hidden], .visually-hidden), srotolamento link a file immagine su gallery web, conversione semantica stili combinati (inclusi strong, em, del, strike, ins, mark,
  *   text-decoration-line, inversione tag inline attorno a blocchi, checklist esterne) e incapsulamento tabelle.
  * - Motore di inserimento DOM con fusione continua di testa/coda, preservazione di intestazioni/citazioni vuote e ripristino esatto del cursore (_insertCleanedHTML).
  */
@@ -158,11 +158,15 @@ Object.assign(Editor, {
             }
         });
 
-        // FASE 0: RIMOZIONE TAG INTRUSIVI E PROPRIETARI OFFICE
+        // FASE 0: RIMOZIONE TAG INTRUSIVI, DECORATIVI E PROPRIETARI OFFICE
         doc.querySelectorAll('script, style, meta, link, iframe, object, embed, noscript, title, xml, template, o\\:p, o-p, w\\:sdt').forEach(el => {
             // Preserva gli iframe video YouTube appartenenti ai widget copiati
             if (el.tagName === 'IFRAME' && el.closest('.widget-type-video')) return;
             el.remove();
+        });
+
+        doc.querySelectorAll('svg[aria-hidden="true"], .visually-hidden').forEach(el => {
+            if (!el.closest('.adv-widget-shell, .adv-inline-shell')) el.remove();
         });
 
         Array.from(doc.body.querySelectorAll('*')).forEach(el => {
@@ -629,14 +633,26 @@ Object.assign(Editor, {
             if (meta.hasRef) img.setAttribute('onerror', 'Editor.handleImageError(this)');
         });
 
-        // PULIZIA SELETTIVA DEI SOLI LINK FANTASMA VERAMENTE VUOTI:
-        // Rimuove esclusivamente i tag <a> che non contengono testo e non contengono immagini/media
+        // PULIZIA LINK FANTASMA E SROTOLAMENTO LINK GALLERY SU IMMAGINI:
+        // 1) Rimuove tag <a> privi di testo e privi di media
+        // 2) Se un <a> esterno racchiude unicamente una <img> e punta a un file immagine (.jpg/.png/.webp/...),
+        //    srotola il link lasciando solo l'immagine pulita.
         doc.querySelectorAll('a').forEach(aEl => {
             if (aEl.classList.contains('internal-link') || aEl.classList.contains('file-link')) return;
             const text = (aEl.textContent || '').replace(/[\u200B\uFEFF\u00A0\s\r\n]/g, '');
             const hasMedia = !!aEl.querySelector('img, audio, video, svg, iframe');
             if (!text && !hasMedia) {
                 aEl.remove();
+                return;
+            }
+            const href = (aEl.getAttribute('href') || '').trim();
+            const isImageOnlyLink = !text && aEl.querySelectorAll('img').length === 1 && !aEl.querySelector('audio, video, svg, iframe');
+            if (isImageOnlyLink && /\.(jpe?g|png|webp|gif|bmp|svg)(\?.*|#.*)?$/i.test(href)) {
+                const parent = aEl.parentNode;
+                if (parent) {
+                    while (aEl.firstChild) parent.insertBefore(aEl.firstChild, aEl);
+                    aEl.remove();
+                }
             }
         });
 

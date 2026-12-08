@@ -9,7 +9,7 @@
  * toggleBlockquote deterministico con unwrap, appiattimento anti-nidificazione (Single Quote Shield)
  * e supporto granulare alle singole righe (Shift+Invio) dentro un punto elenco (<li>).
  * Aggiornamento contestuale dinamico dell'icona, del tooltip e dello stato active-format su btnListMenu.
- * Esportazione di Editor.cleanDOMTree per condividere la logica di sanificazione con l'evento di Paste.
+ * Esportazione di Editor.cleanDOMTree per condividere la logica di sanificazione con l'evento di Paste (inclusa rimozione di <svg> privi di primitive grafiche).
  * Sanificazione rigorosa del contenuto delle celle delle tabelle semplici,
  * con srotolamento di tutti gli span parassiti, rimozione di classi non native e supporto alle celle selezionate.
  * Eliminazione integrale di ogni gestione del tag legacy <font> sostituito da standard W3C,
@@ -1319,6 +1319,14 @@ Object.assign(Editor, {
 
             let currentEl = el;
             let tag = currentEl.tagName.toUpperCase();
+
+            // Rimuove <svg> privi di primitive grafiche visibili (es. icone web con <use href="..."> srotolate)
+            if (tag === 'SVG' && !isProtectedWidget) {
+                if (!currentEl.querySelector('path, polyline, line, rect, circle, polygon, ellipse')) {
+                    currentEl.remove();
+                    return null;
+                }
+            }
 
             // Conversione semantica blocchi didascalia/definizione/summary per preservare separazione di riga e gerarchia
             if (!isProtectedWidget && ['FIGCAPTION', 'DD', 'DT', 'SUMMARY'].includes(tag)) {

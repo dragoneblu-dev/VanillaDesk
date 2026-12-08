@@ -12,6 +12,7 @@
  * Esclusione di .link-modal-overlay e #advRelationPeekModalOverlay dal listener di chiusura del Drawer.
  * Protezione del tooltip custom (#advCustomTooltip) quando il cursore passa sopra i nodi nella sidebar.
  * Anteprima on-the-fly della thumbnail YouTube al passaggio del mouse sui link <a> di YouTube.
+ * Soppressione del tooltip custom sugli elementi già attivi con toolbar contestuale e anti-collisione con i popover fluttuanti.
  * Chiusura immediata del tooltip custom all'avvio di qualsiasi operazione di drag & drop (dragstart).
  */
 
@@ -656,6 +657,25 @@ Object.assign(UI, {
         if (leftPos < 10) leftPos = 10;
         if (leftPos + tooltipEl.offsetWidth > window.innerWidth - 10) leftPos = window.innerWidth - tooltipEl.offsetWidth - 10;
 
+        // Anti-collisione con eventuali toolbar contestuali aperte (immagine o link)
+        const activePopover = document.getElementById('adv-image-popover') || document.getElementById('adv-link-popover');
+        if (activePopover) {
+            const pRect = activePopover.getBoundingClientRect();
+            const tW = tooltipEl.offsetWidth;
+            const tH = tooltipEl.offsetHeight;
+            const overlaps = !(leftPos + tW < pRect.left || leftPos > pRect.right || topPos + tH < pRect.top || topPos > pRect.bottom);
+            if (overlaps) {
+                const altTop = topPos < rect.top ? (rect.bottom + 10) : (rect.top - tH - 10);
+                const altOverlaps = !(leftPos + tW < pRect.left || leftPos > pRect.right || altTop + tH < pRect.top || altTop > pRect.bottom);
+                if (!altOverlaps && altTop >= 0 && altTop + tH <= window.innerHeight) {
+                    topPos = altTop;
+                } else {
+                    tooltipEl.style.opacity = '0';
+                    return;
+                }
+            }
+        }
+
         tooltipEl.style.top = topPos + 'px';
         tooltipEl.style.left = leftPos + 'px';
         tooltipEl.style.opacity = '1';
@@ -755,6 +775,19 @@ Object.assign(UI, {
             else if (e.target.closest('[data-tooltip]')) {
                 target = e.target.closest('[data-tooltip]');
                 htmlText = target.getAttribute('data-tooltip') || '';
+            }
+
+            // Soppressione tooltip se l'elemento ha già la toolbar contestuale aperta
+            if (target) {
+                const isActiveImgTarget = typeof ImageManager !== 'undefined' && ImageManager.activeImage &&
+                    (target === ImageManager.activeImage || target.contains(ImageManager.activeImage));
+                const isActiveLinkTarget = typeof LinkManager !== 'undefined' && LinkManager.activeLink &&
+                    target === LinkManager.activeLink;
+                if (isActiveImgTarget || isActiveLinkTarget) {
+                    clearTimeout(UI.tooltipTimeout);
+                    hideTooltip();
+                    return;
+                }
             }
 
             if (!target || !htmlText) {

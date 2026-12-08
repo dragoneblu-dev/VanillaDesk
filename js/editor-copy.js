@@ -6,7 +6,7 @@
  * - Ricostruzione deterministica degli stili antenati (b, i, u, s, code, link e classi VanillaDesk) per selezioni parziali.
  * - Serializzazione tabulare TSV pulita per fogli di calcolo (inclusi frammenti con <tbody>/<tr> orfani).
  * - Riconoscimento blocchi di codice per esportazione pulita senza tag parassiti e ripristino esatto del cursore su taglio.
- * - Pulizia elementi di servizio e maniglie UI nel frammento clonato.
+ * - Pulizia elementi di servizio, maniglie UI nel frammento clonato ed esclusione dei nodi nascosti (.inline-note-data, .bookmark-comment-data, icone/bottoni) dalla generazione di plainText.
  * - Blocco coerente del taglio (cut) anche da menu contestuale sui widget complessi protetti per prevenire perdite di dati in AppState.databases.
  * - Supporto a Copia/Taglio diretto su immagine singola (via ImageManager.activeImage o selezione di sola immagine) con scrittura dual-MIME (image/png + text/html con Data URI e data-image-ref) nella clipboard di sistema e fallback sincrono su file://.
  * - Conversione sincrona degli <img src="blob:..."> in Data URI PNG per selezioni miste testo + immagine, garantendo la portabilità verso app esterne e preservando data-image-ref in VanillaDesk.
@@ -335,6 +335,9 @@ Object.assign(Editor, {
                 singleSelectedImgDataUrl &&
                 tempDiv.textContent.replace(/[\u200B\uFEFF\u00A0\s]/g, '') === '' &&
                 !tempDiv.querySelector('table, audio, video, iframe, hr, .adv-widget-shell, .adv-inline-shell');
+
+            // Rimuove dal clone usato per plainText i nodi nascosti/decorativi degli appunti inline, segnalibri e bottoni copia snippet
+            tempDiv.querySelectorAll('.inline-note-data, .bookmark-comment-data, .inline-note-marker, .bookmark-icon, .snippet-copy-btn').forEach(el => el.remove());
 
             // 4. Formattazione tabulare snella per plainText (TSV per Excel/Notepad senza cicli quadrupli)
             const orphanTableChildren = Array.from(tempDiv.children).filter(el => ['TBODY', 'THEAD', 'TFOOT', 'TR'].includes(el.tagName));

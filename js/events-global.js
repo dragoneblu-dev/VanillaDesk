@@ -16,10 +16,12 @@
  * Scorciatoie colorazione: Ctrl+Shift+H (Evidenziatore), Ctrl+Alt+H (Colore Testo).
  * Supporto a Ctrl+F per aprire e focalizzare la ricerca interna (con passthrough al browser su seconda pressione).
  * Supporto a Ctrl+Click (o Cmd+Click) su link e hashtag per navigazione rapida in Edit Mode.
+ * Mutua esclusione click su immagini linkate in Edit Mode (evita sovrapposizione con toolbar immagine).
  * Normalizzazione immediata del cursore per impedire digitazioni nella zona morta ZWS.
  * Chiusura automatica della toolbar fluttuante del link all'uscita del cursore.
  * Sincronizzazione dell'indice delle occorrenze di ricerca al movimento nell'editor (scroll manuale o cursore).
  * Persistenza immediata su saveToIndexedDB() alla chiusura della scheda se in modalità Browser.
+ * FIX CTRL+X SIMPLE TABLES: Esclusione coerente di .simple-table-wrapper dal blocco su Ctrl+X (allineato a editor-copy.js).
  */
 
 window.EventsGlobal = window.EventsGlobal || {};
@@ -405,9 +407,10 @@ Object.assign(EventsGlobal, {
                     const container = range.commonAncestorContainer;
                     const elementNode = container.nodeType === 3 ? container.parentNode : container;
                     
+                    const isComplexWidget = (n) => n && !n.classList.contains('simple-table-wrapper') && n.getAttribute('data-widget-type') !== 'simple-table';
                     const selectedProtectedNodes = elementNode.querySelectorAll ? elementNode.querySelectorAll(WidgetManager.blockSelector) : [];
-                    const intersectsProtected = Array.from(selectedProtectedNodes).some(node => selection.containsNode(node, true));
-                    const isInsideProtected = WidgetManager.isProtectedBlock(elementNode);
+                    const intersectsProtected = Array.from(selectedProtectedNodes).some(node => isComplexWidget(node) && selection.containsNode(node, true));
+                    const isInsideProtected = WidgetManager.isProtectedBlock(elementNode) && !elementNode.closest('.simple-table-wrapper');
 
                     if (intersectsProtected || (isInsideProtected && !WidgetManager.isInsideEditableWidgetArea(elementNode))) {
                         e.preventDefault();
@@ -933,6 +936,9 @@ Object.assign(EventsGlobal, {
             }
 
             if (target.tagName === 'A' || target.closest('a')) {
+                if (AppState.isEditMode && target.tagName === 'IMG' && target.closest('#noteContent')) {
+                    return;
+                }
                 const link = target.tagName === 'A' ? target : target.closest('a');
 
                 if (link.hasAttribute('download')) {

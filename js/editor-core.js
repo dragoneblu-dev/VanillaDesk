@@ -6,7 +6,7 @@
  * - Media hydration e placeholder per immagini non trovate (loadAssetOnDemand, hydrateMedia, getBrokenImagePlaceholder).
  * - Modalità avanzata Raw HTML Source Editor a tutto schermo (openRawHtmlEditor, applyRawHtml, copyRawHtmlToClipboard).
  * - Boundary enforcement, selezione widget e smart escape dai blocchi (enforceBoundaries, handleSmartClickEscape).
- * - Ispezione del contesto di selezione per la toolbar (checkContext, editContextElement, toggleAdvancedToolbar).
+ * - Ispezione del contesto di selezione per la toolbar (checkContext, editContextElement, toggleAdvancedToolbar con esclusione di #btnUndo e #btnRedo indipendente dalla lingua).
  * - Compattazione progressiva della toolbar (updateToolbarOverflow, scrollToolbarOverflow): nasconde prima le etichette di Inserisci/Blocchi e mostra "»" solo se ancora in overflow.
  * - Disattivazione del marcatore rotto se l'immagine possiede data-image-ref ed è in corso il recupero da IDB/disco.
  * - Supporto alla lettura asincrona di Blob fisici da IndexedDB in modalità Browser.
@@ -571,7 +571,7 @@ const Editor = {
         if (!tb) return;
         
         // I pulsanti Undo/Redo vengono gestiti in esclusiva da Editor.updateUndoRedoUI() in history
-        const buttons = tb.querySelectorAll('button:not([title*="Annulla Ultima"]):not([title*="Ripeti ("])');
+        const buttons = tb.querySelectorAll('button:not(#btnUndo):not(#btnRedo)');
         const dropdowns = tb.querySelectorAll('.color-picker-group');
 
         buttons.forEach(btn => btn.disabled = !enable);

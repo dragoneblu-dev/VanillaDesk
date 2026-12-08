@@ -18,6 +18,7 @@
  * Riposizionamento del cursore subito dopo il tag <a> prima che l'Invio nativo possa clonare il link.
  * Gestione completa delle liste To-Do (adv-checklist) su Invio (split al cursore, outdent o uscita spezzando la lista),
  * Backspace, Delete e selezioni multi-voce.
+ * Backspace all'inizio del primo <li> di una lista standard (UL/OL) converte/promuove la voce senza eliminare righe vuote o widget sopra la lista (esclusi blockquote/td/th interni).
  * Esclusione dei blocchi contenenti immagini, audio, iframe, hr o widget inline dalla rimozione automatica di righe vuote.
  * Uscita pulita con Invio su riga vuota anche quando il blockquote risiede dentro un punto elenco (<li>).
  * Confinamento di handleDeleteKey alle aree editabili interne (celle di tabelle semplici e colonne).
@@ -887,6 +888,66 @@ Object.assign(Editor, {
                     isAtBlockStart = false;
                 }
             }
+        }
+
+        // Primo punto elenco di una lista standard (UL/OL): Backspace a inizio riga converte in paragrafo
+        // senza eliminare eventuali righe vuote o widget presenti sopra la lista.
+        if (closestLi && closestList && !closestList.classList.contains('adv-checklist') && isAtBlockStart && !closestLi.previousElementSibling && !node.closest('td, th, blockquote') && (block === closestLi || (block.parentElement === closestLi && !block.previousElementSibling))) {
+            e.preventDefault();
+            Editor.saveSnapshot();
+
+            const parentLi = closestList.parentElement ? closestList.parentElement.closest('li') : null;
+            if (parentLi) {
+                const marker = document.createElement('span');
+                marker.id = 'li-outdent-marker';
+                marker.style.display = 'none';
+                closestLi.insertBefore(marker, closestLi.firstChild);
+
+                const nextSiblings = [];
+                let sib = closestLi.nextElementSibling;
+                while (sib) {
+                    nextSiblings.push(sib);
+                    sib = sib.nextElementSibling;
+                }
+
+                parentLi.parentNode.insertBefore(closestLi, parentLi.nextSibling);
+
+                if (nextSiblings.length > 0) {
+                    const remainList = document.createElement(closestList.tagName);
+                    if (closestList.tagName === 'OL' && closestList.getAttribute('type')) {
+                        remainList.setAttribute('type', closestList.getAttribute('type'));
+                    }
+                    nextSiblings.forEach(s => remainList.appendChild(s));
+                    closestLi.appendChild(remainList);
+                }
+                if (closestList.children.length === 0) closestList.remove();
+
+                const r = document.createRange();
+                r.setStartAfter(marker);
+                r.collapse(true);
+                marker.remove();
+                selection.removeAllRanges();
+                selection.addRange(r);
+            } else {
+                const p = document.createElement('p');
+                while (closestLi.firstChild) p.appendChild(closestLi.firstChild);
+                if (cleanText(p.textContent) === '' && !hasNonTextMedia(p)) {
+                    p.innerHTML = '<br>';
+                }
+                closestList.parentNode.insertBefore(p, closestList);
+                closestLi.remove();
+                if (closestList.children.length === 0) closestList.remove();
+
+                const r = document.createRange();
+                r.setStart(p, 0);
+                r.collapse(true);
+                selection.removeAllRanges();
+                selection.addRange(r);
+            }
+
+            Store.triggerAutoSave();
+            if (typeof Editor.updateToolbarFormatting === 'function') Editor.updateToolbarFormatting();
+            return;
         }
 
         if (block && isAtBlockStart) {

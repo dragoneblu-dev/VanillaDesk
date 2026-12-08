@@ -1365,6 +1365,7 @@ table_csv: {
     default_column_name: "Colonna {index}"
 }, 
 link_manager: {
+    media_preserved_placeholder: "[Contenuto multimediale preservato]",
     edit_video_link: "Modifica Link Video...",
     drawer_edit_youtube: "Modifica Video YouTube",
     video_height_menu: "Altezza Widget",
@@ -3435,6 +3436,7 @@ table_csv: {
     default_column_name: "Column {index}"
 },
 link_manager: {
+    media_preserved_placeholder: "[Media content preserved]",
     edit_video_link: "Edit Video Link...",
     drawer_edit_youtube: "Edit YouTube Video",
     video_height_menu: "Widget Height",
@@ -5503,6 +5505,7 @@ table_csv: {
     default_column_name: "Columna {index}"
 },
 link_manager: {
+    media_preserved_placeholder: "[Contenido multimedia preservado]",
     edit_video_link: "Editar enlace de vídeo...",
     drawer_edit_youtube: "Editar vídeo de YouTube",
     video_height_menu: "Altura del widget",
@@ -7570,6 +7573,7 @@ table_csv: {
     default_column_name: "Spalte {index}"
 },
 link_manager: {
+    media_preserved_placeholder: "[Medieninhalt beibehalten]",
     edit_video_link: "Videolink bearbeiten...",
     drawer_edit_youtube: "YouTube-Video bearbeiten",
     video_height_menu: "Widget-Höhe",

@@ -5,27 +5,27 @@
     --box-bg: #00000006;
     --editor-bg: #f9f8f3;
     --text-primary: #000000;
-    --text-secondary: #56726c;
-    --accent-color: #4f8b00; /*2563eb;*/
+    --text-secondary: #4b655f;
+    --accent-color: #3f7300; /*2563eb;*/
     --accent-color-tx: #FFFFFF;
-    --accent-hover: #60a900;
+    --accent-hover: #509900;
     --border-color: #dcdde1;
     --item-hover: #efe9e0; /*edf3d0 f9fafb;*/
     --item-active: #f2e9d1; /*eff6ff;*/
     --marked-bg: #fffbeb;
     --marked-border: #fbbf24;
-    --danger-color: #ef4444;
+    --danger-color: #ef3333;
     --sidebar-width: 320px;
     --font-editor: "Menlo", "Consolas", "Monaco", "Courier New", monospace;
     --reading-font-size: 16px;
-    --code-bg: #353535;
+    --code-bg: #323232;
     --code-text: #ffffff;
     --block-citations-bg: #f0ff0012;
     
     /* Variabili specifiche per il Tooltip Custom */
     --tooltip-bg: #f5f1de;
     --tooltip-text: #27251f;
-    --tooltip-text-secondary: #597f53;
+    --tooltip-text-secondary: #547a4e;
 
     /* --- PALETTE 10 COLORI (Light Mode - Più Brillanti) --- */
     --hl-c1: #eeeeee; /* Grigio Default */
@@ -77,10 +77,10 @@
     --box-bg: #00000005;
     --editor-bg: #ffffff;
     --text-primary: #000000;
-    --text-secondary: #6b7280;
+    --text-secondary: #59606d;
     --accent-color: #2563eb;
     --accent-hover: #1d4ed8;
-    --border-color: #e5e7eb;
+    --border-color: #e5e5e5;
     --item-hover: #f1f3f5;
     --item-active: #eff6ff;
     --code-bg: #f4f4f5;
@@ -106,8 +106,8 @@
     --item-hover: #374151;
     --item-active: #283e5c;
     --marked-bg: #283e5c;
-    --marked-border: #ffd900;
-    --danger-color: #ea6363;
+    --marked-border: #fbbf24;
+    --danger-color: #ea5353;
     --code-bg: #222222;
     --code-text: #d4d4d4;
     --block-citations-bg: #0066ff12;
@@ -140,7 +140,7 @@
     --hl-tc-c9: #ffffff;
     --hl-tc-c10: #ffffff;
 
-    --tx-c1: #000000;
+    --tx-c1: #e5e7eb;
     --tx-c2: #9ca3af;
     --tx-c3: #d3b4a4;
     --tx-c4: #ffa344;
@@ -169,7 +169,7 @@
     --item-active: rgba(255, 255, 255, 0.11);
     --marked-bg: rgba(35, 131, 226, 0.15);
     --marked-border: #cbf53f;
-    --danger-color: #ee5050;
+    --danger-color: #f45050;
     --code-bg: #252525;
     --code-text: #d4d4d4;
     --block-citations-bg: #747a3912;
@@ -179,11 +179,11 @@
     --tooltip-text-secondary: #d2d4b1;
 
     /* Palette tenui stile Notion Dark */
-    --hl-c1: #101010; /* Grigio Default */
+    --hl-c1: #262626; /* Grigio Default */
     --hl-c2: #5a5a5a; /* Grigio Scuro */
     --hl-c3: #603b2c; /* Marrone */
     --hl-c4: #995216; /* Arancione */
-    --hl-c5: #9E9E01; /* Giallo */
+    --hl-c5: #9E9E00; /* Giallo */
     --hl-c6: #196c19; /* Verde */
     --hl-c7: #1B3CA0; /* Blu */
     --hl-c8: #4B1C9D; /* Viola */
@@ -211,7 +211,7 @@
     --tx-c7: #52a9ff;
     --tx-c8: #d797ff;
     --tx-c9: #ff8ad8;
-    --tx-c10: #ff5144;
+    --tx-c10: #ff5151;
 
     --col_memBro: #52a9ff;
 }
@@ -222,15 +222,15 @@
     --box-bg: #00000006;
     --editor-bg: #F8FAF9;
     --text-primary: #101010;
-    --text-secondary: #535d60;
-    --accent-color: #328aae;
-    --accent-hover: #319795;
-    --border-color: #dbe1e9;
+    --text-secondary: #505b5d;
+    --accent-color: #2682ae;
+    --accent-hover: #2078a6;
+    --border-color: #d1d6dd;
     --item-hover: #E2E8F0;
     --item-active: #B2F5EA;
     --marked-bg: #FEFCBF;
     --marked-border: #F6E05E;
-    --danger-color: #FC8181;
+    --danger-color: #FC7171;
     --code-bg: #e2e8f0;
     --code-text: #1a202c;
     --block-citations-bg: #0066ff12;

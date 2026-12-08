@@ -17,6 +17,8 @@
  * YOUTUBE FILE PROTOCOL FALLBACK: Su protocollo file:// delega a WidgetManager.setupVideoShell evitando l'Errore 153.
  * Posizionamento orizzontale della toolbar contestuale dei link centrato sotto la coordinata del click.
  * In modifica di un link esistente con URL/percorso valorizzato, il focus viene posizionato sul campo "Testo da visualizzare".
+ * PROTEZIONE MEDIA SU LINK: Se la selezione o il link in modifica contiene immagini o media inline,
+ * disabilita il campo "Testo da visualizzare" e preserva intatti i nodi multimediali anziché sovrascriverli con testo semplice.
  */
 
 const LinkManager = {
@@ -40,6 +42,22 @@ const LinkManager = {
             return trimmed.substring(0, maxLen - 3) + '...';
         }
         return trimmed;
+    },
+
+    _selectionContainsMedia: () => {
+        const mediaSelector = 'img, audio, video, iframe, svg';
+        if (LinkManager.isEditingMode && LinkManager.editingLink) {
+            return !!LinkManager.editingLink.querySelector(mediaSelector);
+        }
+        if (typeof Editor !== 'undefined' && Editor.savedRange && !Editor.savedRange.collapsed) {
+            try {
+                const frag = Editor.savedRange.cloneContents();
+                if (frag && frag.querySelector && frag.querySelector(mediaSelector)) {
+                    return true;
+                }
+            } catch (_) {}
+        }
+        return false;
     },
 
     // Riposiziona il cursore subito dopo il link in testo neutro e restituisce il focus all'editor senza muovere lo scroll
@@ -81,6 +99,17 @@ const LinkManager = {
 
     openSelectionModal: () => {
         Editor.saveSelection();
+
+        // Se l'utente aveva selezionato un'immagine tramite click (ImageManager.activeImage) senza range testuale attivo,
+        // cattura l'immagine stessa in Editor.savedRange per consentire di trasformarla in link.
+        if (typeof ImageManager !== 'undefined' && ImageManager.activeImage && document.body.contains(ImageManager.activeImage)) {
+            if (!Editor.savedRange || Editor.savedRange.collapsed) {
+                const imgRange = document.createRange();
+                imgRange.selectNode(ImageManager.activeImage);
+                Editor.savedRange = imgRange;
+            }
+        }
+
         UI.closeDrawer();
         LinkManager.isEditingMode = false;
         LinkManager.editingLink = null;
@@ -277,6 +306,8 @@ const LinkManager = {
         sel.addRange(range);
         Editor.saveSelection();
 
+        const hasMedia = LinkManager._selectionContainsMedia();
+
         if (link.classList.contains('internal-link')) {
             LinkManager.openInternalModal(link.dataset.noteId, link.dataset.refId);
         } else if (link.classList.contains('file-link')) {
@@ -286,18 +317,19 @@ const LinkManager = {
                 const pathEl = document.getElementById('fileLinkPath');
                 const noteEl = document.getElementById('fileLinkNote');
 
-                if (nameEl) nameEl.value = link.innerText.replace('📄 ', '');
+                if (nameEl && !hasMedia) nameEl.value = link.innerText.replace('📄 ', '');
                 if (pathEl) pathEl.value = link.dataset.filePath || '';
                 if (noteEl) {
                     const noteVal = link.getAttribute('data-link-note') || '';
                     noteEl.value = LinkManager._decodeEntities(noteVal);
                 }
 
-                if (pathEl && pathEl.value.trim() !== '' && nameEl) {
+                if (!hasMedia && pathEl && pathEl.value.trim() !== '' && nameEl) {
                     nameEl.focus();
                     nameEl.setSelectionRange(nameEl.value.length, nameEl.value.length);
                 } else if (pathEl) {
                     pathEl.focus();
+                    pathEl.setSelectionRange(pathEl.value.length, pathEl.value.length);
                 }
             }, 50);
         } else {
@@ -311,18 +343,19 @@ const LinkManager = {
                 const cleanHref = rawAttrHref ? link.href.replace(/^https?:\/\/file:\/\/\//i, 'file:///') : '';
 
                 if (urlEl) urlEl.value = cleanHref;
-                if (textEl) textEl.value = link.innerText;
+                if (textEl && !hasMedia) textEl.value = link.innerText;
                 if (noteEl) {
                     const noteVal = link.getAttribute('data-link-note') || '';
                     noteEl.value = LinkManager._decodeEntities(noteVal);
                 }
 
-                if (urlEl && urlEl.value.trim() !== '' && textEl) {
+                if (!hasMedia && urlEl && urlEl.value.trim() !== '' && textEl) {
                     textEl.dataset.userEdited = textEl.value.trim() !== '' ? 'true' : '';
                     textEl.focus();
                     textEl.setSelectionRange(textEl.value.length, textEl.value.length);
                 } else if (urlEl) {
                     urlEl.focus();
+                    urlEl.setSelectionRange(urlEl.value.length, urlEl.value.length);
                 }
             }, 50);
         }
@@ -347,6 +380,8 @@ const LinkManager = {
     openExternalModal: (prefilledUrl = null) => {
         const title = LinkManager.isEditingMode ? `<span style="display:inline-flex; align-items:center; gap:5px;">${Icons.globe} ${I18n.t('link_manager.drawer_edit_web_link')}</span>` : `<span style="display:inline-flex; align-items:center; gap:5px;">${Icons.globe} ${I18n.t('link_manager.drawer_new_web_link')}</span>`;
         const btnLabel = LinkManager.isEditingMode ? I18n.t('link_manager.btn_save_changes') : I18n.t('link_manager.btn_insert_link');
+        const hasMedia = LinkManager._selectionContainsMedia();
+        const mediaPlaceholder = I18n.t('link_manager.media_preserved_placeholder');
 
         const html = `
             <div id="externalLinkDrawerContainer" style="display:flex; flex-direction:column; height:100%; gap:15px;">
@@ -356,7 +391,7 @@ const LinkManager = {
                 </div>
                 <div style="flex-shrink:0;">
                     <label style="font-size:0.8rem; color:var(--text-secondary); font-weight:bold;">${I18n.t('link_manager.display_text_label')}</label>
-                    <input type="text" id="externalLinkText" class="modern-input" placeholder="Es: Cerca su Google" style="margin-top:4px;">
+                    <input type="text" id="externalLinkText" class="modern-input" placeholder="${hasMedia ? mediaPlaceholder : 'Es: Cerca su Google'}" ${hasMedia ? `disabled value="${mediaPlaceholder}"` : ''} style="margin-top:4px; ${hasMedia ? 'opacity:0.55; cursor:not-allowed;' : ''}">
                 </div>
                 <div style="display:flex; flex-direction:column; flex:1; min-height:0;">
                     <label style="font-size:0.8rem; color:var(--text-secondary); font-weight:bold; margin-bottom:4px; flex-shrink:0;">${I18n.t('link_manager.notes_optional_label')}</label>
@@ -392,9 +427,9 @@ const LinkManager = {
                 
                 let decodedText = prefilledUrl;
                 try { decodedText = decodeURIComponent(prefilledUrl); } catch(e) { }
-                if (textInput) textInput.value = LinkManager._truncateUrl(decodedText, 60);
+                if (textInput && !hasMedia) textInput.value = LinkManager._truncateUrl(decodedText, 60);
 
-            } else if (!LinkManager.isEditingMode) {
+            } else if (!LinkManager.isEditingMode && !hasMedia) {
                 let selectedText = "";
                 if (Editor.savedRange && !Editor.savedRange.collapsed) {
                     selectedText = Editor.savedRange.toString().trim();
@@ -409,16 +444,18 @@ const LinkManager = {
             }
 
             // Sincronizzazione dinamica: se l'utente incolla o digita l'URL senza aver inserito un testo personalizzato,
-            // il campo testo si popola in tempo reale con l'URL compatto a massimo 60 caratteri
+            // il campo testo si popola in tempo reale con l'URL compatto a massimo 60 caratteri (escluso quando contiene media)
             if (urlInput && textInput) {
                 urlInput.addEventListener('input', () => {
-                    if (!textInput.dataset.userEdited) {
+                    if (!textInput.disabled && !textInput.dataset.userEdited) {
                         textInput.value = LinkManager._truncateUrl(urlInput.value, 60);
                     }
                 });
-                textInput.addEventListener('input', () => {
-                    textInput.dataset.userEdited = textInput.value.trim() !== '' ? 'true' : '';
-                });
+                if (!textInput.disabled) {
+                    textInput.addEventListener('input', () => {
+                        textInput.dataset.userEdited = textInput.value.trim() !== '' ? 'true' : '';
+                    });
+                }
                 if (!LinkManager.isEditingMode) {
                     urlInput.focus();
                     if (prefilledUrl) urlInput.setSelectionRange(urlInput.value.length, urlInput.value.length);
@@ -429,7 +466,9 @@ const LinkManager = {
 
     confirmExternalLink: () => {
         let url = document.getElementById('externalLinkUrl')?.value?.trim();
-        const text = document.getElementById('externalLinkText')?.value?.trim();
+        const textEl = document.getElementById('externalLinkText');
+        const hasMedia = LinkManager._selectionContainsMedia() || !!(textEl && textEl.disabled);
+        const text = textEl?.value?.trim();
         let note = document.getElementById('externalLinkNote')?.value || '';
         
         if (!url || url === "https://") { alert(I18n.t('link_manager.alert_valid_url')); return; }
@@ -445,12 +484,14 @@ const LinkManager = {
             url = 'https://' + url;
         }
 
-        // Limita il testo visualizzato a 60 caratteri se l'utente non ha specificato un titolo o se coincide con l'URL
         let displayText = text;
-        if (!displayText) {
-            displayText = LinkManager._truncateUrl(url, 60);
-        } else if (displayText === url || displayText.startsWith('http://') || displayText.startsWith('https://')) {
-            displayText = LinkManager._truncateUrl(displayText, 60);
+        if (!hasMedia) {
+            // Limita il testo visualizzato a 60 caratteri se l'utente non ha specificato un titolo o se coincide con l'URL
+            if (!displayText) {
+                displayText = LinkManager._truncateUrl(url, 60);
+            } else if (displayText === url || displayText.startsWith('http://') || displayText.startsWith('https://')) {
+                displayText = LinkManager._truncateUrl(displayText, 60);
+            }
         }
 
         note = note.replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
@@ -461,7 +502,9 @@ const LinkManager = {
             Editor.saveSnapshot();
             const targetLink = LinkManager.editingLink;
             targetLink.href = url;
-            targetLink.textContent = displayText;
+            if (!hasMedia) {
+                targetLink.textContent = displayText;
+            }
             
             targetLink.removeAttribute('title'); 
 
@@ -483,8 +526,10 @@ const LinkManager = {
             if (note) link.setAttribute('data-link-note', note);
             
             link.style.cursor = "pointer";
-            link.textContent = displayText;
-            LinkManager.insertNodeAtSelection(link);
+            if (!hasMedia) {
+                link.textContent = displayText;
+            }
+            LinkManager.insertNodeAtSelection(link, hasMedia);
         }
     },
 
@@ -507,6 +552,7 @@ const LinkManager = {
     },
 
     insertInternalLinkDOM: (noteId, noteTitle, anchor = null, refId = null) => {
+        const hasMedia = LinkManager._selectionContainsMedia();
         UI.closeDrawer();
         const label = anchor ? anchor : noteTitle;
 
@@ -521,7 +567,9 @@ const LinkManager = {
             if (refId) targetLink.dataset.refId = refId;
             else delete targetLink.dataset.refId;
 
-            targetLink.textContent = label;
+            if (!hasMedia) {
+                targetLink.textContent = label;
+            }
             LinkManager.editingLink = null;
             LinkManager.isEditingMode = false;
             Store.triggerAutoSave();
@@ -535,8 +583,10 @@ const LinkManager = {
             if (anchor) link.dataset.anchor = anchor;
             if (refId) link.dataset.refId = refId;
             
-            link.textContent = label;
-            LinkManager.insertNodeAtSelection(link);
+            if (!hasMedia) {
+                link.textContent = label;
+            }
+            LinkManager.insertNodeAtSelection(link, hasMedia);
         }
     },
 
@@ -546,7 +596,8 @@ const LinkManager = {
         input.onchange = e => {
             if(e.target.files.length > 0) {
                 const file = e.target.files[0];
-                document.getElementById('fileLinkName').value = file.name;
+                const nameEl = document.getElementById('fileLinkName');
+                if (nameEl && !nameEl.disabled) nameEl.value = file.name;
                 document.getElementById('fileLinkPath').value = "C:\\...\\" + file.name;
                 UI.showToast(I18n.t('link_manager.toast_browse_security_warning'), "warning");
             }
@@ -557,6 +608,8 @@ const LinkManager = {
     openFileModal: (prefilledPath = null) => {
         const title = LinkManager.isEditingMode ? `<span style="display:inline-flex; align-items:center; gap:5px;">${Icons.folderOpen} ${I18n.t('link_manager.drawer_edit_file_link')}</span>` : `<span style="display:inline-flex; align-items:center; gap:5px;">${Icons.folderOpen} ${I18n.t('link_manager.drawer_new_file_link')}</span>`;
         const btnLabel = LinkManager.isEditingMode ? I18n.t('link_manager.btn_save_changes') : I18n.t('link_manager.btn_insert_link');
+        const hasMedia = LinkManager._selectionContainsMedia();
+        const mediaPlaceholder = I18n.t('link_manager.media_preserved_placeholder');
 
         const html = `
             <div id="fileLinkDrawerContainer" style="display:flex; flex-direction:column; height:100%; gap:15px;">
@@ -570,7 +623,7 @@ const LinkManager = {
                 <div style="flex-shrink:0;">
                     <label style="font-size:0.8rem; color:var(--text-secondary); font-weight:bold;">${I18n.t('link_manager.display_text_label')}</label>
                     <div style="display:flex; gap:10px; margin-top:5px;">
-                        <input type="text" id="fileLinkName" class="modern-input" placeholder="Es: Log Errori" style="flex:1;">
+                        <input type="text" id="fileLinkName" class="modern-input" placeholder="${hasMedia ? mediaPlaceholder : 'Es: Log Errori'}" ${hasMedia ? `disabled value="${mediaPlaceholder}"` : ''} style="flex:1; ${hasMedia ? 'opacity:0.55; cursor:not-allowed;' : ''}">
                         <button class="btn" onclick="LinkManager.browseLocalFile()" style="padding:0 15px;"><span style="display:inline-flex; align-items:center; gap:5px;">${Icons.search} ${I18n.t('link_manager.btn_browse')}</span></button>
                     </div>
                 </div>
@@ -588,16 +641,17 @@ const LinkManager = {
         UI.openDrawer(title, html, footer);
 
         setTimeout(() => {
+            const nameEl = document.getElementById('fileLinkName');
             if (prefilledPath && !LinkManager.isEditingMode) {
                 document.getElementById('fileLinkPath').value = prefilledPath;
                 let filename = prefilledPath.split(/[\\/]/).pop() || I18n.t('link_manager.default_file_name');
-                document.getElementById('fileLinkName').value = filename;
-            } else if (!LinkManager.isEditingMode) {
+                if (nameEl && !hasMedia) nameEl.value = filename;
+            } else if (!LinkManager.isEditingMode && !hasMedia) {
                 let selectedText = "";
                 if (Editor.savedRange && !Editor.savedRange.collapsed) {
                     selectedText = Editor.savedRange.toString().trim();
                 }
-                if (selectedText) document.getElementById('fileLinkName').value = selectedText;
+                if (selectedText && nameEl) nameEl.value = selectedText;
             }
             
             if (!LinkManager.isEditingMode) {
@@ -608,7 +662,9 @@ const LinkManager = {
     },
 
     confirmFileLink: () => {
-        const name = document.getElementById('fileLinkName')?.value || I18n.t('link_manager.default_file_name');
+        const nameEl = document.getElementById('fileLinkName');
+        const hasMedia = LinkManager._selectionContainsMedia() || !!(nameEl && nameEl.disabled);
+        const name = nameEl?.value || I18n.t('link_manager.default_file_name');
         const path = document.getElementById('fileLinkPath')?.value;
         let note = document.getElementById('fileLinkNote')?.value || '';
 
@@ -631,7 +687,9 @@ const LinkManager = {
                 targetLink.removeAttribute('data-link-note');
             }
 
-            targetLink.innerHTML = `📄 ${name}`;
+            if (!hasMedia) {
+                targetLink.innerHTML = `📄 ${name}`;
+            }
             LinkManager.editingLink = null;
             LinkManager.isEditingMode = false;
             Store.triggerAutoSave();
@@ -644,8 +702,10 @@ const LinkManager = {
             
             if (note) link.setAttribute('data-link-note', note);
             
-            link.textContent = `📄 ${name}`;
-            LinkManager.insertNodeAtSelection(link);
+            if (!hasMedia) {
+                link.textContent = `📄 ${name}`;
+            }
+            LinkManager.insertNodeAtSelection(link, hasMedia);
         }
     },
 
@@ -798,16 +858,21 @@ const LinkManager = {
         Store.triggerAutoSave();
     },
 
-    insertNodeAtSelection: (node) => {
+    insertNodeAtSelection: (node, preserveMediaSelection = false) => {
         if (typeof Editor !== 'undefined') Editor.saveSnapshot();
+
+        if (typeof ImageManager !== 'undefined') {
+            if (typeof ImageManager.hideResizerOverlay === 'function') ImageManager.hideResizerOverlay();
+            if (typeof ImageManager.hideFloatingMenu === 'function') ImageManager.hideFloatingMenu();
+        }
         
         const sel = window.getSelection();
         const editorEl = document.getElementById('noteContent');
 
-        // Se il cursore NON è già attivo dentro l'editor ma abbiamo un range salvato valido dal modale
+        // Se il cursore NON è già attivo dentro l'editor (oppure stiamo preservando un range multimediale salvato)
         if (typeof Editor !== 'undefined' && Editor.savedRange) {
             const isLiveInEditor = sel && sel.rangeCount > 0 && editorEl && editorEl.contains(sel.anchorNode);
-            if (!isLiveInEditor) {
+            if (!isLiveInEditor || preserveMediaSelection) {
                 try {
                     sel.removeAllRanges();
                     sel.addRange(Editor.savedRange);
@@ -819,7 +884,18 @@ const LinkManager = {
         if (!sel.rangeCount) return;
 
         const range = sel.getRangeAt(0);
-        range.deleteContents();
+        if (preserveMediaSelection && !range.collapsed) {
+            const extractedFrag = range.extractContents();
+            // Se l'estrazione contiene un singolo <p> (es. click su immagine avvolta in <p>), srotola i figli per evitare <p> dentro <a>
+            if (extractedFrag.children.length === 1 && extractedFrag.firstElementChild.tagName === 'P') {
+                const singleP = extractedFrag.firstElementChild;
+                while (singleP.firstChild) node.appendChild(singleP.firstChild);
+            } else {
+                node.appendChild(extractedFrag);
+            }
+        } else {
+            range.deleteContents();
+        }
         range.insertNode(node);
         
         // Riposiziona il cursore subito dopo il link preservando lo scroll

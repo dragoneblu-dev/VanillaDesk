@@ -20,6 +20,7 @@
  * Preservazione assoluta della selezione attiva per comandi di formattazione (B, I, Colori)
  * e neutralizzazione del fallback a riga 1 mediante ancoraggio al blocco corrente su ripristino Undo.
  * Storico multi-nota LRU (_historyCache, max 5 note modificate) con strip dei data-b64-state dei widget autonomi (database, pivot, journal, buttonbar) al cambio nota per garantire integrità Cross-DB e minimo consumo RAM.
+ * FIX I18N TOOLBAR UNDO/REDO: Selezione dei pulsanti tramite #btnUndo e #btnRedo in updateUndoRedoUI() per supportare tutte le lingue.
  */
 Object.assign(Editor, {
     undoStack: [],
@@ -35,8 +36,8 @@ Object.assign(Editor, {
     audioCache: {}, 
 
     updateUndoRedoUI: () => {
-        const undoBtn = document.querySelector('#editorToolbar button[title*="Annulla Ultima Modifica"]');
-        const redoBtn = document.querySelector('#editorToolbar button[title*="Ripeti ("]');
+        const undoBtn = document.getElementById('btnUndo');
+        const redoBtn = document.getElementById('btnRedo');
         
         if (undoBtn) {
             if (Editor.undoStack.length === 0) {
