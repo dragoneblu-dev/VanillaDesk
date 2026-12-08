@@ -9,7 +9,7 @@
  * FIX RIGHE PHANTOM: Le righe della griglia coincidono esattamente con le corsie necessarie, senza corsie vuote residue.
  * FEAT COLOR PICKER & TOOLTIP UNIFICATO: Selezione colonna Select da cui ereditare i colori e tooltip dettagliato (data-tooltip) tramite helper centralizzati in AdvancedTable.
  * FIX DRAG-TO-CONNECT & HANDLES: Maniglie esterne a cavallo del bordo per non ostruire lo spostamento su blocchi piccoli, separazione del connettore link-handle (+5px) dal bordo destro e supporto Viste Collegate per relationCols.
- * FIX SCROLL PERSISTENCE: Ripristino sincrono dello scroll tramite AdvancedTimeline._lastScrollLeft[tableId] per impedire il salto alla data odierna su spostamenti e aggiornamenti.
+ * FIX SCROLL PERSISTENCE & TODAY START: Conservazione dello scroll solo su re-render della Timeline già attiva (#timeline-scroll-${tableId}), ripristinando il posizionamento sulla data odierna al caricamento della nota o al cambio vista (rimosso stato morto _lastScrollLeft).
  * FIX ORTHOGONAL ROUTING: Router ortogonale pesato per evitare sovrapposizioni con blocchi/frecce, con percorso diretto per blocchi vicini in avanti (x2 >= x1).
  * FIX GROUP BY RELATION & LABEL: Risoluzione dei nomi nei raggruppamenti per colonna Relazione tramite AdvancedTable.resolveRelationDetails e visualizzazione del nome colonna attiva sul pulsante Raggruppa.
  * FIX TODAY CIRCLE, SVG MARKERS & UNSCHEDULED DROP: Normalizzazione a mezzanotte di startDate/endDate per il cerchio Oggi su datetime, marker SVG isolati per tabella, calcolo iterativo di firstTask e supporto drop da record non schedulati.
@@ -550,14 +550,10 @@ Object.assign(AdvancedTimeline, {
 
         let totalLanesNeeded = 0;
 
-        AdvancedTimeline._lastScrollLeft = AdvancedTimeline._lastScrollLeft || {};
         let prevScrollX = undefined;
-        const existingScroll = bodyContainer.querySelector('.adv-scroll-container');
+        const existingScroll = document.getElementById(`timeline-scroll-${tableId}`);
         if (existingScroll) {
             prevScrollX = existingScroll.scrollLeft;
-            AdvancedTimeline._lastScrollLeft[tableId] = prevScrollX;
-        } else if (AdvancedTimeline._lastScrollLeft[tableId] !== undefined) {
-            prevScrollX = AdvancedTimeline._lastScrollLeft[tableId];
         }
 
         let html = '';
@@ -878,7 +874,7 @@ Object.assign(AdvancedTimeline, {
         const actualTimelineHeight = Math.max(totalLanesNeeded * rowHeight, rowHeight);
 
         html += leftPanelHTML;
-        html += `<div class="adv-scroll-container" style="flex:1; overflow-x:auto; overflow-y:auto; position:relative; background:var(--bg-color);" id="timeline-scroll-${tableId}" data-start-date="${startDate.getTime()}" onmousedown="AdvancedTimeline.startPan(event)" onmousemove="AdvancedTimeline.handleLaneHover(event, '${tableId}')" ondragover="AdvancedTimeline.onDragOverGrid(event)" ondrop="AdvancedTimeline.onDropUnscheduled(event, '${tableId}')" onscroll="AdvancedTimeline._lastScrollLeft['${tableId}'] = this.scrollLeft; const t = document.getElementById('timeline-titles-${tableId}'); if(t) t.scrollTop = this.scrollTop; AdvancedTimeline.updateLaneNav('${tableId}');">`;
+        html += `<div class="adv-scroll-container" style="flex:1; overflow-x:auto; overflow-y:auto; position:relative; background:var(--bg-color);" id="timeline-scroll-${tableId}" data-start-date="${startDate.getTime()}" onmousedown="AdvancedTimeline.startPan(event)" onmousemove="AdvancedTimeline.handleLaneHover(event, '${tableId}')" ondragover="AdvancedTimeline.onDragOverGrid(event)" ondrop="AdvancedTimeline.onDropUnscheduled(event, '${tableId}')" onscroll="const t = document.getElementById('timeline-titles-${tableId}'); if(t) t.scrollTop = this.scrollTop; AdvancedTimeline.updateLaneNav('${tableId}');">`;
         html += `<div style="width:${timelineWidth}px; position:relative; min-height:${actualTimelineHeight + 72}px;">`;
         html += `<div class="adv-timeline-header-sticky"><div style="display:flex; height:30px;">${headerMonths}</div><div style="display:flex; height:30px;">${headerDays}</div></div>`;
         html += verticalLinesHTML;
@@ -993,15 +989,8 @@ Object.assign(AdvancedTimeline, {
 
         const scrollArea = document.getElementById(`timeline-scroll-${tableId}`);
         if (scrollArea) {
-            if (AdvancedTimeline.preservedCenterMs !== undefined) {
-                const centerPx = AdvancedTimeline._getPxFromDate(AdvancedTimeline.preservedCenterMs, startDate.getTime(), colWidth);
-                scrollArea.scrollLeft = Math.max(0, centerPx - (scrollArea.clientWidth / 2));
-                AdvancedTimeline._lastScrollLeft[tableId] = scrollArea.scrollLeft;
-                AdvancedTimeline.preservedCenterMs = undefined;
-            } else if (prevScrollX !== undefined) {
-                scrollArea.scrollLeft = prevScrollX;
-                AdvancedTimeline._lastScrollLeft[tableId] = prevScrollX;
-            } else {
+            const applyInitialTodayScroll = () => {
+                if (!document.body.contains(scrollArea)) return;
                 const today = new Date().getTime();
                 if (today >= startDate.getTime() && today <= endDate.getTime()) {
                     const todayPx = AdvancedTimeline._getPxFromDate(today, startDate.getTime(), colWidth);
@@ -1016,7 +1005,19 @@ Object.assign(AdvancedTimeline, {
                         scrollArea.scrollLeft = Math.max(0, firstPx - 50);
                     }
                 }
-                AdvancedTimeline._lastScrollLeft[tableId] = scrollArea.scrollLeft;
+            };
+
+            if (AdvancedTimeline.preservedCenterMs !== undefined) {
+                const centerPx = AdvancedTimeline._getPxFromDate(AdvancedTimeline.preservedCenterMs, startDate.getTime(), colWidth);
+                scrollArea.scrollLeft = Math.max(0, centerPx - (scrollArea.clientWidth / 2));
+                AdvancedTimeline.preservedCenterMs = undefined;
+            } else if (prevScrollX !== undefined) {
+                scrollArea.scrollLeft = prevScrollX;
+            } else {
+                applyInitialTodayScroll();
+                if (scrollArea.clientWidth === 0) {
+                    requestAnimationFrame(applyInitialTodayScroll);
+                }
             }
         }
     }

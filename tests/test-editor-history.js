@@ -1,7 +1,11 @@
 /**
  * tests/test-editor-history.js
  * Suite Modulare di Collaudo Unitario e di Integrazione ad Altissima Copertura (100%).
- * Modulo testato: editor-history (Undo/Redo Engine, Snapshots, B64 State & Record Note Resurrection)
+ * Modulo testato: editor-history (Undo/Redo Engine, Snapshots, B64 State, Record Note Resurrection,
+ * LRU Multi-Nota, Strip Autonomous Widgets, Orphaned Assets Recovery & Toolbar UI).
+ * FIX TEST TOOLBAR: Aggiornato il test updateUndoRedoUI con #btnUndo e #btnRedo dopo FIX I18N TOOLBAR UNDO/REDO;
+ * aggiunti test per clearAllHistory, invalidateNoteHistory, _stripAutonomousWidgetStates, switchNoteHistory LRU,
+ * registerTypingStart, _resolveOrphanedAsset, pulizia gusci autonomi orfani, caret liste e TableManager.Selection.
  */
 
 describe("Editor History: Undo/Redo Engine, Snapshots, B64 State & Record Note Resurrection (test-editor-history.js)", () => {
@@ -60,16 +64,21 @@ describe("Editor History: Undo/Redo Engine, Snapshots, B64 State & Record Note R
         Assert.isTrue(editorEl.innerHTML.includes('Stato B'), "Redo deve avanzare allo Stato B");
     });
 
-    test("History: clearHistory azzera undoStack, redoStack e flag isTyping", () => {
+    test("History: clearHistory azzera undoStack, redoStack e flag isTyping preservando _historyCache, mentre clearAllHistory svuota tutto", () => {
         Editor.undoStack = ['<p>Old 1</p>', '<p>Old 2</p>'];
         Editor.redoStack = ['<p>Redo 1</p>'];
         Editor.isTyping = true;
+        Editor._historyCache.set('other_note', { undoStack: ['<p>Cached</p>'], redoStack: [] });
 
-        Editor.clearHistory();
+        Editor.clearHistory(false);
 
         Assert.strictEqual(Editor.undoStack.length, 0);
         Assert.strictEqual(Editor.redoStack.length, 0);
         Assert.strictEqual(Editor.isTyping, false);
+        Assert.isTrue(Editor._historyCache.has('other_note'), "clearHistory(false) deve preservare la cache LRU delle altre note");
+
+        Editor.clearAllHistory();
+        Assert.strictEqual(Editor._historyCache.size, 0, "clearAllHistory deve svuotare anche _historyCache");
     });
 
     test("History: limite massimo di capienza dello stack fissato a 50 elementi", () => {
@@ -374,13 +383,13 @@ describe("Editor History: Undo/Redo Engine, Snapshots, B64 State & Record Note R
         const toolbar = document.createElement('div');
         toolbar.id = 'editorToolbar';
         toolbar.innerHTML = `
-            <button title="Annulla Ultima Modifica"></button>
-            <button title="Ripeti (Ctrl+Y)"></button>
+            <button id="btnUndo" title="Annulla Ultima Modifica"></button>
+            <button id="btnRedo" title="Ripeti (Ctrl+Y)"></button>
         `;
         document.body.appendChild(toolbar);
 
-        const undoBtn = toolbar.querySelector('button[title*="Annulla Ultima Modifica"]');
-        const redoBtn = toolbar.querySelector('button[title*="Ripeti ("]');
+        const undoBtn = document.getElementById('btnUndo');
+        const redoBtn = document.getElementById('btnRedo');
 
         try {
             Editor.undoStack = [];
@@ -403,20 +412,30 @@ describe("Editor History: Undo/Redo Engine, Snapshots, B64 State & Record Note R
         }
     });
 
-    test("History: registerTypingStart su Enter o Tab consolida immediatamente lo snapshot", () => {
+    test("History: registerTypingStart gestisce parola continua e consolidamento immediato su delimitatori, Enter e Tab", () => {
         let editorEl = document.getElementById('noteContent');
         Editor.clearHistory();
 
         editorEl.innerHTML = '<p>Riga 1</p>';
-        Editor.registerTypingStart('Enter');
+        Editor.registerTypingStart('a');
+        Assert.strictEqual(Editor.undoStack.length, 1, "Primo carattere della parola deve salvare uno snapshot");
+        Assert.isTrue(Editor.isTyping);
 
-        Assert.strictEqual(Editor.undoStack.length, 1, "Invio deve scattare un salvataggio immediato");
-        Assert.isFalse(Editor.isTyping);
+        editorEl.innerHTML = '<p>Riga 1a</p>';
+        Editor.registerTypingStart('b');
+        Assert.strictEqual(Editor.undoStack.length, 1, "Caratteri successivi della stessa parola non devono generare duplicati");
+
+        Editor.registerTypingStart(' ');
+        Assert.isFalse(Editor.isTyping, "Lo spazio deve concludere la parola corrente");
 
         editorEl.innerHTML = '<p>Riga 2</p>';
-        Editor.registerTypingStart('Tab');
+        Editor.registerTypingStart('Enter');
+        Assert.strictEqual(Editor.undoStack.length, 2, "Invio deve scattare un salvataggio immediato");
+        Assert.isFalse(Editor.isTyping);
 
-        Assert.strictEqual(Editor.undoStack.length, 2, "Tab deve consolidare lo snapshot");
+        editorEl.innerHTML = '<p>Riga 3</p>';
+        Editor.registerTypingStart('Tab');
+        Assert.strictEqual(Editor.undoStack.length, 3, "Tab deve consolidare lo snapshot");
     });
 
     test("History: Smart Fallback su snapshot privo di marker ancora il cursore al blocco attivo", () => {
@@ -446,6 +465,136 @@ describe("Editor History: Undo/Redo Engine, Snapshots, B64 State & Record Note R
         Assert.isTrue(currentSel.rangeCount > 0);
         const activeContainer = currentSel.anchorNode.nodeType === 3 ? currentSel.anchorNode.parentNode : currentSel.anchorNode;
         Assert.strictEqual(activeContainer.closest('p').id, 'bk3', "Il cursore deve riatterrare sul blocco bk3 senza saltare a riga 1");
+    });
+
+    test("History: _stripAutonomousWidgetStates rimuove data-b64-state dai widget autonomi ma lo preserva su code e columns", () => {
+        const html = `
+            <div id="adv_tbl_1" data-widget-type="database" data-b64-state="e30="></div>
+            <div id="adv_journal_1" data-widget-type="journal" data-b64-state="e30="></div>
+            <div id="adv_btnbar_1" data-widget-type="buttonbar" data-b64-state="e30="></div>
+            <div id="adv_code_1" data-widget-type="code" data-b64-state="e30="></div>
+            <div id="adv_cols_1" data-widget-type="columns" data-b64-state="e30="></div>
+        `;
+        const stripped = Editor._stripAutonomousWidgetStates(html);
+        const tmp = document.createElement('div');
+        tmp.innerHTML = stripped;
+
+        Assert.isNull(tmp.querySelector('#adv_tbl_1').getAttribute('data-b64-state'));
+        Assert.isNull(tmp.querySelector('#adv_journal_1').getAttribute('data-b64-state'));
+        Assert.isNull(tmp.querySelector('#adv_btnbar_1').getAttribute('data-b64-state'));
+        Assert.strictEqual(tmp.querySelector('#adv_code_1').getAttribute('data-b64-state'), 'e30=');
+        Assert.strictEqual(tmp.querySelector('#adv_cols_1').getAttribute('data-b64-state'), 'e30=');
+    });
+
+    test("History: switchNoteHistory gestisce lo storico multi-nota con eviction LRU oltre MAX_CACHED_NOTES", () => {
+        Editor.clearAllHistory();
+
+        Editor.undoStack = ['<p>Nota 1</p>'];
+        Editor.switchNoteHistory('n1', 'n2');
+        Editor.undoStack = ['<p>Nota 2</p>'];
+        Editor.switchNoteHistory('n2', 'n3');
+        Editor.undoStack = ['<p>Nota 3</p>'];
+        Editor.switchNoteHistory('n3', 'n4');
+        Editor.undoStack = ['<p>Nota 4</p>'];
+        Editor.switchNoteHistory('n4', 'n5');
+        Editor.undoStack = ['<p>Nota 5</p>'];
+        Editor.switchNoteHistory('n5', 'n6');
+
+        // MAX_CACHED_NOTES è 4: n1 è la meno recente e deve essere stata rimossa dalla cache
+        Assert.strictEqual(Editor._historyCache.size, Editor.MAX_CACHED_NOTES);
+        Assert.isFalse(Editor._historyCache.has('n1'));
+        Assert.isTrue(Editor._historyCache.has('n2'));
+        Assert.isTrue(Editor._historyCache.has('n5'));
+
+        // Riaprendo n2, il suo undoStack deve essere ripristinato dalla cache
+        Editor.switchNoteHistory('n6', 'n2');
+        Assert.strictEqual(Editor.undoStack.length, 1);
+        Assert.strictEqual(Editor.undoStack[0], '<p>Nota 2</p>');
+
+        Editor.clearAllHistory();
+    });
+
+    test("History: invalidateNoteHistory rimuove la nota dalla cache LRU e azzera lo stack attivo se corrente", () => {
+        Editor.clearAllHistory();
+        const origNoteId = AppState.currentNoteId;
+
+        try {
+            Editor._historyCache.set('n_bg', { undoStack: ['<p>BG</p>'], redoStack: [] });
+            Editor.invalidateNoteHistory('n_bg');
+            Assert.isFalse(Editor._historyCache.has('n_bg'));
+
+            AppState.currentNoteId = 'n_active';
+            Editor.undoStack = ['<p>Active</p>'];
+            Editor.redoStack = ['<p>Active Redo</p>'];
+            Editor.invalidateNoteHistory('n_active');
+            Assert.strictEqual(Editor.undoStack.length, 0);
+            Assert.strictEqual(Editor.redoStack.length, 0);
+        } finally {
+            AppState.currentNoteId = origNoteId;
+            Editor.clearAllHistory();
+        }
+    });
+
+    test("History: _resolveOrphanedAsset recupera Base64 di immagini e audio da altre note in AppState.notes", () => {
+        const origNotes = AppState.notes;
+        const sampleImgB64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+
+        try {
+            AppState.notes = [
+                {
+                    id: 'n_source',
+                    content: `<p><img src="${sampleImgB64}" data-image-ref="img_orphan_99.png"></p>`
+                }
+            ];
+
+            const recovered = Editor._resolveOrphanedAsset('img_orphan_99.png', 'img', 'data-image-ref');
+            Assert.strictEqual(recovered, sampleImgB64);
+        } finally {
+            AppState.notes = origNotes;
+        }
+    });
+
+    test("History: _restoreSnapshotWithCursor rimuove gusci di widget autonomi eliminati non più presenti in RAM", () => {
+        let editorEl = document.getElementById('noteContent');
+        Editor.clearAllHistory();
+        const orphanId = 'adv_tbl_deleted_elsewhere';
+        delete AppState.databases[orphanId];
+
+        const htmlWithOrphanShell = `<p>Sopra</p><div id="${orphanId}" class="adv-widget-shell adv-table-wrapper" data-widget-type="database"></div><p>Sotto</p>`;
+        Editor._restoreSnapshotWithCursor(htmlWithOrphanShell);
+
+        Assert.isNull(editorEl.querySelector(`#${orphanId}`), "Il guscio privo di data-b64-state e assente da AppState.databases deve essere rimosso");
+        Assert.isTrue(editorEl.innerHTML.includes('Sopra'));
+        Assert.isTrue(editorEl.innerHTML.includes('Sotto'));
+    });
+
+    test("History: _restoreSnapshotWithCursor ancora il cursore dentro <li> quando il marker è adiacente a una lista", () => {
+        let editorEl = document.getElementById('noteContent');
+        Editor.clearAllHistory();
+
+        const htmlWithListMarker = `<span id="history-undo-marker-temp" style="display:none;"></span><ul><li>Voce 1</li><li>Voce 2</li></ul>`;
+        Editor._restoreSnapshotWithCursor(htmlWithListMarker);
+
+        const sel = window.getSelection();
+        Assert.isTrue(sel.rangeCount > 0);
+        const anchorEl = sel.anchorNode.nodeType === 3 ? sel.anchorNode.parentNode : sel.anchorNode;
+        Assert.isNotNull(anchorEl.closest('li'), "Il cursore deve atterrare dentro il tag <li>");
+    });
+
+    test("History: _restoreSnapshotWithCursor azzera eventuali selezioni di celle TableManager.Selection", () => {
+        let editorEl = document.getElementById('noteContent');
+        Editor.clearAllHistory();
+
+        let cleared = false;
+        const origClear = TableManager.Selection.clearSelection;
+        TableManager.Selection.clearSelection = () => { cleared = true; };
+
+        try {
+            Editor._restoreSnapshotWithCursor('<p>Pulito</p>');
+            Assert.isTrue(cleared, "clearSelection di TableManager deve essere invocato al ripristino");
+        } finally {
+            TableManager.Selection.clearSelection = origClear;
+        }
     });
 
 });
