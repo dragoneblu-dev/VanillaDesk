@@ -11,7 +11,8 @@
  * - Gestione evidenziazioni di ricerca prima e dopo il salvataggio (applyHighlight, cleanHighlightsBeforeSave)
  *   con supporto a termini multipli separati da ';' (evidenziati ciclicamente con hl-c5..hl-c10), stringhe letterali tra doppie virgolette
  *   e filtraggio coerente per ambito (Stesso paragrafo, Stesso capitolo, Tutta la nota).
- * - Scansione e supporto per match cross-node di termini multi-parola separati da tag inline (es. "ciao <b>bello</b>").
+ * - Scansione e supporto per match cross-node su qualsiasi termine separato da tag inline (es. "<b>Van</b>illa" o "ciao <b>bello</b>"),
+ *   escludendo blocchi di codice, diari e snippet riservati (.snippet-masked) da <mark>.
  * - Pulizia centralizzata cache in RAM (cleanOrphanedCaches).
  * - Preservazione degli spazi e trasparenza regex verso \u00A0 (&nbsp;).
  * - Srotolamento automatico di mark.search-highlight in minifyHTMLForStorage,
@@ -632,6 +633,14 @@ Object.assign(Editor, {
             colorClass: isMultiTerm ? `hl-c${5 + (idx % 6)}` : ''
         }));
 
+        const isExcludedFromHighlight = (el) => {
+            if (!el) return false;
+            if (el.closest && el.closest('.inline-note-data, .bookmark-comment-data, .snippet-masked, pre.code-content, .code-wrapper, [data-widget-type="code"], .adv-journal-wrapper, [data-widget-type="journal"]')) {
+                return true;
+            }
+            return typeof WidgetManager !== 'undefined' && WidgetManager.isTotallyProtected(el);
+        };
+
         // Determina i nodi ammessi in base allo scope attivo (Stesso paragrafo / Stesso capitolo / Tutta la nota)
         let allowedTextNodesSet = null;
         let allowedBlocksSet = null;
@@ -647,7 +656,7 @@ Object.assign(Editor, {
                 const allCandidates = Array.from(root.querySelectorAll(leafSelector));
                 const leafBlocks = allCandidates.filter(b => {
                     if (b.id === 'noteContent') return false;
-                    if (WidgetManager.isTotallyProtected(b)) return false;
+                    if (isExcludedFromHighlight(b)) return false;
                     if (b.tagName === 'TR') return true;
                     return !b.querySelector('p, li, h1, h2, h3, h4, h5, h6, blockquote, tr, pre');
                 });
@@ -731,8 +740,7 @@ Object.assign(Editor, {
             const parent = n.parentNode;
             const parentTag = parent ? parent.tagName.toUpperCase() : '';
             if (parentTag !== 'SCRIPT' && parentTag !== 'STYLE' && parentTag !== 'MARK' &&
-                !(parent && parent.closest && parent.closest('.inline-note-data, .bookmark-comment-data')) &&
-                !WidgetManager.isTotallyProtected(parent)) {
+                !isExcludedFromHighlight(parent)) {
                 if (regex.test(n.nodeValue)) nodesToReplace.push(n);
                 regex.lastIndex = 0;
             }
@@ -761,12 +769,11 @@ Object.assign(Editor, {
             textNode.parentNode.replaceChild(fragment, textNode);
         });
 
-        // FASE 2: Cross-Node Boundary Matching (per ricerche multi-parola separate da tag come "ciao <b>bello</b>")
-        const multiWordObjs = sortedTermObjs.filter(obj => obj.raw.includes(' ') || obj.raw.includes('\u00A0'));
-        if (multiWordObjs.length > 0) {
+        // FASE 2: Cross-Node Boundary Matching (per parole/frasi spezzate tra tag inline, es. "<b>Van</b>illa" o "ciao <b>bello</b>")
+        if (sortedTermObjs.length > 0) {
             const blockSelector = 'p, div, li, h1, h2, h3, h4, h5, h6, blockquote, td, th';
             const blocks = Array.from(root.querySelectorAll(blockSelector)).filter(b => {
-                if (b.querySelector(blockSelector) || WidgetManager.isTotallyProtected(b) || b.closest('.inline-note-data, .bookmark-comment-data')) return false;
+                if (b.querySelector(blockSelector) || isExcludedFromHighlight(b)) return false;
                 if (allowedBlocksSet) {
                     let curr = b;
                     let isAllowed = false;
@@ -779,47 +786,53 @@ Object.assign(Editor, {
                 return true;
             });
 
-            multiWordObjs.forEach(termObj => {
+            sortedTermObjs.forEach(termObj => {
                 const normSearchTerm = termObj.lower;
 
                 blocks.forEach(block => {
-                    const fullText = (block.textContent || '').replace(/\u00A0/g, ' ');
-                    const lowerFullText = fullText.toLowerCase();
-
-                    let searchIdx = lowerFullText.indexOf(normSearchTerm);
-                    if (searchIdx === -1) return;
-
-                    // Raccoglie tutti i nodi di testo del blocco ignorando quelli già dentro un <mark>
+                    // Costruisce una mappa 1:1 tra caratteri del blocco e nodi di testo visibili ed editabili
                     const blockWalker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT, null, false);
                     const textNodesInfo = [];
+                    const fullTextParts = [];
                     let currOffset = 0;
                     let tNode;
 
                     while ((tNode = blockWalker.nextNode())) {
-                        if (tNode.parentNode && tNode.parentNode.tagName === 'MARK') {
-                            currOffset += tNode.nodeValue.length;
+                        const pNode = tNode.parentNode;
+                        if (pNode && isExcludedFromHighlight(pNode)) {
+                            fullTextParts.push('\uFFFC');
+                            currOffset += 1;
                             continue;
                         }
-                        const len = tNode.nodeValue.length;
+                        const normalizedVal = tNode.nodeValue.replace(/\u00A0/g, ' ');
+                        const len = normalizedVal.length;
+                        if (pNode && pNode.tagName === 'MARK') {
+                            fullTextParts.push(normalizedVal);
+                            currOffset += len;
+                            continue;
+                        }
                         textNodesInfo.push({
                             node: tNode,
                             start: currOffset,
                             end: currOffset + len
                         });
+                        fullTextParts.push(normalizedVal);
                         currOffset += len;
                     }
 
-                    // Per ogni occorrenza trovata nel blocco
+                    if (textNodesInfo.length === 0) return;
+
+                    const lowerFullText = fullTextParts.join('').toLowerCase();
+                    let searchIdx = lowerFullText.indexOf(normSearchTerm);
+
                     while (searchIdx !== -1) {
                         const matchStart = searchIdx;
                         const matchEnd = searchIdx + normSearchTerm.length;
 
-                        // Trova i nodi di testo che intersecano l'intervallo [matchStart, matchEnd]
                         const intersecting = textNodesInfo.filter(info => {
                             return info.end > matchStart && info.start < matchEnd;
                         });
 
-                        // Se l'occorrenza era già stata gestita dalla FASE 1 su un singolo nodo, salta
                         const alreadyMarked = intersecting.some(info => info.node.parentNode && info.node.parentNode.tagName === 'MARK');
 
                         if (!alreadyMarked && intersecting.length > 0) {

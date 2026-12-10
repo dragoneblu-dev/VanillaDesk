@@ -13,11 +13,15 @@
  * - Pillola estesa in sovraimpressione per titoli e capitoli (TOC) troncati nella sidebar, con ritrazione immediata
  *   al passaggio sul pulsante '+' o all'uscita dal pannello laterale e allineamento esatto al pixel.
  * - TOC dinamico per capitoli H1, H2, H3 (scrollToHeader) con micro-pillole numeriche basate sui blocchi di occorrenza,
- *   anteprima interattiva con Hover Bridge su hover (220ms) e salto diretto all'occorrenza selezionata (jumpToChapterSearchMatch).
+ *   anteprima interattiva con Hover Bridge su hover (220ms), salto diretto all'occorrenza selezionata (jumpToChapterSearchMatch)
+ *   e colorazione in arancione (var(--tx-c4)) del simbolo "#" per i capitoli che contengono un segnalibro.
  * - Evidenziazione del nodo attivo nella sidebar (highlightTreeNode).
  * - Feedback esplicito e pulsanti di reset quando ricerca e filtri tag non producono riscontri.
  * - Ricorsione gerarchica sui figli delle record note con ereditarietà dell'icona verde di database.
  * - Cattura multiriga dei commenti dei segnalibri e auto-scroll sul nodo attivo nell'albero.
+ * - Supporto alla ricerca locale nella sola nota corrente (searchCurrentNoteOnly) con ancoraggio verticale selettivo
+ *   (_captureTreeScrollAnchor / _restoreTreeScrollAnchor) sul capitolo o sulla nota corrente al cambio ambito,
+ *   visualizzando sulla nota corrente sia la pillola con il numero di occorrenze che l'anteprima interattiva.
  */
 
 Object.assign(UI, {
@@ -25,6 +29,81 @@ Object.assign(UI, {
     _activeRecordHostNoteIds: null,
     _activeRecordDbInjected: false,
     _searchCollapsedNodes: new Set(),
+
+    _captureTreeScrollAnchor: () => {
+        const treeContainer = document.getElementById('treeContainer');
+        if (!treeContainer || !AppState.currentNoteId) return null;
+
+        const noteWrapper = treeContainer.querySelector(`.node-wrapper[data-id="${AppState.currentNoteId}"]`);
+        if (!noteWrapper) return null;
+
+        const activeChapterTitle = (typeof UI.getCurrentActiveChapterTitle === 'function')
+            ? UI.getCurrentActiveChapterTitle()
+            : null;
+
+        let anchorEl = null;
+        let anchorType = 'note';
+
+        if (activeChapterTitle) {
+            const tocNodes = noteWrapper.querySelectorAll('.dynamic-toc-container .toc-node');
+            for (const tocEl of tocNodes) {
+                const titleSpan = tocEl.querySelector('span:not(.toc-icon)');
+                if (titleSpan && titleSpan.innerText.trim() === activeChapterTitle) {
+                    anchorEl = tocEl;
+                    anchorType = 'chapter';
+                    break;
+                }
+            }
+        }
+
+        if (!anchorEl) {
+            anchorEl = noteWrapper.querySelector(':scope > .node-content');
+        }
+        if (!anchorEl) return null;
+
+        const treeRect = treeContainer.getBoundingClientRect();
+        const elRect = anchorEl.getBoundingClientRect();
+        const isVisible = elRect.bottom >= treeRect.top && elRect.top <= treeRect.bottom;
+        if (!isVisible) return null;
+
+        return {
+            type: anchorType,
+            noteId: AppState.currentNoteId,
+            chapterTitle: activeChapterTitle,
+            oldTop: elRect.top
+        };
+    },
+
+    _restoreTreeScrollAnchor: (anchor) => {
+        const treeContainer = document.getElementById('treeContainer');
+        if (treeContainer && anchor && anchor.noteId === AppState.currentNoteId) {
+            const noteWrapper = treeContainer.querySelector(`.node-wrapper[data-id="${anchor.noteId}"]`);
+            if (noteWrapper) {
+                let targetEl = null;
+                if (anchor.type === 'chapter' && anchor.chapterTitle) {
+                    const tocNodes = noteWrapper.querySelectorAll('.dynamic-toc-container .toc-node');
+                    for (const tocEl of tocNodes) {
+                        const titleSpan = tocEl.querySelector('span:not(.toc-icon)');
+                        if (titleSpan && titleSpan.innerText.trim() === anchor.chapterTitle) {
+                            targetEl = tocEl;
+                            break;
+                        }
+                    }
+                }
+                if (!targetEl) {
+                    targetEl = noteWrapper.querySelector(':scope > .node-content');
+                }
+                if (targetEl) {
+                    const newTop = targetEl.getBoundingClientRect().top;
+                    treeContainer.scrollTop = Math.max(0, treeContainer.scrollTop + (newTop - anchor.oldTop));
+                }
+            }
+        }
+
+        if (AppState.currentNoteId && typeof UI.updateTOCScrollSpy === 'function') {
+            UI.updateTOCScrollSpy();
+        }
+    },
 
     // Verifica rapida O(1) senza parsing DOM se il corpo della nota è vuoto (solo titolo)
     isNoteContentEmpty: (htmlContent) => {
@@ -201,6 +280,7 @@ Object.assign(UI, {
         const searchInput = document.getElementById('searchInput');
         if (searchInput) searchInput.value = '';
         AppState.searchFilter = '';
+        AppState.searchCurrentNoteOnly = false;
         AppState.activePropertyFilters = [];
         if (typeof SidebarManager !== 'undefined' && SidebarManager.SearchAutocomplete) {
             SidebarManager.SearchAutocomplete.renderPills();
@@ -326,9 +406,10 @@ Object.assign(UI, {
 
         const hasFilterText = AppState.searchFilter && AppState.searchFilter.length > 0;
         const hasFilterProp = AppState.activePropertyFilters && AppState.activePropertyFilters.length > 0;
+        const isLocalNoteSearch = Boolean(AppState.searchCurrentNoteOnly && AppState.currentNoteId && !hasFilterProp);
         const reqBook = AppState.showBookmarksInTree;
         const reqFav = AppState.showFavoritesInTree;
-        const isFiltering = hasFilterText || hasFilterProp || reqBook || reqFav;
+        const isFiltering = (hasFilterText && !isLocalNoteSearch) || hasFilterProp || reqBook || reqFav;
 
         if (!isFiltering && UI._searchCollapsedNodes.size > 0) {
             UI._searchCollapsedNodes.clear();
@@ -509,12 +590,13 @@ Object.assign(UI, {
             if (!isActivePath) return null;
         }
 
-        const rawFilter = AppState.searchFilter ? AppState.searchFilter.toLowerCase() : null;
+        const activePropFilters = AppState.activePropertyFilters || [];
+        const isLocalNoteSearch = Boolean(AppState.searchCurrentNoteOnly && AppState.currentNoteId && activePropFilters.length === 0);
+        const rawFilter = (!isLocalNoteSearch && AppState.searchFilter) ? AppState.searchFilter.toLowerCase() : null;
         const searchTerms = rawFilter ? AppState.parseSearchTerms(rawFilter) : [];
         const hasTerms = searchTerms.length > 0;
         const isMultiTerm = searchTerms.length > 1;
         const activeScope = isMultiTerm ? (AppState.multiSearchScope || 'paragraph') : 'note';
-        const activePropFilters = AppState.activePropertyFilters || [];
         const reqBook = AppState.showBookmarksInTree;
         const reqFav = AppState.showFavoritesInTree;
         const isDefaultView = !hasTerms && !reqBook && !reqFav && activePropFilters.length === 0;
@@ -522,6 +604,46 @@ Object.assign(UI, {
         let nodeDirectMatch = true;
         let noteMatchCount = 0;
         const propsDb = AppState.databases && AppState.databases['SYS_PROPERTIES_DB'];
+
+        const computeNoteMatchCount = (targetNode, terms, isMulti, scope) => {
+            const normTitle = (targetNode.title || "").toLowerCase().replace(/\u00A0/g, ' ');
+            const normContent = UI.extractSearchableText(targetNode.content).toLowerCase();
+
+            if (!terms.every(t => normTitle.includes(t) || normContent.includes(t))) {
+                return { matched: false, count: 0 };
+            }
+
+            if (isMulti && scope === 'paragraph') {
+                const titleMatched = terms.every(t => normTitle.includes(t));
+                const lines = UI._extractSearchPreviewLines(targetNode);
+                const boxCount = lines.filter(line => {
+                    const lowerLine = line.text.toLowerCase();
+                    return terms.every(t => lowerLine.includes(t));
+                }).length;
+                return {
+                    matched: titleMatched || boxCount > 0,
+                    count: boxCount > 0 ? boxCount : (titleMatched ? 1 : 0)
+                };
+            }
+
+            if (isMulti && scope === 'chapter') {
+                const chapterScope = UI._getValidChapterNoteScope(targetNode, terms);
+                if (!chapterScope.hasMatch) return { matched: false, count: 0 };
+                const chLines = UI._extractSearchPreviewLines({ content: chapterScope.validHtml });
+                const boxCount = chLines.filter(line => {
+                    const lowerLine = line.text.toLowerCase();
+                    return terms.some(t => lowerLine.includes(t));
+                }).length;
+                return { matched: true, count: boxCount > 0 ? boxCount : 1 };
+            }
+
+            const noteLines = UI._extractSearchPreviewLines(targetNode);
+            const boxCount = noteLines.filter(line => {
+                const lowerLine = line.text.toLowerCase();
+                return terms.some(t => lowerLine.includes(t));
+            }).length;
+            return { matched: true, count: boxCount > 0 ? boxCount : 1 };
+        };
 
         if (activePropFilters.length > 0) {
             const sysRow = (propsDb && Array.isArray(propsDb.rows))
@@ -531,52 +653,10 @@ Object.assign(UI, {
         }
 
         if (nodeDirectMatch && hasTerms) {
-            const normTitle = (node.title || "").toLowerCase().replace(/\u00A0/g, ' ');
-            const normContent = UI.extractSearchableText(node.content).toLowerCase();
-
-            // Pre-check rapido comune a tutti gli ambiti: evita parsing DOM su note che non possiedono tutti i termini
-            const hasAllTermsInNote = searchTerms.every(t => normTitle.includes(t) || normContent.includes(t));
-
-            if (!hasAllTermsInNote) {
-                nodeDirectMatch = false;
-            } else if (isMultiTerm && activeScope === 'paragraph') {
-                const titleMatched = searchTerms.every(t => normTitle.includes(t));
-                const lines = UI._extractSearchPreviewLines(node);
-                let boxCount = 0;
-
-                lines.forEach(line => {
-                    const lowerLine = line.text.toLowerCase();
-                    if (searchTerms.every(t => lowerLine.includes(t))) {
-                        boxCount++;
-                    }
-                });
-
-                nodeDirectMatch = titleMatched || boxCount > 0;
-                noteMatchCount = boxCount > 0 ? boxCount : (titleMatched ? 1 : 0);
-                AppState._globalHighlights += noteMatchCount;
-            } else if (isMultiTerm && activeScope === 'chapter') {
-                const chapterScope = UI._getValidChapterNoteScope(node, searchTerms);
-                nodeDirectMatch = chapterScope.hasMatch;
-
-                if (nodeDirectMatch) {
-                    const chLines = UI._extractSearchPreviewLines({ content: chapterScope.validHtml });
-                    const boxCount = chLines.filter(line => {
-                        const lowerLine = line.text.toLowerCase();
-                        return searchTerms.some(t => lowerLine.includes(t));
-                    }).length;
-                    noteMatchCount = boxCount > 0 ? boxCount : 1;
-                    AppState._globalHighlights += noteMatchCount;
-                }
-            } else {
-                nodeDirectMatch = true;
-                const noteLines = UI._extractSearchPreviewLines(node);
-                const boxCount = noteLines.filter(line => {
-                    const lowerLine = line.text.toLowerCase();
-                    return searchTerms.some(t => lowerLine.includes(t));
-                }).length;
-                noteMatchCount = boxCount > 0 ? boxCount : 1;
-                AppState._globalHighlights += noteMatchCount;
-            }
+            const res = computeNoteMatchCount(node, searchTerms, isMultiTerm, activeScope);
+            nodeDirectMatch = res.matched;
+            noteMatchCount = res.count;
+            AppState._globalHighlights += noteMatchCount;
         }
         
         if (nodeDirectMatch && reqBook) {
@@ -637,6 +717,20 @@ Object.assign(UI, {
 
         let tocHeaders = [];
         let tocMatchCounts = null;
+        const tocBookmarkIndices = new Set();
+        const tocRawFilter = AppState.searchFilter ? AppState.searchFilter.toLowerCase() : null;
+        const tocSearchTerms = tocRawFilter ? AppState.parseSearchTerms(tocRawFilter) : [];
+        const tocHasTerms = tocSearchTerms.length > 0;
+        const tocIsMultiTerm = tocSearchTerms.length > 1;
+        const tocActiveScope = tocIsMultiTerm ? (AppState.multiSearchScope || 'paragraph') : 'note';
+        const isCurrentNoteLocalSearch = Boolean(isLocalNoteSearch && node.id === AppState.currentNoteId && tocHasTerms);
+
+        if (isCurrentNoteLocalSearch) {
+            const localRes = computeNoteMatchCount(node, tocSearchTerms, tocIsMultiTerm, tocActiveScope);
+            noteMatchCount = localRes.count;
+            AppState._globalHighlights += noteMatchCount;
+        }
+
         if (node.id === AppState.currentNoteId && node.content) {
             const temp = document.createElement('div');
             temp.innerHTML = node.content;
@@ -644,8 +738,20 @@ Object.assign(UI, {
                 ? Editor.getChapterHeaders(temp)
                 : Array.from(temp.querySelectorAll('h1, h2, h3')).filter(h => !h.closest('.adv-widget-shell'));
 
-            if (hasTerms && tocHeaders.length > 0 && typeof UI._extractSearchPreviewLines === 'function') {
-                const isChapterScope = isMultiTerm && activeScope === 'chapter';
+            if (tocHeaders.length > 0 && node.content.includes('adv-bookmark-marker')) {
+                temp.querySelectorAll('.adv-bookmark-marker').forEach(bkm => {
+                    for (let i = tocHeaders.length - 1; i >= 0; i--) {
+                        const hEl = tocHeaders[i];
+                        if (hEl.contains(bkm) || (hEl.compareDocumentPosition(bkm) & Node.DOCUMENT_POSITION_FOLLOWING)) {
+                            tocBookmarkIndices.add(i);
+                            break;
+                        }
+                    }
+                });
+            }
+
+            if (tocHasTerms && tocHeaders.length > 0 && typeof UI._extractSearchPreviewLines === 'function') {
+                const isChapterScope = tocIsMultiTerm && tocActiveScope === 'chapter';
                 tocMatchCounts = tocHeaders.map((hEl) => {
                     const level = parseInt(hEl.tagName.charAt(1), 10);
                     let sectionHtml = hEl.outerHTML;
@@ -665,17 +771,17 @@ Object.assign(UI, {
 
                     const sectionVirtualNote = { id: node.id, title: '', content: sectionHtml };
                     if (isChapterScope) {
-                        const chScope = UI._getValidChapterNoteScope(sectionVirtualNote, searchTerms);
+                        const chScope = UI._getValidChapterNoteScope(sectionVirtualNote, tocSearchTerms);
                         if (!chScope.hasMatch) return 0;
                         const lines = UI._extractSearchPreviewLines({ content: chScope.validHtml });
-                        return lines.filter(l => searchTerms.some(t => l.text.toLowerCase().includes(t))).length;
+                        return lines.filter(l => tocSearchTerms.some(t => l.text.toLowerCase().includes(t))).length;
                     }
 
                     const lines = UI._extractSearchPreviewLines(sectionVirtualNote);
-                    if (isMultiTerm && activeScope === 'paragraph') {
-                        return lines.filter(l => searchTerms.every(t => l.text.toLowerCase().includes(t))).length;
+                    if (tocIsMultiTerm && tocActiveScope === 'paragraph') {
+                        return lines.filter(l => tocSearchTerms.every(t => l.text.toLowerCase().includes(t))).length;
                     }
-                    return lines.filter(l => searchTerms.some(t => l.text.toLowerCase().includes(t))).length;
+                    return lines.filter(l => tocSearchTerms.some(t => l.text.toLowerCase().includes(t))).length;
                 });
             }
         }
@@ -719,12 +825,13 @@ Object.assign(UI, {
             }
         };
 
-        const hasSearchPreview = Boolean(hasTerms && noteMatchCount > 0 && !isGhost);
+        const previewFilter = rawFilter || (isCurrentNoteLocalSearch ? tocRawFilter : null);
+        const hasSearchPreview = Boolean((hasTerms || isCurrentNoteLocalSearch) && noteMatchCount > 0 && !isGhost && previewFilter);
 
         content.onclick = (e) => {
             if (!e.target.closest('.node-add-btn') && !e.target.closest('.toggle-btn')) {
                 UI._hideTitleOverflowPill();
-                if (hasTerms) UI._saveConsolidatedSearchHistory();
+                if (hasTerms || isCurrentNoteLocalSearch) UI._saveConsolidatedSearchHistory();
 
                 if (hasSearchPreview && UI._searchPreviewState && UI._searchPreviewState.noteId === node.id && UI._searchPreviewState.chapterHeaderIndex === null) {
                     const st = UI._searchPreviewState;
@@ -742,7 +849,7 @@ Object.assign(UI, {
                 }
 
                 UI._pendingSearchTarget = null;
-                if (hasTerms) AppState._currentHighlightIndex = 0;
+                if (hasTerms || isCurrentNoteLocalSearch) AppState._currentHighlightIndex = 0;
                 if (typeof UI.selectNote !== 'undefined') UI.selectNote(node.id);
             }
         };
@@ -752,7 +859,7 @@ Object.assign(UI, {
             e.stopPropagation();
             e.preventDefault();
             UI._hideTitleOverflowPill();
-            if (hasTerms) UI._saveConsolidatedSearchHistory();
+            if (hasTerms || isCurrentNoteLocalSearch) UI._saveConsolidatedSearchHistory();
             
             if (typeof UI.selectNote !== 'undefined') UI.selectNote(node.id, null, null, true);
             
@@ -848,7 +955,7 @@ Object.assign(UI, {
                 clearTimeout(UI._searchPreviewTimer);
                 UI._searchPreviewTimer = setTimeout(() => {
                     UI._searchPreviewTimer = null;
-                    UI._showSearchPreviewTooltip(node, rawFilter, content);
+                    UI._showSearchPreviewTooltip(node, previewFilter, content);
                 }, 220);
             };
             content.onmousemove = (e) => {
@@ -868,7 +975,7 @@ Object.assign(UI, {
                 if (!UI._searchPreviewTimer) {
                     UI._searchPreviewTimer = setTimeout(() => {
                         UI._searchPreviewTimer = null;
-                        UI._showSearchPreviewTooltip(node, rawFilter, content);
+                        UI._showSearchPreviewTooltip(node, previewFilter, content);
                     }, 220);
                 }
             };
@@ -993,12 +1100,14 @@ Object.assign(UI, {
                     const pillHtml = matchCount > 0
                         ? `<span class="toc-match-pill" title="${I18n.t('common.occurrences_found', { count: matchCount })}">${matchCount}</span>`
                         : '';
+                    const hasChapterBookmark = tocBookmarkIndices.has(hIndex);
+                    const tocIconStyle = hasChapterBookmark ? ' style="color:var(--tx-c4); opacity:1; font-weight:bold;"' : '';
 
                     const tocEl = document.createElement('div');
                     tocEl.className = `toc-node ${tocClass}`;
-                    tocEl.innerHTML = `<span class="toc-icon">#</span> <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis; flex:1; min-width:0;">${UI.escapeHTML(hText)}</span>${pillHtml}`;
+                    tocEl.innerHTML = `<span class="toc-icon"${tocIconStyle}>#</span> <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis; flex:1; min-width:0;">${UI.escapeHTML(hText)}</span>${pillHtml}`;
 
-                    if (matchCount > 0 && hasTerms) {
+                    if (matchCount > 0 && tocHasTerms) {
                         tocEl.onmouseenter = (e) => {
                             UI._hideTitleOverflowPill();
                             const st = UI._searchPreviewState;
@@ -1010,7 +1119,7 @@ Object.assign(UI, {
                             clearTimeout(UI._searchPreviewTimer);
                             UI._searchPreviewTimer = setTimeout(() => {
                                 UI._searchPreviewTimer = null;
-                                UI._showSearchPreviewTooltip(node, rawFilter, tocEl, { headerIndex: hIndex, anchorText: hText });
+                                UI._showSearchPreviewTooltip(node, tocRawFilter, tocEl, { headerIndex: hIndex, anchorText: hText });
                             }, 220);
                         };
                         tocEl.onmousemove = (e) => {
@@ -1023,7 +1132,7 @@ Object.assign(UI, {
                             if (!UI._searchPreviewTimer) {
                                 UI._searchPreviewTimer = setTimeout(() => {
                                     UI._searchPreviewTimer = null;
-                                    UI._showSearchPreviewTooltip(node, rawFilter, tocEl, { headerIndex: hIndex, anchorText: hText });
+                                    UI._showSearchPreviewTooltip(node, tocRawFilter, tocEl, { headerIndex: hIndex, anchorText: hText });
                                 }, 220);
                             }
                         };
@@ -1043,7 +1152,7 @@ Object.assign(UI, {
                     tocEl.onclick = (e) => {
                         e.stopPropagation();
                         UI._hideTitleOverflowPill();
-                        if (hasTerms) UI._saveConsolidatedSearchHistory();
+                        if (tocHasTerms) UI._saveConsolidatedSearchHistory();
 
                         if (matchCount > 0) {
                             let localMarkOffset = 0;

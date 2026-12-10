@@ -10,6 +10,7 @@
  * - Blocco coerente del taglio (cut) anche da menu contestuale sui widget complessi protetti per prevenire perdite di dati in AppState.databases.
  * - Supporto a Copia/Taglio diretto su immagine singola (via ImageManager.activeImage o selezione di sola immagine) con scrittura dual-MIME (image/png + text/html con Data URI e data-image-ref) nella clipboard di sistema e fallback sincrono su file://.
  * - Conversione sincrona degli <img src="blob:..."> in Data URI PNG per selezioni miste testo + immagine, garantendo la portabilità verso app esterne e preservando data-image-ref in VanillaDesk.
+ * - Protezione snippet riservati (.snippet-masked): impedisce la copia del contenuto segreto tramite Ctrl+C / Ctrl+X sia su selezione interna che su selezioni estese.
  */
 
 Object.assign(Editor, {
@@ -127,6 +128,18 @@ Object.assign(Editor, {
             }
 
             e.preventDefault();
+
+            // Protezione snippet riservati: se la selezione è interamente dentro uno snippet mascherato, non copiare il contenuto
+            if (anchorNode.closest && anchorNode.closest('.snippet-masked')) {
+                e.clipboardData.setData('text/html', '');
+                e.clipboardData.setData('text/plain', '');
+                if (e.type === 'cut' && (typeof AppState === 'undefined' || AppState.isEditMode)) {
+                    Editor.saveSnapshot();
+                    document.execCommand('delete', false, null);
+                    Store.triggerAutoSave();
+                }
+                return;
+            }
 
             // Se sto copiando o tagliando dentro un blocco codice, 
             // formatto come testo puro ignorando gli spazi di formattazione HTML.
@@ -265,6 +278,11 @@ Object.assign(Editor, {
 
             const tempDiv = document.createElement('div');
             tempDiv.appendChild(formattedFragment);
+
+            // Svuota il contenuto di eventuali snippet riservati inclusi nella selezione
+            tempDiv.querySelectorAll('.snippet-masked .snippet-text').forEach(el => {
+                el.textContent = '';
+            });
 
             // 1. Rimuove elementi di servizio e maniglie UI copiate accidentalmente
             tempDiv.querySelectorAll('.adv-col-resizer, .std-col-resizer, .widget-drag-handle, .widget-options-btn, .adv-tools, .adv-add-btn, .adv-table-footer-controls').forEach(el => el.remove());

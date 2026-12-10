@@ -14,7 +14,8 @@
  * Mantiene visibile il cursore nello scrollArea su ogni input nell'editor.
  * Scorciatoie titoli: H1 (Ctrl+Alt+1 / Ctrl+Shift+1), H2 (Ctrl+Alt+2 / Ctrl+Shift+2), H3 (Ctrl+Alt+3 / Ctrl+Shift+3), Paragrafo (Ctrl+Alt+0).
  * Scorciatoie colorazione: Ctrl+Shift+H (Evidenziatore), Ctrl+Alt+H (Colore Testo).
- * Supporto a Ctrl+F per aprire e focalizzare la ricerca interna (con passthrough al browser su seconda pressione).
+ * Supporto a Ctrl+F (ricerca nella sola nota corrente se aperta, con passthrough su seconda pressione) e Ctrl+Shift+F (ricerca nell'intero Workspace) con ancoraggio scroll albero.
+ * Gestione gerarchica di Escape nell'editor: chiude prima menu/popover/multi-cursore/drawer e, in assenza di essi, annulla la ricerca locale attiva (preservando la ricerca globale in sidebar).
  * Supporto a Ctrl+Click (o Cmd+Click) su link e hashtag per navigazione rapida in Edit Mode.
  * Mutua esclusione click su immagini linkate in Edit Mode (evita sovrapposizione con toolbar immagine).
  * Normalizzazione immediata del cursore per impedire digitazioni nella zona morta ZWS.
@@ -22,6 +23,7 @@
  * Sincronizzazione dell'indice delle occorrenze di ricerca al movimento nell'editor (scroll manuale o cursore).
  * Persistenza immediata su saveToIndexedDB() alla chiusura della scheda se in modalità Browser.
  * FIX CTRL+X SIMPLE TABLES: Esclusione coerente di .simple-table-wrapper dal blocco su Ctrl+X (allineato a editor-copy.js).
+ * FEAT LOCAL SEARCH ESC CARET: In Edit Mode, ESC su ricerca locale dall'editor conserva la selezione sull'occorrenza attiva.
  */
 
 window.EventsGlobal = window.EventsGlobal || {};
@@ -314,13 +316,18 @@ Object.assign(EventsGlobal, {
                 }
             }
 
-            // Ctrl+F: apre sidebar e focalizza ricerca globale (seconda pressione lascia passare al browser)
-            if (isCtrlOrCmd && !e.shiftKey && !e.altKey && key === 'f') {
+            // Ctrl+F: ricerca nella nota corrente (se aperta); Ctrl+Shift+F: ricerca nell'intero Workspace
+            if (isCtrlOrCmd && !e.altKey && key === 'f') {
                 const searchInputEl = document.getElementById('searchInput');
                 const hasModalOpen = !!document.querySelector('.link-modal-overlay:not(.hidden), #advRelationPeekModalOverlay');
                 const isGraphOpen = !!(typeof GraphApp !== 'undefined' && GraphApp.isOpen);
 
-                if (hasModalOpen || isGraphOpen || (searchInputEl && document.activeElement === searchInputEl)) {
+                if (hasModalOpen || isGraphOpen) {
+                    return;
+                }
+
+                // Seconda pressione di Ctrl+F con campo ricerca già focalizzato: lascia passare al trova nativo del browser
+                if (!e.shiftKey && searchInputEl && document.activeElement === searchInputEl) {
                     return;
                 }
 
@@ -334,10 +341,29 @@ Object.assign(EventsGlobal, {
                     if (btn) btn.classList.add('active');
                 }
 
+                const anchor = (typeof UI !== 'undefined' && typeof UI._captureTreeScrollAnchor === 'function')
+                    ? UI._captureTreeScrollAnchor()
+                    : null;
+
+                AppState.searchCurrentNoteOnly = !e.shiftKey && !!AppState.currentNoteId;
+
+                if (typeof SidebarManager !== 'undefined' && SidebarManager.SearchAutocomplete) {
+                    SidebarManager.SearchAutocomplete.renderPills();
+                }
+
                 if (searchInputEl) {
+                    if (searchInputEl.value === '' && typeof SidebarManager !== 'undefined' && SidebarManager.SearchAutocomplete) {
+                        searchInputEl._skipNextFocusHistory = true;
+                    }
                     searchInputEl.focus();
                     if (typeof searchInputEl.select === 'function') {
                         searchInputEl.select();
+                    }
+                    if (searchInputEl.value.length > 0 && typeof EventsGlobal._executeSearchLogic === 'function') {
+                        EventsGlobal._executeSearchLogic(searchInputEl, true);
+                        if (typeof UI !== 'undefined' && typeof UI._restoreTreeScrollAnchor === 'function') {
+                            UI._restoreTreeScrollAnchor(anchor);
+                        }
                     }
                 }
                 return;
@@ -552,33 +578,80 @@ Object.assign(EventsGlobal, {
             if (e.key === 'Escape') {
                 const drawer = document.getElementById('advGlobalDrawer');
                 const wasDrawerOpen = !!(drawer && drawer.classList.contains('open'));
+                const hasBlockingOverlay = !!document.querySelector('.link-modal-overlay:not(.hidden), #advRelationPeekModalOverlay, #adv-image-lightbox, #adv-image-editor-modal') ||
+                    !!(typeof GraphApp !== 'undefined' && GraphApp.isOpen);
+
+                let handledSomething = false;
 
                 if (typeof TableManager !== 'undefined') {
-                    if (TableManager.Drag && TableManager.Drag.dragState) TableManager.Drag.handleMouseUp();
-                    if (TableManager.resizingCol) TableManager.handleMouseUp();
+                    if (TableManager.Drag && TableManager.Drag.dragState) { TableManager.Drag.handleMouseUp(); handledSomething = true; }
+                    if (TableManager.resizingCol) { TableManager.handleMouseUp(); handledSomething = true; }
                     if (typeof TableManager.UI.hideTriggers === 'function') TableManager.UI.hideTriggers();
                 }
                 if (typeof AdvancedTable !== 'undefined' && AdvancedTable.resizingCol) {
-                    AdvancedTable.handleGlobalMouseUp({ pageX: AdvancedTable.startX }); 
+                    AdvancedTable.handleGlobalMouseUp({ pageX: AdvancedTable.startX });
+                    handledSomething = true;
                 }
                 if (typeof AdvancedCalendar !== 'undefined' && AdvancedCalendar.resizeState) {
                     AdvancedCalendar.onResizeEnd({ pageY: AdvancedCalendar.resizeState.startY });
+                    handledSomething = true;
                 }
                 if (typeof AdvancedTimeline !== 'undefined' && AdvancedTimeline.dragState) {
                     AdvancedTimeline.onDragEnd({ pageX: AdvancedTimeline.dragState.startX });
+                    handledSomething = true;
                 }
                 if (typeof UI !== 'undefined' && UI.Menu) {
+                    if (document.querySelector('.adv-dropdown, .adv-submenu-portal, .adv-select-edit-menu')) {
+                        handledSomething = true;
+                    }
                     UI.Menu.closeAll(true);
                 }
                 if (typeof Editor !== 'undefined' && Editor.multiSelectActive) {
                     Editor.clearMultiCursor();
+                    handledSomething = true;
                 }
-                if (typeof LinkManager !== 'undefined') LinkManager.hideFloatingMenu();
-                if (typeof Editor !== 'undefined' && Editor.hideBookmarkMenu) Editor.hideBookmarkMenu();
+                if (typeof LinkManager !== 'undefined') {
+                    if (LinkManager.activeLink) handledSomething = true;
+                    LinkManager.hideFloatingMenu();
+                }
+                if (typeof Editor !== 'undefined' && Editor.hideBookmarkMenu) {
+                    if (Editor.activeBookmark) handledSomething = true;
+                    Editor.hideBookmarkMenu();
+                }
                 if (typeof UI !== 'undefined' && UI.hideCustomTooltip) UI.hideCustomTooltip();
                 
                 if (wasDrawerOpen) {
                     if (typeof UI.closeDrawer !== 'undefined') UI.closeDrawer();
+                    handledSomething = true;
+                }
+
+                // Se nessun elemento prioritario era aperto, Esc nell'editor annulla la sola ricerca locale
+                if (!handledSomething && !hasBlockingOverlay && AppState.searchCurrentNoteOnly) {
+                    const searchInput = document.getElementById('searchInput');
+                    if (e.target !== searchInput && (AppState.searchFilter || (searchInput && searchInput.value !== ''))) {
+                        e.preventDefault();
+                        const capturedCaret = typeof EventsGlobal._captureActiveHighlightForCaret === 'function'
+                            ? EventsGlobal._captureActiveHighlightForCaret()
+                            : null;
+                        const anchor = (typeof UI !== 'undefined' && typeof UI._captureTreeScrollAnchor === 'function')
+                            ? UI._captureTreeScrollAnchor()
+                            : null;
+                        if (searchInput) searchInput.value = '';
+                        AppState.searchFilter = '';
+                        AppState.searchCurrentNoteOnly = false;
+                        if (typeof Editor !== 'undefined' && typeof Editor.cleanHighlightsBeforeSave === 'function') {
+                            Editor.cleanHighlightsBeforeSave();
+                        }
+                        if (typeof EventsGlobal._triggerSearchUpdate === 'function') {
+                            EventsGlobal._triggerSearchUpdate();
+                        }
+                        if (typeof UI !== 'undefined' && typeof UI._restoreTreeScrollAnchor === 'function') {
+                            UI._restoreTreeScrollAnchor(anchor);
+                        }
+                        if (typeof EventsGlobal._restoreCaretToCapturedHighlight === 'function') {
+                            EventsGlobal._restoreCaretToCapturedHighlight(capturedCaret);
+                        }
+                    }
                 }
             }
         });

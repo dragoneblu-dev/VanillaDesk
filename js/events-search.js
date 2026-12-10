@@ -12,12 +12,73 @@
  * FEAT MULTI-TERM AND SEARCH: Supporto a ';' come separatore AND e doppie virgolette per stringhe esatte.
  * FEAT SEARCH HISTORY (PROPOSTA A): Dropdown delle ultime 10 ricerche al focus/click su input vuoto, navigabile con frecce e Invio.
  * CLEAN I18N CALLS: Chiamate dirette a I18n.t() senza controlli ternari o stringhe di fallback duplicate.
+ * FIX SEARCH CLEAR VISIBILITY: Mantiene visibile #searchControls (incluso il tasto X) ogni volta che #searchInput contiene testo, anche sotto la soglia di ricerca automatica.
+ * FEAT LOCAL NOTE SEARCH: Ripristino automatico di searchCurrentNoteOnly = false su svuotamento esplicito ricerca (ESC / X) o in assenza di nota aperta, preservando la ricerca locale durante la modifica del termine con Backspace.
+ * FEAT LOCAL SEARCH ESC CARET: Alla pressione di ESC su ricerca locale in Edit Mode, ripristina il focus nell'editor selezionando l'occorrenza attiva.
  */
 
 window.EventsGlobal = window.EventsGlobal || {};
 
 Object.assign(EventsGlobal, {
     _hashtagHighlightTimer: null,
+
+    _captureActiveHighlightForCaret: () => {
+        if (typeof AppState === 'undefined' || !AppState.isEditMode || !AppState.searchCurrentNoteOnly) return null;
+        const editor = document.getElementById('noteContent');
+        if (!editor) return null;
+
+        const activeMark = editor.querySelector('mark.search-highlight.active-highlight');
+        if (!activeMark || !activeMark.parentNode) return null;
+
+        const editHost = activeMark.parentElement ? activeMark.parentElement.closest('[contenteditable]') : null;
+        if (!editHost || editHost.getAttribute('contenteditable') !== 'true' || !editor.contains(editHost)) {
+            return null;
+        }
+
+        const startMarker = document.createElement('span');
+        startMarker.id = 'search-esc-caret-start';
+        startMarker.style.display = 'none';
+
+        const endMarker = document.createElement('span');
+        endMarker.id = 'search-esc-caret-end';
+        endMarker.style.display = 'none';
+
+        activeMark.parentNode.insertBefore(startMarker, activeMark);
+        activeMark.parentNode.insertBefore(endMarker, activeMark.nextSibling);
+
+        return { startMarker, endMarker, editHost };
+    },
+
+    _restoreCaretToCapturedHighlight: (captured) => {
+        if (!captured) return;
+        const { startMarker, endMarker, editHost } = captured;
+        try {
+            if (startMarker && endMarker && startMarker.parentNode && endMarker.parentNode && document.body.contains(editHost)) {
+                const range = document.createRange();
+                range.setStartAfter(startMarker);
+                range.setEndBefore(endMarker);
+
+                startMarker.remove();
+                endMarker.remove();
+
+                editHost.focus({ preventScroll: true });
+                const sel = window.getSelection();
+                if (sel) {
+                    sel.removeAllRanges();
+                    sel.addRange(range);
+                }
+                if (typeof Editor !== 'undefined') {
+                    Editor.savedRange = range.cloneRange();
+                    if (typeof Editor.updateToolbarFormatting === 'function') {
+                        Editor.updateToolbarFormatting();
+                    }
+                }
+            }
+        } finally {
+            if (startMarker && startMarker.parentNode) startMarker.remove();
+            if (endMarker && endMarker.parentNode) endMarker.remove();
+        }
+    },
 
     _triggerSearchUpdate: () => {
         const searchInput = document.getElementById('searchInput');
@@ -33,6 +94,10 @@ Object.assign(EventsGlobal, {
         const rawValue = searchInput ? (searchInput.value || '') : '';
         const trimmed = rawValue.trim();
         const isTagQuery = trimmed.startsWith('#');
+
+        if (!AppState.currentNoteId && AppState.searchCurrentNoteOnly) {
+            AppState.searchCurrentNoteOnly = false;
+        }
 
         // SOGLIA MINIMA DI RICERCA TESTUALE:
         // - Se è un tag (#...): procede sempre.
@@ -58,17 +123,19 @@ Object.assign(EventsGlobal, {
             // Sotto la soglia minima o soli separatori/virgolette: azzera il filtro testuale per non sovraccaricare l'albero
             AppState.searchFilter = "";
         }
-        
+
+        const hasActivePropFilters = AppState.activePropertyFilters && AppState.activePropertyFilters.length > 0;
+        const hasInputText = rawValue.length > 0;
+        const hasActiveSearch = AppState.searchFilter.length > 0 || hasActivePropFilters;
+
         // Ridisegno dei filtri a pillola attivi
         if (typeof SidebarManager !== 'undefined' && SidebarManager.SearchAutocomplete) {
             SidebarManager.SearchAutocomplete.renderPills();
         }
         
-        const hasActivePropFilters = AppState.activePropertyFilters && AppState.activePropertyFilters.length > 0;
-        const hasActiveSearch = AppState.searchFilter.length > 0 || hasActivePropFilters;
-        
-        if (hasActiveSearch) {
+        if (hasActiveSearch || hasInputText) {
             if (searchControls) searchControls.classList.remove('hidden');
+            if (!hasActiveSearch && searchCounter) searchCounter.innerText = "0/0";
         } else {
             if (searchControls) searchControls.classList.add('hidden');
             AppState._totalHighlights = 0;
@@ -120,6 +187,8 @@ Object.assign(EventsGlobal, {
     // 4. Se non esiste ancora come proprietà -> filtra l'albero via full-text
     executeTagSearch: (cleanTag) => {
         if (!cleanTag) return;
+
+        AppState.searchCurrentNoteOnly = false;
 
         // 1. Espandi la sidebar se collassata
         const sb = document.getElementById('sidebar');
@@ -403,16 +472,25 @@ Object.assign(EventsGlobal, {
                         return;
                     }
 
-                    if (searchInput.value !== '' || (AppState.activePropertyFilters && AppState.activePropertyFilters.length > 0)) {
+                    if (searchInput.value !== '' || (AppState.activePropertyFilters && AppState.activePropertyFilters.length > 0) || AppState.searchCurrentNoteOnly) {
+                        const capturedCaret = EventsGlobal._captureActiveHighlightForCaret();
+                        const anchor = (typeof UI !== 'undefined' && typeof UI._captureTreeScrollAnchor === 'function')
+                            ? UI._captureTreeScrollAnchor()
+                            : null;
                         searchInput.value = '';
                         AppState.activePropertyFilters = [];
                         AppState.searchFilter = "";
+                        AppState.searchCurrentNoteOnly = false;
 
                         // Rimuove istantaneamente ogni evidenziatore <mark> dall'editor vivo
                         if (typeof Editor !== 'undefined' && typeof Editor.cleanHighlightsBeforeSave === 'function') {
                             Editor.cleanHighlightsBeforeSave();
                         }
                         EventsGlobal._triggerSearchUpdate();
+                        if (typeof UI !== 'undefined' && typeof UI._restoreTreeScrollAnchor === 'function') {
+                            UI._restoreTreeScrollAnchor(anchor);
+                        }
+                        EventsGlobal._restoreCaretToCapturedHighlight(capturedCaret);
                     } else {
                         searchInput.blur();
                     }
@@ -446,6 +524,9 @@ Object.assign(EventsGlobal, {
 
         if (searchClear) {
             searchClear.addEventListener('click', () => {
+                const anchor = (typeof UI !== 'undefined' && typeof UI._captureTreeScrollAnchor === 'function')
+                    ? UI._captureTreeScrollAnchor()
+                    : null;
                 if (typeof SidebarManager !== 'undefined' && SidebarManager.SearchAutocomplete) {
                     SidebarManager.SearchAutocomplete.hide();
                 }
@@ -454,9 +535,10 @@ Object.assign(EventsGlobal, {
                     searchInput._skipNextFocusHistory = true;
                     searchInput.focus();
                 }
-                // Svuota anche i filtri Proprietà/Tag e azzera il filtro attivo
+                // Svuota anche i filtri Proprietà/Tag e azzera il filtro attivo e l'ambito locale
                 AppState.activePropertyFilters = [];
                 AppState.searchFilter = "";
+                AppState.searchCurrentNoteOnly = false;
 
                 // Rimuove istantaneamente ogni evidenziatore <mark> dall'editor vivo
                 if (typeof Editor !== 'undefined' && typeof Editor.cleanHighlightsBeforeSave === 'function') {
@@ -464,6 +546,9 @@ Object.assign(EventsGlobal, {
                 }
 
                 EventsGlobal._triggerSearchUpdate();
+                if (typeof UI !== 'undefined' && typeof UI._restoreTreeScrollAnchor === 'function') {
+                    UI._restoreTreeScrollAnchor(anchor);
+                }
             });
         }
 

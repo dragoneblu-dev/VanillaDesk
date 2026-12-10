@@ -11,6 +11,8 @@
  * Risoluzione semantica dei record collegati, date ad intervallo {start, end} e note_link.
  * Supporto al filtraggio per sole note senza tag/proprietà valorizzata (*EMPTY*) o presenti (*EXISTS*).
  * Selettore rapido di ambito (Stesso paragrafo, Stesso capitolo, Tutta la nota) per ricerche multi-termine con ';'.
+ * FEAT LOCAL NOTE SEARCH: Pillola binaria interattiva ("Solo questa nota" ↔ "Tutto il workspace") con ancoraggio verticale della nota/capitolo al cambio ambito, e disattivazione automatica del filtro locale quando si seleziona un filtro proprietà/tag.
+ * FIX AUTOCOMPLETE HIDE TIMER: Cancellazione preventiva di _hideTimer in showHistory, show e hide per prevenire chiusure spurie su cambi focus rapidi.
  */
 
 const SidebarManager = {
@@ -254,6 +256,7 @@ const SidebarManager = {
         },
 
         showHistory: (inputEl) => {
+            clearTimeout(SidebarManager.SearchAutocomplete._hideTimer);
             if (!inputEl || inputEl.value !== '') {
                 SidebarManager.SearchAutocomplete.hide();
                 return;
@@ -404,6 +407,7 @@ const SidebarManager = {
         },
 
         show: (inputEl, term) => {
+            clearTimeout(SidebarManager.SearchAutocomplete._hideTimer);
             if (!term || typeof term !== 'string' || term.trim() === '') {
                 SidebarManager.SearchAutocomplete.hide('Termine vuoto');
                 return;
@@ -499,6 +503,7 @@ const SidebarManager = {
         },
 
         hide: (reason = 'Sconosciuta') => {
+            clearTimeout(SidebarManager.SearchAutocomplete._hideTimer);
             const popup = document.getElementById('sidebar-filter-autocomplete-portal');
             SidebarManager.SearchAutocomplete._activeHistoryIndex = -1;
             if (popup && popup.style.display !== 'none') {
@@ -519,6 +524,9 @@ const SidebarManager = {
             if (inputEl) {
                 inputEl.value = '';
             }
+
+            // I filtri proprietà operano sull'intero Workspace
+            AppState.searchCurrentNoteOnly = false;
 
             if (!AppState.activePropertyFilters) AppState.activePropertyFilters = [];
             
@@ -783,6 +791,29 @@ const SidebarManager = {
             }
         },
 
+        toggleCurrentNoteScope: () => {
+            if (!AppState.currentNoteId) return;
+            const anchor = (typeof UI !== 'undefined' && typeof UI._captureTreeScrollAnchor === 'function')
+                ? UI._captureTreeScrollAnchor()
+                : null;
+
+            AppState.searchCurrentNoteOnly = !AppState.searchCurrentNoteOnly;
+            SidebarManager.SearchAutocomplete.renderPills();
+
+            const inputEl = document.getElementById('searchInput');
+            if (inputEl && inputEl.value.length > 0 && typeof EventsGlobal !== 'undefined' && typeof EventsGlobal._executeSearchLogic === 'function') {
+                AppState._currentHighlightIndex = -1;
+                EventsGlobal._executeSearchLogic(inputEl, true);
+            } else if (typeof UI !== 'undefined' && typeof UI.renderTree === 'function') {
+                UI.renderTree();
+            }
+
+            if (typeof UI !== 'undefined' && typeof UI._restoreTreeScrollAnchor === 'function') {
+                UI._restoreTreeScrollAnchor(anchor);
+            }
+            SidebarManager.SearchAutocomplete._focusInputWithoutHistory();
+        },
+
         setMultiSearchScope: (scope) => {
             if (AppState.multiSearchScope === scope) return;
             AppState.multiSearchScope = scope;
@@ -796,20 +827,49 @@ const SidebarManager = {
             const container = document.getElementById('activeSearchFilters');
             if (!container) return;
 
+            const searchInputEl = document.getElementById('searchInput');
+            const hasInputText = !!(searchInputEl && searchInputEl.value && searchInputEl.value.length > 0);
             const searchTerms = (typeof AppState !== 'undefined' && typeof AppState.parseSearchTerms === 'function')
                 ? AppState.parseSearchTerms(AppState.searchFilter)
                 : [];
             const isMultiTerm = searchTerms.length > 1;
             const hasPropFilters = AppState.activePropertyFilters && AppState.activePropertyFilters.length > 0;
+            const showBinaryScopePill = Boolean(AppState.currentNoteId && !hasPropFilters && (AppState.searchCurrentNoteOnly || hasInputText || AppState.searchFilter.length > 0));
 
-            if (!hasPropFilters && !isMultiTerm) {
+            if (!hasPropFilters && !isMultiTerm && !showBinaryScopePill) {
                 container.innerHTML = '';
                 return;
             }
 
             let html = '';
 
-            // Pillole di selezione ambito per ricerca multi-termine (';') con tooltip personalizzato coerente col tema
+            // Pillola binaria separata per l'ambito di ricerca (Solo questa nota ↔ Tutto il workspace)
+            if (showBinaryScopePill) {
+                const isLocal = !!AppState.searchCurrentNoteOnly;
+                const label = isLocal ? I18n.t('tree.scope_local_note') : I18n.t('tree.scope_workspace');
+                const tip = isLocal ? I18n.t('tree.scope_local_note_title') : I18n.t('tree.scope_workspace_title');
+                const icon = isLocal
+                    ? (typeof Icons !== 'undefined' && Icons.file ? Icons.file : '📄')
+                    : (typeof Icons !== 'undefined' && Icons.globe ? Icons.globe : '🌐');
+                const pillStyle = isLocal
+                    ? 'background:var(--item-active); color:var(--accent-color); border:1px solid var(--accent-color); font-weight:600;'
+                    : 'background:transparent; color:var(--text-secondary); border:1px solid var(--border-color); opacity:0.85;';
+                const safeTip = (typeof UI !== 'undefined' && UI.escapeHTML)
+                    ? UI.escapeHTML(tip)
+                    : String(tip).replace(/"/g, '&quot;');
+
+                html += `<div style="display:flex; width:100%; margin-bottom:${(isMultiTerm || hasPropFilters) ? '4px' : '0'};">
+                    <span class="adv-select-pill" data-tooltip="${safeTip}"
+                          style="cursor:pointer; margin:0; padding:2px 8px; font-size:0.72rem; border-radius:10px; user-select:none; display:inline-flex; align-items:center; gap:5px; ${pillStyle}"
+                          onmousedown="event.preventDefault();"
+                          onclick="SidebarManager.SearchAutocomplete.toggleCurrentNoteScope()">
+                        <span style="display:inline-flex; transform:scale(0.85);">${icon}</span>
+                        <span>${label}</span>
+                    </span>
+                </div>`;
+            }
+
+            // Pillole di selezione ambito per ricerca multi-termine con tooltip personalizzato coerente col tema
             if (isMultiTerm) {
                 const curScope = AppState.multiSearchScope || 'paragraph';
                 const scopes = [

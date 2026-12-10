@@ -106,7 +106,7 @@
     --item-hover: #374151;
     --item-active: #283e5c;
     --marked-bg: #283e5c;
-    --marked-border: #fbbf24;
+    --marked-border: #fbed24; /* fbbf24 */
     --danger-color: #ea5353;
     --code-bg: #222222;
     --code-text: #d4d4d4;
@@ -229,7 +229,7 @@
     --item-hover: #E2E8F0;
     --item-active: #B2F5EA;
     --marked-bg: #FEFCBF;
-    --marked-border: #F6E05E;
+    --marked-border: #3fca00; /*dbbb00;*/
     --danger-color: #FC7171;
     --code-bg: #e2e8f0;
     --code-text: #1a202c;

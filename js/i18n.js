@@ -554,6 +554,10 @@ conflict: {
     toast_reloaded: "Nota ricaricata da disco. Le tue modifiche sono recuperabili con Ctrl+Z."
 },
 tree: {
+    scope_local_note: "Solo questa nota",
+    scope_local_note_title: "Ricerca limitata alla nota aperta (Ctrl+F) — Clicca per cercare in tutto il Workspace",
+    scope_workspace: "Tutto il workspace",
+    scope_workspace_title: "Ricerca nell'intero Workspace (Ctrl+Shift+F) — Clicca per limitare alla nota corrente",
     badge_bookmark: "Segnalibro",
     badge_inline_note: "Appunto inline",
     badge_link: "Link",
@@ -1786,6 +1790,12 @@ columns_widget: {
     mode_independent: "Moduli Indipendenti"
 },
 bookmarks: {
+    modal_replace_title: "Segnalibro con appunto esistente",
+    modal_replace_desc: "Questa pagina contiene già un segnalibro con il seguente appunto:",
+    modal_btn_copy_note: "Sposta nota",
+    modal_btn_new_empty: "Nota nuova",
+    modal_delete_title: "Elimina segnalibro con appunto",
+    modal_delete_desc: "Sei sicuro di voler eliminare questo segnalibro? Contiene il seguente appunto:",
     tooltip_comment: "Appunto Segnalibro: {comment}",
     tooltip_expires_in: "Scade tra {time}",
     tooltip_expired: "Timer Scaduto",
@@ -2625,6 +2635,10 @@ conflict: {
     toast_reloaded: "Note reloaded from disk. Your edits can be restored with Ctrl+Z."
 },
 tree: {
+    scope_local_note: "Current note only",
+    scope_local_note_title: "Search limited to open note (Ctrl+F) — Click to search entire Workspace",
+    scope_workspace: "Entire workspace",
+    scope_workspace_title: "Search entire Workspace (Ctrl+Shift+F) — Click to limit to current note",
     badge_bookmark: "Bookmark",
     badge_inline_note: "Inline note",
     badge_link: "Link",
@@ -3856,6 +3870,12 @@ columns_widget: {
     mode_independent: "Independent Modules"
 },
 bookmarks: {
+    modal_replace_title: "Existing Bookmark Note",
+    modal_replace_desc: "This page already contains a bookmark with the following note:",
+    modal_btn_copy_note: "Move note",
+    modal_btn_new_empty: "New note",
+    modal_delete_title: "Delete Bookmark with Note",
+    modal_delete_desc: "Are you sure you want to delete this bookmark? It contains the following note:",
     tooltip_comment: "Bookmark Note: {comment}",
     tooltip_expires_in: "Expires in {time}",
     tooltip_expired: "Timer Expired",
@@ -4694,6 +4714,10 @@ conflict: {
     toast_reloaded: "Nota recargada desde el disco. Tus cambios se pueden recuperar con Ctrl+Z."
 },
 tree: {
+    scope_local_note: "Solo esta nota",
+    scope_local_note_title: "Búsqueda limitada a la nota abierta (Ctrl+F) — Haz clic para buscar en todo el Workspace",
+    scope_workspace: "Todo el workspace",
+    scope_workspace_title: "Búsqueda en todo el Workspace (Ctrl+Shift+F) — Haz clic para limitar a la nota actual",
     badge_bookmark: "Marcador",
     badge_inline_note: "Nota en línea",
     badge_link: "Enlace",
@@ -5925,6 +5949,12 @@ columns_widget: {
     mode_independent: "Módulos Independientes"
 },
 bookmarks: {
+    modal_replace_title: "Marcador con nota existente",
+    modal_replace_desc: "Esta página ya contiene un marcador con la siguiente nota:",
+    modal_btn_copy_note: "Mover nota",
+    modal_btn_new_empty: "Nota nueva",
+    modal_delete_title: "Eliminar marcador con nota",
+    modal_delete_desc: "¿Estás seguro de que quieres eliminar este marcador? Contiene la siguiente nota:",
     tooltip_comment: "Nota del marcador: {comment}",
     tooltip_expires_in: "Expira en {time}",
     tooltip_expired: "Temporizador expirado",
@@ -6762,6 +6792,10 @@ conflict: {
     toast_reloaded: "Notiz von Festplatte neu geladen. Änderungen können mit Strg+Z wiederhergestellt werden."
 },
 tree: {
+    scope_local_note: "Nur aktuelle Notiz",
+    scope_local_note_title: "Suche auf geöffnete Notiz beschränkt (Ctrl+F) — Klicken für gesamten Workspace",
+    scope_workspace: "Gesamter Workspace",
+    scope_workspace_title: "Suche im gesamten Workspace (Ctrl+Shift+F) — Klicken für aktuelle Notiz",
     badge_bookmark: "Lesezeichen",
     badge_inline_note: "Inline-Notiz",
     badge_link: "Link",
@@ -7993,6 +8027,12 @@ columns_widget: {
     mode_independent: "Unabhängige Module"
 },
 bookmarks: {
+    modal_replace_title: "Lesezeichen mit Notiz vorhanden",
+    modal_replace_desc: "Diese Seite enthält bereits ein Lesezeichen mit folgender Notiz:",
+    modal_btn_copy_note: "Notiz verschieben",
+    modal_btn_new_empty: "Neue Notiz",
+    modal_delete_title: "Lesezeichen mit Notiz löschen",
+    modal_delete_desc: "Möchtest du dieses Lesezeichen wirklich löschen? Es enthält folgende Notiz:",
     tooltip_comment: "Lesezeichen-Notiz: {comment}",
     tooltip_expires_in: "Läuft ab in {time}",
     tooltip_expired: "Timer abgelaufen",

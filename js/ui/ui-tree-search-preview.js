@@ -3,14 +3,14 @@
  * Sottomodulo di UI dedicato all'indicizzazione testuale, al matching multi-termine/ambito
  * e al rendering interattivo dell'anteprima dei risultati di ricerca nella sidebar (note e capitoli TOC).
  * Include:
- * - Estrazione testo indicizzabile da note, blocchi codice, URL/note dei link,
- *   appunti inline, commenti dei segnalibri, descrizioni immagini e diari (extractSearchableText).
+ * - Parser HTML unificato (_parseHtmlToSearchBase) con cache FIFO in memoria per evitare ri-parsing DOM duplicati
+ *   tra extractSearchableText e _extractSearchPreviewLines, escludendo gli snippet riservati (.snippet-masked).
  * - Valutazione multi-termine AND tramite ';' e stringhe letterali '"..."' per ambito
  *   (Stesso paragrafo, Stesso capitolo con titolo compreso, Tutta la nota).
  * - Portale interattivo dedicato (#searchPreviewPortal) con Hover Bridge (tolleranza traiettoria diagonale),
  *   sfondo traslucido sfocato su token di superficie (--sidebar-bg / --bg-color / --text-primary per pieno contrasto su tutti i temi),
- *   card direttamente cliccabili per il salto immediato all'occorrenza, rotella diretta su pagina/card
- *   con ancoraggio verticale sul puntatore al cambio pagina, e supporto continuo a ALT + Rotella dalla sidebar.
+ *   lista card a scorrimento nativo (overflow-y: auto) cliccabili per il salto immediato all'occorrenza,
+ *   e supporto a ALT + Rotella dalla sidebar per scorrere tra le occorrenze.
  * - Evidenziazione persistente (.search-preview-anchor) dell'elemento anchorEl (riga nota o capitolo TOC)
  *   e inversione cromatica della relativa pillola per tutto il tempo in cui l'anteprima resta aperta.
  */
@@ -22,6 +22,7 @@ Object.assign(UI, {
     _searchPreviewDismissPos: null,
     _searchPreviewLastQueryKey: '',
     _searchPreviewLastIndexByNote: new Map(),
+    _searchHtmlParseCache: new Map(),
     _pendingSearchTarget: null,
     _searchPreviewGlobalListenersReady: false,
 
@@ -85,27 +86,6 @@ Object.assign(UI, {
                 if (e.relatedTarget && portal.contains(e.relatedTarget)) return;
                 UI._scheduleHideSearchPreview(220);
             });
-
-            // Rotella dentro il riquadro: senza Alt scorre le pagine (o le card se pagina singola); con Alt scorre card per card
-            portal.addEventListener('wheel', (e) => {
-                const state = UI._searchPreviewState;
-                if (!state || state.isTitleOnly || !state.entries || state.entries.length <= 1) return;
-
-                e.preventDefault();
-                e.stopPropagation();
-
-                const delta = e.deltaY !== 0 ? e.deltaY : e.deltaX;
-                if (delta === 0) return;
-
-                const step = delta > 0 ? 1 : -1;
-                if (!e.altKey && state.pages && state.pages.length > 1) {
-                    UI._changePreviewPage(state, step, e.clientY);
-                } else {
-                    const curIdx = state.activeEntryIdx >= 0 ? state.activeEntryIdx : 0;
-                    const nextIdx = Math.max(0, Math.min(state.entries.length - 1, curIdx + step));
-                    UI._selectPreviewEntry(state, nextIdx, e.clientY);
-                }
-            }, { passive: false });
         }
 
         if (!UI._searchPreviewGlobalListenersReady) {
@@ -128,19 +108,6 @@ Object.assign(UI, {
         }
 
         return portal;
-    },
-
-    _changePreviewPage: (state, delta, pointerY = null) => {
-        if (!state || !state.pages || state.pages.length <= 1) return;
-        const targetPageIdx = Math.max(0, Math.min(state.pages.length - 1, state.currentPageIdx + delta));
-        if (targetPageIdx === state.currentPageIdx) return;
-
-        const targetEntryIdx = state.entryItems.findIndex(item => item.pageIdx === targetPageIdx);
-        if (targetEntryIdx !== -1) {
-            UI._selectPreviewEntry(state, targetEntryIdx, pointerY);
-        } else {
-            UI._renderPreviewPage(state, targetPageIdx, pointerY);
-        }
     },
 
     _activatePreviewEntry: (state, entry = null, clientX = null, clientY = null) => {
@@ -272,6 +239,7 @@ Object.assign(UI, {
             .replace(/<iframe\b[^>]*>([\s\S]*?<\/iframe>)?/gi, '')
             .replace(/<script\b[^>]*>([\s\S]*?<\/script>)?/gi, '')
             .replace(/<style\b[^>]*>([\s\S]*?<\/style>)?/gi, '');
+        temp.querySelectorAll('.snippet-masked').forEach(el => el.remove());
 
         const getNodeSearchText = (el) => {
             if (el.nodeType === 3) {
@@ -503,9 +471,14 @@ Object.assign(UI, {
         return chunks.join(' ');
     },
 
-    _extractSearchPreviewLines: (note) => {
-        const lines = [];
-        if (!note || !note.content) return lines;
+    // Motore unificato di estrazione HTML con cache FIFO in RAM per evitare ri-parsing DOM ripetuti
+    _parseHtmlToSearchBase: (htmlContent) => {
+        if (!htmlContent) {
+            return { baseLines: [], baseText: '', codeIds: [], journalIds: [] };
+        }
+
+        const cached = UI._searchHtmlParseCache.get(htmlContent);
+        if (cached) return cached;
 
         const cleanHtmlText = (raw) => UI._decodeHtmlEntities(raw)
             .replace(/\u00A0/g, ' ')
@@ -514,12 +487,15 @@ Object.assign(UI, {
             .trim();
 
         const temp = document.createElement('div');
-        temp.innerHTML = note.content
+        temp.innerHTML = htmlContent
             .replace(/<iframe\b[^>]*>([\s\S]*?<\/iframe>)?/gi, '')
             .replace(/<script\b[^>]*>([\s\S]*?<\/script>)?/gi, '')
             .replace(/<style\b[^>]*>([\s\S]*?<\/style>)?/gi, '');
+        temp.querySelectorAll('.snippet-masked').forEach(el => el.remove());
 
+        const baseLines = [];
         const specialItems = [];
+        const extraTokens = [];
 
         // 1. Estrazione note e URL dei Link (escludendo eventuali link dentro citazioni/widget)
         let linkIdx = 0;
@@ -623,8 +599,15 @@ Object.assign(UI, {
             tblEl.remove();
         });
 
-        // Rimuove eventuali DOM residui dei widget autonomi (codice e diari letti da AppState.databases)
-        temp.querySelectorAll('.code-wrapper, [data-widget-type="code"], .adv-journal-wrapper, [data-widget-type="journal"]').forEach(el => el.remove());
+        // Preserva eventuale testo di codice già montato nel DOM prima di rimuovere i gusci
+        temp.querySelectorAll('.code-wrapper, [data-widget-type="code"]').forEach(el => {
+            const pre = el.querySelector('pre');
+            if (pre && pre.textContent.trim()) {
+                extraTokens.push(pre.textContent);
+            }
+            el.remove();
+        });
+        temp.querySelectorAll('.adv-journal-wrapper, [data-widget-type="journal"]').forEach(el => el.remove());
 
         // 6. Estrazione Testo Normale
         const normalMarkup = temp.innerHTML
@@ -638,18 +621,58 @@ Object.assign(UI, {
 
         rawText.split('\n').forEach(l => {
             const trimmed = l.trim();
-            if (trimmed) lines.push({ text: trimmed, kind: 'text' });
+            if (trimmed) baseLines.push({ text: trimmed, kind: 'text' });
         });
 
-        tableLines.forEach(tl => lines.push(tl));
-        specialItems.forEach(si => lines.push(si));
+        tableLines.forEach(tl => baseLines.push(tl));
+        specialItems.forEach(si => baseLines.push(si));
 
-        // 7. Estrazione Blocchi di Codice e Diari da AppState.databases
+        // 7. Censimento ID dei widget autonomi (Codice e Diari)
+        const codeIds = [];
+        const codeIdSet = new Set();
+        const codeRegex = /\sid=["'](adv_code_[^"']+)["']/g;
+        let m;
+        while ((m = codeRegex.exec(htmlContent)) !== null) {
+            const trueId = m[1].split('_cited_')[0];
+            if (!codeIdSet.has(trueId)) {
+                codeIdSet.add(trueId);
+                codeIds.push(trueId);
+            }
+        }
+
+        const journalIds = [];
+        const journalIdSet = new Set();
+        const journalRegex = /\sid=["'](adv_journal_[^"']+)["']/g;
+        while ((m = journalRegex.exec(htmlContent)) !== null) {
+            const trueId = m[1].split('_cited_')[0];
+            if (!journalIdSet.has(trueId)) {
+                journalIdSet.add(trueId);
+                journalIds.push(trueId);
+            }
+        }
+
+        const baseTextParts = baseLines.map(l => l.text);
+        if (extraTokens.length > 0) baseTextParts.push(...extraTokens);
+        const baseText = baseTextParts.join(' ').replace(/\u00A0/g, ' ').replace(/[\u200B\uFEFF]/g, '');
+
+        const result = { baseLines, baseText, codeIds, journalIds };
+        if (htmlContent.length < 200000) {
+            if (UI._searchHtmlParseCache.size >= 1000) {
+                const oldestKey = UI._searchHtmlParseCache.keys().next().value;
+                UI._searchHtmlParseCache.delete(oldestKey);
+            }
+            UI._searchHtmlParseCache.set(htmlContent, result);
+        }
+        return result;
+    },
+
+    _extractSearchPreviewLines: (note) => {
+        if (!note || !note.content) return [];
+        const base = UI._parseHtmlToSearchBase(note.content);
+        const lines = [...base.baseLines];
+
         if (AppState.databases) {
-            const codeRegex = /\sid=["'](adv_code_[^"']+)["']/g;
-            let m;
-            while ((m = codeRegex.exec(note.content)) !== null) {
-                const trueId = m[1].split('_cited_')[0];
+            base.codeIds.forEach(trueId => {
                 const st = AppState.databases[trueId];
                 if (st && st.content) {
                     st.content.split('\n').forEach(l => {
@@ -657,21 +680,23 @@ Object.assign(UI, {
                         if (t) lines.push({ text: t, kind: 'code', label: st.title || '', targetId: trueId });
                     });
                 }
-            }
+            });
 
-            const journalRegex = /\sid=["'](adv_journal_[^"']+)["']/g;
-            while ((m = journalRegex.exec(note.content)) !== null) {
-                const trueId = m[1].split('_cited_')[0];
+            base.journalIds.forEach(trueId => {
                 const st = AppState.databases[trueId];
                 if (st && Array.isArray(st.entries)) {
                     st.entries.forEach(entry => {
                         if (entry.content) {
-                            const t = cleanHtmlText(entry.content);
+                            const t = UI._decodeHtmlEntities(entry.content)
+                                .replace(/\u00A0/g, ' ')
+                                .replace(/[\u200B\uFEFF]/g, '')
+                                .replace(/\s+/g, ' ')
+                                .trim();
                             if (t) lines.push({ text: t, kind: 'journal', label: st.title || '', targetId: trueId });
                         }
                     });
                 }
-            }
+            });
         }
 
         return lines;
@@ -776,79 +801,39 @@ Object.assign(UI, {
         }
     },
 
-    _renderPreviewPage: (state, pageIdx, pointerY = null) => {
-        const { tooltip, cardsContainer, footerEl, pages, totalEntries } = state;
-        const pageCards = pages[pageIdx] || [];
-
-        cardsContainer.innerHTML = '';
-        pageCards.forEach(cardEl => {
-            UI._setCardActiveStyle(cardEl, false);
-            cardsContainer.appendChild(cardEl);
-        });
-
-        state.currentPageIdx = pageIdx;
-        state.activeCardEl = null;
-
-        if (footerEl) {
-            if (pages.length > 1 || totalEntries > 1) {
-                footerEl.style.display = 'flex';
-                state.footerPageSpan.textContent = pages.length > 1 ? `Pag. ${pageIdx + 1}/${pages.length}` : '';
-            } else {
-                footerEl.style.display = 'none';
-            }
-        }
-
-        // Cambio pagina tramite rotella sopra il riquadro: adatta top al minimo necessario per mantenere il puntatore dentro il box
-        if (typeof pointerY === 'number') {
-            const newHeight = tooltip.offsetHeight;
-            let newTop = parseFloat(tooltip.style.top);
-            if (isNaN(newTop)) newTop = 10;
-
-            if (pointerY < newTop + 16) {
-                newTop = pointerY - 24;
-            } else if (pointerY > newTop + newHeight - 16) {
-                newTop = pointerY - newHeight + 24;
-            }
-
-            newTop = Math.max(10, Math.min(window.innerHeight - newHeight - 10, newTop));
-            tooltip.style.top = Math.round(newTop) + 'px';
-        } else if (state.anchorEl && document.body.contains(state.anchorEl)) {
-            // Apertura o navigazione dalla sidebar: posizionamento standard ancorato al nodo di origine
-            const rect = state.anchorEl.getBoundingClientRect();
-            let topPos = rect.top;
-            if (topPos + tooltip.offsetHeight > window.innerHeight - 10) {
-                topPos = Math.max(10, window.innerHeight - tooltip.offsetHeight - 10);
-            }
-            tooltip.style.top = topPos + 'px';
-        }
-    },
-
-    _selectPreviewEntry: (state, targetIdx, pointerY = null) => {
-        if (!state || state.isTitleOnly || !state.entryItems || state.entryItems.length === 0) return;
-        if (targetIdx < 0 || targetIdx >= state.entryItems.length) return;
+    _selectPreviewEntry: (state, targetIdx, shouldScrollIntoView = true) => {
+        if (!state || state.isTitleOnly || !state.cardElements || state.cardElements.length === 0) return;
+        if (targetIdx < 0 || targetIdx >= state.cardElements.length) return;
         if (targetIdx === state.activeEntryIdx && state.activeCardEl) return;
 
-        const targetItem = state.entryItems[targetIdx];
-        if (!targetItem) return;
+        const targetCard = state.cardElements[targetIdx];
+        if (!targetCard) return;
 
         state.activeEntryIdx = targetIdx;
         UI._searchPreviewLastIndexByNote.set(state.previewKey || state.noteId, targetIdx);
 
-        // Cambia schermata di anteprima solo quando la card attiva appartiene a un'altra pagina
-        if (targetItem.pageIdx !== state.currentPageIdx) {
-            UI._renderPreviewPage(state, targetItem.pageIdx, pointerY);
-        }
-
-        // Aggiorna in-place esclusivamente lo stile della card precedente e di quella corrente
         if (state.activeCardEl) {
             UI._setCardActiveStyle(state.activeCardEl, false);
         }
 
-        UI._setCardActiveStyle(targetItem.cardEl, true);
-        state.activeCardEl = targetItem.cardEl;
+        UI._setCardActiveStyle(targetCard, true);
+        state.activeCardEl = targetCard;
+
+        if (shouldScrollIntoView && state.cardsContainer) {
+            const c = state.cardsContainer;
+            const cTop = c.scrollTop;
+            const cBottom = cTop + c.clientHeight;
+            const elTop = targetCard.offsetTop;
+            const elBottom = elTop + targetCard.offsetHeight;
+            if (elTop < cTop) {
+                c.scrollTop = elTop;
+            } else if (elBottom > cBottom) {
+                c.scrollTop = elBottom - c.clientHeight;
+            }
+        }
 
         if (state.footerCountSpan) {
-            state.footerCountSpan.textContent = `${targetIdx + 1} / ${state.entryItems.length}`;
+            state.footerCountSpan.textContent = `${targetIdx + 1} / ${state.cardElements.length}`;
         }
     },
 
@@ -998,21 +983,8 @@ Object.assign(UI, {
         const maxHeightPx = Math.max(220, Math.floor(window.innerHeight * 0.82));
         const leftPos = Math.max(10, useRight ? (rect.right + 8) : (rect.left - availableWidth - 8));
 
-        tooltip.style.cssText = `display: block; visibility: hidden; height: auto; min-height: 0; max-height: ${maxHeightPx}px; overflow: hidden; padding: 10px 14px; box-sizing: border-box; width: ${availableWidth}px; max-width: ${availableWidth}px; position: fixed; top: 10px; left: ${leftPos}px; opacity: 1; transition: none; z-index: 100000; pointer-events: auto; line-height: 1.45; white-space: normal; color: var(--text-primary); background: color-mix(in srgb, var(--sidebar-bg) 78%, transparent); border: 1px solid var(--border-color); border-radius: 8px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.22); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);`;
+        tooltip.style.cssText = `display: flex; flex-direction: column; visibility: hidden; height: auto; min-height: 0; max-height: ${maxHeightPx}px; overflow: hidden; padding: 10px 14px; box-sizing: border-box; width: ${availableWidth}px; max-width: ${availableWidth}px; position: fixed; top: 10px; left: ${leftPos}px; opacity: 1; transition: none; z-index: 100000; pointer-events: auto; line-height: 1.45; white-space: normal; color: var(--text-primary); background: color-mix(in srgb, var(--sidebar-bg) 78%, transparent); border: 1px solid var(--border-color); border-radius: 8px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.22); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);`;
 
-        /*// Fallback automatico per temi in cui lo stile fosse associato all'ID #advCustomTooltip anziché alla classe .adv-custom-tooltip
-        const csPortal = window.getComputedStyle(tooltip);
-        if (csPortal.backgroundColor === 'rgba(0, 0, 0, 0)' || csPortal.backgroundColor === 'transparent') {
-            const refTooltip = document.getElementById('advCustomTooltip');
-            if (refTooltip) {
-                const csRef = window.getComputedStyle(refTooltip);
-                tooltip.style.backgroundColor = `color-mix(in srgb, ${csRef.backgroundColor} 76%, transparent)`;
-                tooltip.style.color = csRef.color;
-                tooltip.style.border = csRef.border;
-                tooltip.style.borderRadius = csRef.borderRadius;
-                tooltip.style.boxShadow = csRef.boxShadow;
-            }
-        }*/
         if (matchEntries.length > 0) {
             const headerHintText = typeof I18n !== 'undefined'
                 ? I18n.t('tree.preview_multipage_hint')
@@ -1021,16 +993,13 @@ Object.assign(UI, {
                 ? I18n.t('tree.preview_multiterm_tip')
                 : '';
 
-            tooltip.innerHTML = `<div style="width:100%; white-space:normal;"><div id="searchTooltipHeader" style="display:none; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; font-size:0.72rem; color:var(--accent-color); font-weight:600; margin-bottom:6px; padding-bottom:4px; border-bottom:1px dashed var(--border-color);"><span>${UI.escapeHTML(headerHintText)}</span><span id="searchTooltipMultiTip" style="display:none; opacity:0.85; font-weight:normal; color:var(--text-secondary);">${UI.escapeHTML(multiTermTipText)}</span></div><div id="searchTooltipCards" style="display:flex; flex-direction:column; gap:11px; padding-bottom:6px; font-size:0.8rem; line-height:1.45;"></div><div id="searchTooltipFooter" style="display:none; justify-content:space-between; align-items:center; margin-top:8px; padding-top:4px; border-top:1px dashed var(--border-color); font-size:0.72rem; color:var(--text-secondary);"><span id="searchTooltipCount"></span><span id="searchTooltipPage"></span></div></div>`;
+            tooltip.innerHTML = `<div style="display:flex; flex-direction:column; width:100%; min-height:0; max-height:${maxHeightPx - 22}px; white-space:normal;"><div id="searchTooltipHeader" style="display:none; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; flex-shrink:0; font-size:0.72rem; color:var(--accent-color); font-weight:600; margin-bottom:6px; padding-bottom:4px; border-bottom:1px dashed var(--border-color);"><span>${UI.escapeHTML(headerHintText)}</span><span style="opacity:0.85; font-weight:normal; color:var(--text-secondary);">${UI.escapeHTML(multiTermTipText)}</span></div><div id="searchTooltipCards" class="adv-scroll-container" style="display:flex; flex-direction:column; gap:11px; padding:1px 2px 6px 0; font-size:0.8rem; line-height:1.45; flex:1; min-height:0; overflow-y:auto; position:relative;"></div><div id="searchTooltipFooter" style="display:none; justify-content:space-between; align-items:center; flex-shrink:0; margin-top:8px; padding-top:4px; border-top:1px dashed var(--border-color); font-size:0.72rem; color:var(--text-secondary);"><span id="searchTooltipCount"></span></div></div>`;
 
             const headerEl = tooltip.querySelector('#searchTooltipHeader');
-            const multiTipEl = tooltip.querySelector('#searchTooltipMultiTip');
             const cardsContainer = tooltip.querySelector('#searchTooltipCards');
             const footerEl = tooltip.querySelector('#searchTooltipFooter');
             const footerCountSpan = tooltip.querySelector('#searchTooltipCount');
-            const footerPageSpan = tooltip.querySelector('#searchTooltipPage');
 
-            // Mostra header e footer prima del calcolo pagine quando sono presenti più risultati
             if (matchEntries.length > 1) {
                 if (headerEl) headerEl.style.display = 'flex';
                 if (footerEl) footerEl.style.display = 'flex';
@@ -1040,7 +1009,7 @@ Object.assign(UI, {
                 const cardEl = UI._createPreviewCardElement(entry, lines, terms, isMultiTerm);
                 cardEl.addEventListener('mouseenter', () => {
                     if (UI._searchPreviewState) {
-                        UI._selectPreviewEntry(UI._searchPreviewState, globalIdx);
+                        UI._selectPreviewEntry(UI._searchPreviewState, globalIdx, false);
                     }
                 });
                 cardEl.addEventListener('click', (e) => {
@@ -1050,39 +1019,9 @@ Object.assign(UI, {
                         UI._activatePreviewEntry(UI._searchPreviewState, entry, e.clientX, e.clientY);
                     }
                 });
+                cardsContainer.appendChild(cardEl);
                 return cardEl;
             });
-
-            const paginateCards = () => {
-                cardsContainer.innerHTML = '';
-                const pagesList = [[]];
-                const entryItems = [];
-
-                cardElements.forEach((cardEl, globalIdx) => {
-                    cardsContainer.appendChild(cardEl);
-
-                    const curPageIdx = pagesList.length - 1;
-                    if (pagesList[curPageIdx].length > 0 && tooltip.scrollHeight > maxHeightPx) {
-                        cardsContainer.innerHTML = '';
-                        cardsContainer.appendChild(cardEl);
-                        pagesList.push([cardEl]);
-                        entryItems[globalIdx] = { pageIdx: pagesList.length - 1, cardEl };
-                    } else {
-                        pagesList[curPageIdx].push(cardEl);
-                        entryItems[globalIdx] = { pageIdx: curPageIdx, cardEl };
-                    }
-                });
-
-                return { pagesList, entryItems };
-            };
-
-            let { pagesList: pages, entryItems } = paginateCards();
-
-            // Sulle ricerche singole estese su più pagine mostra anche il suggerimento su ";"
-            if (pages.length > 1 && multiTipEl && multiTermTipText) {
-                multiTipEl.style.display = 'inline';
-                ({ pagesList: pages, entryItems } = paginateCards());
-            }
 
             UI._searchPreviewState = {
                 noteId: note.id,
@@ -1095,23 +1034,25 @@ Object.assign(UI, {
                 cardsContainer,
                 footerEl,
                 footerCountSpan,
-                footerPageSpan,
                 entries: matchEntries,
-                pages,
-                entryItems,
-                totalEntries: matchEntries.length,
-                currentPageIdx: -1,
+                cardElements,
                 activeEntryIdx: -1,
                 activeCardEl: null
             };
             anchorEl.classList.add('search-preview-anchor');
+
+            let topPos = rect.top;
+            if (topPos + tooltip.offsetHeight > window.innerHeight - 10) {
+                topPos = Math.max(10, window.innerHeight - tooltip.offsetHeight - 10);
+            }
+            tooltip.style.top = topPos + 'px';
 
             const savedIdx = UI._searchPreviewLastIndexByNote.get(previewKey);
             const initialIdx = (typeof savedIdx === 'number' && savedIdx >= 0 && savedIdx < matchEntries.length)
                 ? savedIdx
                 : 0;
 
-            UI._selectPreviewEntry(UI._searchPreviewState, initialIdx);
+            UI._selectPreviewEntry(UI._searchPreviewState, initialIdx, true);
             tooltip.style.visibility = 'visible';
         } else {
             // Nessuna occorrenza nel corpo (match presente solo sul titolo): mostra solo le prime righe del corpo, mai il titolo
@@ -1185,83 +1126,19 @@ Object.assign(UI, {
     extractSearchableText: (htmlContent) => {
         if (!htmlContent) return "";
 
-        const cleanMarkup = htmlContent
-            .replace(/<iframe\b[^>]*>([\s\S]*?<\/iframe>)?/gi, '')
-            .replace(/<script\b[^>]*>([\s\S]*?<\/script>)?/gi, '')
-            .replace(/<style\b[^>]*>([\s\S]*?<\/style>)?/gi, '')
-            .replace(/<\/(p|div|li|h[1-6]|blockquote|tr|td|th)>|<br\s*[\/]?>|<hr\s*[\/]?>/gi, ' ');
+        const base = UI._parseHtmlToSearchBase(htmlContent);
+        let pureText = base.baseText;
 
-        const temp = document.createElement('div');
-        temp.innerHTML = cleanMarkup;
-
-        let pureText = temp.textContent || temp.innerText || "";
-        
-        temp.querySelectorAll('.inline-note-data, .bookmark-comment-data').forEach(el => {
-            pureText += " " + UI._decodeHtmlEntities(el.innerHTML || "");
-        });
-        
-        temp.querySelectorAll('.inline-note-marker[data-tooltip], .adv-bookmark-marker[data-tooltip]').forEach(el => {
-            pureText += " " + UI._decodeHtmlEntities(el.getAttribute('data-tooltip') || "");
-        });
-
-        temp.querySelectorAll('img[data-tooltip]').forEach(el => {
-            pureText += " " + UI._decodeHtmlEntities(el.getAttribute('data-tooltip') || "");
-        });
-        
-        temp.querySelectorAll('a[data-link-note]').forEach(el => {
-            pureText += " " + UI._decodeHtmlEntities(el.getAttribute('data-link-note') || "");
-        });
-
-        // Estrazione degli URL reali e dei percorsi file dai link (evitando duplicazioni se già uguali al testo visibile)
-        temp.querySelectorAll('a').forEach(el => {
-            const linkText = (el.textContent || '').trim();
-            const href = el.getAttribute('href');
-            if (href && href !== '#' && !href.startsWith('javascript:') && !linkText.includes(href)) {
-                pureText += " " + href;
-            }
-            const filePath = el.getAttribute('data-file-path');
-            if (filePath && !linkText.includes(filePath)) {
-                pureText += " " + filePath;
-            }
-        });
-
-        // ESTRAZIONE CONTENUTO BLOCCHI DI CODICE (Sia montati che deidratati in AppState.databases)
-        temp.querySelectorAll('[id^="adv_code_"], .code-wrapper, [data-widget-type="code"]').forEach(el => {
-            const pre = el.querySelector('pre');
-            if (pre && pre.textContent.trim()) {
-                pureText += " " + pre.textContent;
-            } else if (el.id && AppState.databases) {
-                const trueId = el.id.split('_cited_')[0];
+        if (AppState.databases) {
+            base.codeIds.forEach(trueId => {
                 const codeState = AppState.databases[trueId];
                 if (codeState) {
                     if (codeState.content) pureText += " " + codeState.content;
                     if (codeState.title) pureText += " " + codeState.title;
                 }
-            }
-        });
+            });
 
-        // Controllo aggiuntivo per identificatori di blocchi codice tramite Regex nel markup
-        if (AppState.databases) {
-            const codeRegex = /\sid=["'](adv_code_[^"']+)["']/g;
-            let match;
-            while ((match = codeRegex.exec(htmlContent)) !== null) {
-                const trueId = match[1].split('_cited_')[0];
-                const codeState = AppState.databases[trueId];
-                if (codeState) {
-                    if (codeState.content && !pureText.includes(codeState.content)) {
-                        pureText += " " + codeState.content;
-                    }
-                    if (codeState.title && !pureText.includes(codeState.title)) {
-                        pureText += " " + codeState.title;
-                    }
-                }
-            }
-        }
-
-        // ESTRAZIONE CONTENUTO DIARI / LOG
-        temp.querySelectorAll('[id^="adv_journal_"], .adv-journal-wrapper, [data-widget-type="journal"]').forEach(el => {
-            if (el.id && AppState.databases) {
-                const trueId = el.id.split('_cited_')[0];
+            base.journalIds.forEach(trueId => {
                 const jState = AppState.databases[trueId];
                 if (jState && jState.entries) {
                     jState.entries.forEach(entry => {
@@ -1280,13 +1157,9 @@ Object.assign(UI, {
                         }
                     });
                 }
-            }
-        });
+            });
+        }
 
-        // PARITÀ SPAZI: Normalizza qualsiasi spazio non-breaking (\u00A0 / &nbsp;) in spazio standard ' '
-        // ed estirpa caratteri invisibili di layout per consentire il matching esatto di ricerche con spazi
-        pureText = pureText.replace(/\u00A0/g, ' ').replace(/[\u200B\uFEFF]/g, '');
-
-        return pureText;
+        return pureText.replace(/\u00A0/g, ' ').replace(/[\u200B\uFEFF]/g, '');
     }
 });

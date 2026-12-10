@@ -10,6 +10,7 @@
  * HISTORY & HIERARCHY CONTEXT MENU: Pressione prolungata (con drag-and-release) e tasto destro su Indietro,
  * Avanti e Livello Superiore per saltare direttamente a qualsiasi nota nella cronologia o nella gerarchia.
  * Preservazione dello storico Undo/Redo della nota corrente in LRU al ritorno alla Dashboard (goHome).
+ * FEAT LOCAL NOTE SEARCH: Ripristino automatico di AppState.searchCurrentNoteOnly = false e aggiornamento pillole ricerca su goHome() quando nessuna nota resta aperta.
  */
 
 Object.assign(UI, {
@@ -364,6 +365,14 @@ Object.assign(UI, {
 
         AppState.currentNoteId = null;
         AppState.isEditMode = false;
+
+        if (AppState.searchCurrentNoteOnly) {
+            AppState.searchCurrentNoteOnly = false;
+            if (typeof UI.renderTree === 'function') UI.renderTree();
+        }
+        if (typeof SidebarManager !== 'undefined' && SidebarManager.SearchAutocomplete && typeof SidebarManager.SearchAutocomplete.renderPills === 'function') {
+            SidebarManager.SearchAutocomplete.renderPills();
+        }
 
         document.querySelectorAll('.node-content').forEach(el => el.classList.remove('active'));
 

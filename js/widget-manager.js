@@ -10,6 +10,7 @@
  * Sostituzione integrale di stringhe hardcoded con chiavi del dizionario i18n.
  * YOUTUBE FILE PROTOCOL FALLBACK: Gestione dedicata su file:// con proporzioni 16:9, titolo nell'header widget,
  * avviso su hover in basso, selezione altezza (400px/250px) e modifica link video.
+ * BOOKMARK ICON SYNC: Sincronizzazione automatica in mountAll delle icone piene (Icons.bookmarkFilled) per segnalibri con nota.
  */
 
 const LegacyMigrator = {
@@ -396,6 +397,10 @@ const WidgetManager = {
 
         const root = container.id === 'noteContent' ? container : (container.querySelector ? container.querySelector('#noteContent') || container : document);
         
+        if (typeof Editor !== 'undefined' && typeof Editor.syncBookmarkIcons === 'function') {
+            Editor.syncBookmarkIcons(root);
+        }
+
         root.querySelectorAll('.widget-type-video').forEach(wrapper => {
             wrapper.setAttribute('contenteditable', 'false');
             let currentId = wrapper.id;

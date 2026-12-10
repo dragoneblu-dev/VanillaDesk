@@ -5,7 +5,7 @@
  * Aggiornamento Real-time del contenuto/titolo e Cancellazione sicura nel Cestino.
  * Sincronizzazione atomica del titolo nell'header superiore su due righe (Workspace + Nota attiva).
  * Quando selectNote viene chiamata per la nota già aperta (es. tasto Apri su citazione
- * o link interno in-page), non distrugge il DOM ma esegue direttamente lo scroll verso l'elemento target
+ * o link interno in-page, oppure selezione dalla scheda Segnalibri), non distrugge il DOM ma esegue direttamente lo scroll verso l'elemento target
  * garantendo la dis-espansione degli antenati collassati.
  * Controllo mirato tramite regex all'apertura nota (ZWS duplicati o intrappolati tra lettere)
  * per avviare la bonifica dei cuscinetti solo in presenza di reali anomalie.
@@ -16,11 +16,32 @@
  * Normalizzazione degli spazi multipli nel titolo differita su blur per evitare salti del cursore durante la digitazione.
  * Parametrizzazione di UI.deleteNote(noteId) per supportare l'eliminazione diretta dalla sidebar senza cambiare la nota aperta.
  * Transizione storico multi-nota LRU tramite Editor.switchNoteHistory in addNote/selectNote e invalidazione su aggiornamento esterno da disco.
+ * FIX SEARCH CLEAR BUTTON: addNote() nasconde #searchControls anziché #searchClearBtn per non far sparire permanentemente il tasto X.
+ * FIX SEARCH SCOPE PILL SYNC: Aggiornamento delle pillole di ambito ricerca (renderPills) in selectNote() al cambio nota.
  */
 
 Object.assign(UI, {
     updateCurrentNoteTimer: null,
     _lastHighlightedWidget: null,
+
+    _scrollToNoteBookmark: (contentEl) => {
+        if (!contentEl) return;
+        const bookmark = Array.from(contentEl.querySelectorAll('.adv-bookmark-marker'))
+            .find(b => !b.closest('.block-citation')) || contentEl.querySelector('.adv-bookmark-marker');
+        if (!bookmark) return;
+
+        bookmark.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        const icon = bookmark.querySelector('.bookmark-icon');
+        if (icon) {
+            icon.style.transition = 'transform 0.6s, color 0.6s';
+            icon.style.transform = 'scale(1.8)';
+            icon.style.color = 'var(--danger-color)';
+            setTimeout(() => {
+                icon.style.transform = 'none';
+                icon.style.color = '';
+            }, 800);
+        }
+    },
 
     // Sanitizzazione preventiva del titolo: max 255 caratteri, rimozione tag HTML e caratteri invisibili
     sanitizeNoteTitle: (rawTitle, trimConsecutiveSpaces = true) => {
@@ -58,9 +79,11 @@ Object.assign(UI, {
         if (AppState.searchFilter) {
             AppState.searchFilter = "";
             const searchInput = document.getElementById('searchInput');
-            const searchClear = document.getElementById('searchClearBtn');
+            const searchControls = document.getElementById('searchControls');
             if (searchInput) searchInput.value = "";
-            if (searchClear) searchClear.classList.add('hidden');
+            if (searchControls && (!AppState.activePropertyFilters || AppState.activePropertyFilters.length === 0)) {
+                searchControls.classList.add('hidden');
+            }
         }
 
         const sb = document.getElementById('sidebar');
@@ -154,6 +177,9 @@ Object.assign(UI, {
             } else if (scrollToTop) {
                 const scrollArea = document.querySelector('.editor-scroll-content');
                 if (scrollArea) scrollArea.scrollTop = 0;
+                return;
+            } else if (AppState.showBookmarksInTree) {
+                UI._scrollToNoteBookmark(document.getElementById('noteContent'));
                 return;
             }
             return;
@@ -349,6 +375,9 @@ Object.assign(UI, {
         note._oldContent = note.content;
 
         if (typeof UI.renderTree !== 'undefined') UI.renderTree();
+        if (typeof SidebarManager !== 'undefined' && SidebarManager.SearchAutocomplete && typeof SidebarManager.SearchAutocomplete.renderPills === 'function') {
+            SidebarManager.SearchAutocomplete.renderPills();
+        }
         UI.showEditor(true);
 
         const titleInput = document.getElementById('noteTitle');
@@ -611,20 +640,7 @@ Object.assign(UI, {
             setTimeout(() => { AppState.isSwitchingNote = false; UI.updateTOCScrollSpy(); }, 300);
         } else if (AppState.showBookmarksInTree) {
             setTimeout(() => {
-                const bookmark = contentEl.querySelector('.adv-bookmark-marker');
-                if (bookmark) {
-                    bookmark.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                    const icon = bookmark.querySelector('.bookmark-icon');
-                    if (icon) {
-                        icon.style.transition = 'transform 0.6s, color 0.6s';
-                        icon.style.transform = 'scale(1.8)';
-                        icon.style.color = 'var(--danger-color)';
-                        setTimeout(() => { 
-                           icon.style.transform = 'none'; 
-                           icon.style.color = ''; 
-                        }, 800);
-                    }
-                }
+                UI._scrollToNoteBookmark(contentEl);
                 setTimeout(() => { AppState.isSwitchingNote = false; UI.updateTOCScrollSpy(); }, 100);
             }, 150);
         } else {

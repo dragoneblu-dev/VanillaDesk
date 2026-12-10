@@ -5,13 +5,15 @@
  * cronjob globale in background per la notifica dei timer scaduti,
  * gestione resiliente dello Snooze e aggiornamento dinamico della sidebar.
  * Gestione note e commenti sui segnalibri con apertura Drawer dedicato,
- * supporto per a capo nel tooltip dinamico e trasferimento opzionale della vecchia nota
- * su creazione di un nuovo segnalibro nella stessa pagina.
+ * supporto per a capo nel tooltip dinamico e riempimento automatico dell'icona (Icons.bookmarkFilled) se il segnalibro contiene una nota.
+ * Modale stile Esporta con anteprima della nota del segnalibro e 3 opzioni su sostituzione (Copia su nuovo segnalibro, Crea nuova nota, Annulla)
+ * e conferma su eliminazione di un segnalibro commentato.
  * FEAT FULL HEIGHT DRAWER: Layout a tutta altezza (height: 100%, flex: 1) per consentire all'area
  * di testo di occupare l'intero spazio verticale disponibile nel Drawer laterale.
  * FEAT CARET RESUME: Al salvataggio dell'appunto sul segnalibro, il cursore viene riposizionato istantaneamente
  * subito dopo il marker per riprendere la scrittura rapida nell'editor.
  * CLEAN I18N CALLS: Chiamate dirette a I18n.t() senza controlli ternari o stringhe di fallback duplicate.
+ * FIX TREE SYNC ON INSERT: Sincronizzazione immediata di note.content prima di UI.renderTree() in insertBookmark() per aggiornare subito icona nota e simbolo "#" del capitolo.
  */
 
 Object.assign(Editor, {
@@ -34,6 +36,19 @@ Object.assign(Editor, {
         return temp.textContent.replace(/[\u200B\n\r]/g, '').trim().length > 0;
     },
 
+    syncBookmarkIcons: (container = document) => {
+        if (!container || !container.querySelectorAll || typeof Icons === 'undefined') return;
+        container.querySelectorAll('.adv-bookmark-marker').forEach(marker => {
+            const iconSpan = marker.querySelector('.bookmark-icon');
+            if (!iconSpan) return;
+            const hasNote = Editor.hasBookmarkComment(marker);
+            const targetSvg = hasNote ? (Icons.bookmarkFilled || Icons.bookmark) : Icons.bookmark;
+            if (iconSpan.innerHTML !== targetSvg) {
+                iconSpan.innerHTML = targetSvg;
+            }
+        });
+    },
+
     _buildBookmarkTooltip: (htmlContent) => {
         if (!htmlContent) return '';
         const temp = document.createElement('div');
@@ -52,36 +67,103 @@ Object.assign(Editor, {
         return `${safeLines.join('<br>')}`;
     },
 
-    insertBookmark: () => {
+    _openBookmarkNoteModal: ({ title, desc, noteHtml, buttons }) => {
+        const prevOverlay = document.getElementById('bookmarkNoteConfirmOverlay');
+        if (prevOverlay) prevOverlay.remove();
+
+        const safeNoteHtml = typeof Editor.sanitizeMiniText === 'function'
+            ? Editor.sanitizeMiniText(noteHtml)
+            : noteHtml;
+
+        const overlay = document.createElement('div');
+        overlay.id = 'bookmarkNoteConfirmOverlay';
+        overlay.className = 'link-modal-overlay';
+        overlay.style.zIndex = '10002';
+
+        const modalIcon = (typeof Icons !== 'undefined' && (Icons.bookmarkFilled || Icons.bookmark)) || '🔖';
+        const closeIcon = (typeof Icons !== 'undefined' && Icons.close) || '✕';
+
+        overlay.innerHTML = `
+            <div class="link-modal modal-animate" style="width: 580px; max-width: 95vw; max-height: 85vh;">
+                <div class="link-modal-header">
+                    <div class="link-modal-title">
+                        <span style="display:flex; align-items:center; gap:8px;">
+                            <span style="display:inline-flex; color:var(--tx-c4);">${modalIcon}</span>
+                            <span>${UI.escapeHTML(title)}</span>
+                        </span>
+                        <button class="close-modal-btn" id="bkmModalCloseBtn">${closeIcon}</button>
+                    </div>
+                </div>
+                <div class="link-modal-list adv-scroll-container" style="padding: 20px; display:flex; flex-direction:column; gap:12px;">
+                    <div style="font-size:0.88rem; color:var(--text-secondary); line-height:1.45;">
+                        ${UI.escapeHTML(desc)}
+                    </div>
+                    <div class="editor-content adv-scroll-container" style="background:var(--bg-color); border:1px solid var(--border-color); border-radius:6px; padding:12px 14px; max-height:220px; min-height:48px; overflow-y:auto; font-size:0.9rem; line-height:1.5; color:var(--text-primary); width:100%; box-sizing:border-box;">
+                        ${safeNoteHtml}
+                    </div>
+                </div>
+                <div id="bkmModalFooter" style="padding: 15px 20px; border-top: 1px solid var(--border-color); display:flex; justify-content:flex-end; flex-wrap:wrap; gap:10px; background:var(--sidebar-bg); border-radius: 0 0 8px 8px; flex-shrink: 0;"></div>
+            </div>
+        `;
+
+        document.body.appendChild(overlay);
+
+        const cleanup = () => {
+            document.removeEventListener('keydown', onEsc, true);
+            if (overlay.parentNode) overlay.remove();
+        };
+
+        const onEsc = (e) => {
+            if (e.key === 'Escape') {
+                e.preventDefault();
+                e.stopPropagation();
+                cleanup();
+            }
+        };
+        document.addEventListener('keydown', onEsc, true);
+
+        const closeBtn = overlay.querySelector('#bkmModalCloseBtn');
+        if (closeBtn) closeBtn.onclick = cleanup;
+
+        overlay.addEventListener('click', (e) => {
+            if (e.target === overlay) cleanup();
+        });
+
+        const footer = overlay.querySelector('#bkmModalFooter');
+        buttons.forEach(btnDef => {
+            const btn = document.createElement('button');
+            btn.className = btnDef.className || 'btn';
+            if (btnDef.style) btn.style.cssText = btnDef.style;
+            btn.textContent = btnDef.label;
+            btn.onclick = () => {
+                cleanup();
+                if (typeof btnDef.onClick === 'function') btnDef.onClick();
+            };
+            footer.appendChild(btn);
+        });
+    },
+
+    _commitInsertBookmark: (targetRange, existingBookmarks, importExistingComment, oldCommentHTML) => {
         const editor = document.getElementById('noteContent');
         if (!editor) return;
 
-        // Individua eventuali segnalibri già presenti nella pagina
-        const existingBookmarks = Array.from(editor.querySelectorAll('.adv-bookmark-marker'));
-        let oldCommentHTML = '';
-        let hasCommentedExisting = false;
-
-        for (const b of existingBookmarks) {
-            if (Editor.hasBookmarkComment(b)) {
-                hasCommentedExisting = true;
-                oldCommentHTML = Editor.getBookmarkComment(b);
-                break;
+        if (targetRange && document.body.contains(targetRange.startContainer)) {
+            editor.focus({ preventScroll: true });
+            const sel = window.getSelection();
+            if (sel) {
+                sel.removeAllRanges();
+                sel.addRange(targetRange);
             }
+            Editor.savedRange = targetRange.cloneRange();
+        } else {
+            Editor.restoreSelection();
         }
 
-        let importExistingComment = false;
-
-        // Se un segnalibro con note esiste già, usa il dialogo nativo del browser:
-        // OK = importa la vecchia nota nel nuovo segnalibro; Annulla = nuovo segnalibro vuoto
-        if (hasCommentedExisting) {
-            importExistingComment = confirm(I18n.t('bookmarks.confirm_overwrite'));
-        }
-
-        // Ripristina la selezione prima di scattare lo snapshot per non invalidare il range
-        Editor.restoreSelection();
         Editor.saveSnapshot();
 
-        existingBookmarks.forEach(el => el.remove());
+        existingBookmarks.forEach(el => {
+            if (document.body.contains(el)) el.remove();
+        });
 
         const marker = document.createElement('span');
         marker.className = 'adv-bookmark-marker adv-inline-shell';
@@ -92,10 +174,12 @@ Object.assign(Editor, {
         const dateStr = now.toLocaleDateString('it-IT') + ' ' + now.toLocaleTimeString('it-IT', {hour: '2-digit', minute: '2-digit'});
 
         const finalCommentHTML = importExistingComment ? oldCommentHTML : '';
-        marker.innerHTML = `<span class="bookmark-icon">${Icons.bookmark}</span><span class="bookmark-comment-data" style="display:none;">${finalCommentHTML}</span>`;
+        const hasComment = Boolean(importExistingComment && finalCommentHTML);
+        const bookmarkIcon = hasComment ? (Icons.bookmarkFilled || Icons.bookmark) : Icons.bookmark;
+        marker.innerHTML = `<span class="bookmark-icon">${bookmarkIcon}</span><span class="bookmark-comment-data" style="display:none;">${finalCommentHTML}</span>`;
         marker.setAttribute('data-date', dateStr);
 
-        if (importExistingComment && finalCommentHTML) {
+        if (hasComment) {
             const tooltipStr = Editor._buildBookmarkTooltip(finalCommentHTML);
             if (tooltipStr) {
                 marker.setAttribute('data-tooltip', tooltipStr);
@@ -104,7 +188,7 @@ Object.assign(Editor, {
 
         const sel = window.getSelection();
 
-        if (sel.rangeCount > 0) {
+        if (sel && sel.rangeCount > 0) {
             const range = sel.getRangeAt(0);
             range.deleteContents();
             
@@ -130,10 +214,63 @@ Object.assign(Editor, {
             editor.appendChild(marker);
         }
 
+        Editor.syncCurrentNoteFromDOM({ forceDirty: true });
         Store.triggerAutoSave();
         if (typeof UI !== 'undefined' && UI.renderTree) UI.renderTree(); 
 
         Editor.initBookmarkCron();
+    },
+
+    insertBookmark: () => {
+        const editor = document.getElementById('noteContent');
+        if (!editor) return;
+
+        // Ripristina la selezione prima di controllare/salvare il range per la creazione
+        Editor.restoreSelection();
+        const sel = window.getSelection();
+        const savedBookmarkRange = (sel && sel.rangeCount > 0 && editor.contains(sel.anchorNode))
+            ? sel.getRangeAt(0).cloneRange()
+            : null;
+
+        // Individua eventuali segnalibri già presenti nella pagina
+        const existingBookmarks = Array.from(editor.querySelectorAll('.adv-bookmark-marker'));
+        let oldCommentHTML = '';
+        let hasCommentedExisting = false;
+
+        for (const b of existingBookmarks) {
+            if (Editor.hasBookmarkComment(b)) {
+                hasCommentedExisting = true;
+                oldCommentHTML = Editor.getBookmarkComment(b);
+                break;
+            }
+        }
+
+        if (!hasCommentedExisting) {
+            Editor._commitInsertBookmark(savedBookmarkRange, existingBookmarks, false, '');
+            return;
+        }
+
+        Editor._openBookmarkNoteModal({
+            title: I18n.t('bookmarks.modal_replace_title'),
+            desc: I18n.t('bookmarks.modal_replace_desc'),
+            noteHtml: oldCommentHTML,
+            buttons: [
+                {
+                    label: I18n.t('common.cancel'),
+                    className: 'btn'
+                },
+                {
+                    label: I18n.t('bookmarks.modal_btn_new_empty'),
+                    className: 'btn',
+                    onClick: () => Editor._commitInsertBookmark(savedBookmarkRange, existingBookmarks, false, '')
+                },
+                {
+                    label: I18n.t('bookmarks.modal_btn_copy_note'),
+                    className: 'btn btn-primary',
+                    onClick: () => Editor._commitInsertBookmark(savedBookmarkRange, existingBookmarks, true, oldCommentHTML)
+                }
+            ]
+        });
     },
 
     addBookmarkTimer: (id) => {
@@ -378,6 +515,13 @@ Object.assign(Editor, {
         }
         dataSpan.innerHTML = newHTML;
 
+        const iconSpan = marker.querySelector('.bookmark-icon');
+        if (iconSpan && typeof Icons !== 'undefined') {
+            iconSpan.innerHTML = Editor.hasBookmarkComment(marker)
+                ? (Icons.bookmarkFilled || Icons.bookmark)
+                : Icons.bookmark;
+        }
+
         // Imposta o rimuove il tooltip dinamico per l'hover testuale preservando le righe multiple (<br>)
         const tooltipStr = Editor._buildBookmarkTooltip(newHTML);
         if (tooltipStr) {
@@ -406,19 +550,47 @@ Object.assign(Editor, {
     },
 
     deleteBookmark: () => {
-        if (Editor.activeBookmark) {
-            if (Editor.hasBookmarkComment(Editor.activeBookmark)) {
-                if (!confirm(I18n.t('bookmarks.confirm_delete_commented'))) {
-                    return;
-                }
-            }
+        const targetBookmark = Editor.activeBookmark;
+        if (!targetBookmark) {
+            Editor.hideBookmarkMenu();
+            return;
+        }
+
+        const commitDelete = () => {
+            if (!document.body.contains(targetBookmark)) return;
             Editor.saveSnapshot();
-            Editor.activeBookmark.remove();
+            targetBookmark.remove();
             Editor.syncCurrentNoteFromDOM({ forceDirty: true });
             Store.triggerAutoSave();
             if (typeof UI !== 'undefined' && UI.renderTree) UI.renderTree();
+        };
+
+        if (!Editor.hasBookmarkComment(targetBookmark)) {
+            commitDelete();
+            Editor.hideBookmarkMenu();
+            return;
         }
+
+        const noteHtml = Editor.getBookmarkComment(targetBookmark);
         Editor.hideBookmarkMenu();
+
+        Editor._openBookmarkNoteModal({
+            title: I18n.t('bookmarks.modal_delete_title'),
+            desc: I18n.t('bookmarks.modal_delete_desc'),
+            noteHtml,
+            buttons: [
+                {
+                    label: I18n.t('common.cancel'),
+                    className: 'btn'
+                },
+                {
+                    label: I18n.t('bookmarks.btn_delete'),
+                    className: 'btn',
+                    style: 'background:var(--danger-color); border-color:var(--danger-color); color:#fff;',
+                    onClick: commitDelete
+                }
+            ]
+        });
     },
 
     initBookmarkCron: () => {

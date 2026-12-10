@@ -2,7 +2,7 @@
  * image-lightbox.js
  * Sottomodulo di ImageManager.
  * Gestisce il Lightbox modale interno a schermo intero per la visualizzazione delle immagini con Zoom,
- * visualizzazione didascalia, copia negli appunti, download e passaggio rapido all'Editor Canvas.
+ * visualizzazione didascalia, copia negli appunti, download e passaggio rapido all'Editor Canvas (tramite pulsante o doppio click sull'immagine).
  */
 
 Object.assign(ImageManager, {
@@ -98,13 +98,18 @@ Object.assign(ImageManager, {
             applyZoom(zoomLevel === null ? 1 : null);
         };
 
+        const openEditorFromLightbox = (e) => {
+            e.stopPropagation();
+            lb.remove();
+            ImageManager.openAnnotator(img);
+        };
+
         const editBtn = lb.querySelector('#lbEditBtn');
         if (editBtn) {
-            editBtn.onclick = (e) => {
-                e.stopPropagation();
-                lb.remove();
-                ImageManager.openAnnotator(img);
-            };
+            editBtn.onclick = openEditorFromLightbox;
+        }
+        if (hasRef && lbImg) {
+            lbImg.addEventListener('dblclick', openEditorFromLightbox);
         }
 
         const copyBtn = lb.querySelector('#lbCopyBtn');

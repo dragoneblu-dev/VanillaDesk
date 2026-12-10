@@ -4,6 +4,7 @@
  * - Selezione, overlay di ridimensionamento visivo (Drag Handles) con tooltip dimensioni nascosto fino al drag.
  * - Barra contestuale fluttuante per allineamento, apertura Lightbox, descrizione, modifica eventuale link padre ed editing.
  * - Mutua esclusione verso il popover dei link e il tooltip hover, reset della Selection al click e chiusura automatica su selezione estesa.
+ * - Uscita snella da tastiera su immagine selezionata (_placeCaretNearImage) per Frecce, Home, End, Invio, Esc e digitazione.
  * - Copia negli appunti (dual-MIME image/png + text/html), download e rimozione centralizzata (deleteActiveImage).
  * NOTA ARCHITETTURALE: Il Lightbox modale è stato isolato in 'image-lightbox.js'
  * e l'Editor Canvas / Compressione in 'image-editor.js'.
@@ -16,6 +17,29 @@ const ImageManager = {
     dragStartX: 0,
     startWidth: 0,
     dragDirection: '',
+
+    _placeCaretNearImage: (img, before = false) => {
+        const editorEl = document.getElementById('noteContent');
+        const parent = img && img.parentNode;
+        ImageManager.hideResizerOverlay();
+        ImageManager.hideFloatingMenu();
+        if (!parent) return;
+
+        const host = parent.closest ? (parent.closest('[contenteditable="true"]') || editorEl) : editorEl;
+        if (host) host.focus({ preventScroll: true });
+
+        const ref = parent.tagName === 'A' ? parent : img;
+        const sel = window.getSelection();
+        if (!sel) return;
+
+        const range = document.createRange();
+        if (before) range.setStartBefore(ref);
+        else range.setStartAfter(ref);
+        range.collapse(true);
+        sel.removeAllRanges();
+        sel.addRange(range);
+        if (typeof Editor !== 'undefined') Editor.savedRange = range.cloneRange();
+    },
 
     deleteActiveImage: () => {
         if (!ImageManager.activeImage || !document.body.contains(ImageManager.activeImage)) {
@@ -195,16 +219,46 @@ const ImageManager = {
                 }
             }
 
-            if (ImageManager.activeImage && (e.key === 'Delete' || e.key === 'Backspace')) {
+            if (ImageManager.activeImage) {
                 if (document.getElementById('adv-image-editor-modal') || document.getElementById('adv-image-lightbox')) return;
                 if (typeof AppState !== 'undefined' && !AppState.isEditMode) return;
-                if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+                if (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
 
-                e.preventDefault();
-                e.stopPropagation();
-                e.stopImmediatePropagation();
+                if (e.key === 'Delete' || e.key === 'Backspace') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    e.stopImmediatePropagation();
+                    ImageManager.deleteActiveImage();
+                    return;
+                }
 
-                ImageManager.deleteActiveImage();
+                if (e.key === 'Escape') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    e.stopImmediatePropagation();
+                    ImageManager._placeCaretNearImage(ImageManager.activeImage, false);
+                    return;
+                }
+
+                if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+                    if (e.key === 'ArrowLeft' || e.key === 'Home') {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        e.stopImmediatePropagation();
+                        ImageManager._placeCaretNearImage(ImageManager.activeImage, true);
+                        return;
+                    }
+                    if (e.key === 'ArrowRight' || e.key === 'End') {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        e.stopImmediatePropagation();
+                        ImageManager._placeCaretNearImage(ImageManager.activeImage, false);
+                        return;
+                    }
+                    if (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'Enter' || (e.key && e.key.length === 1)) {
+                        ImageManager._placeCaretNearImage(ImageManager.activeImage, e.key === 'ArrowUp');
+                    }
+                }
             }
         });
 

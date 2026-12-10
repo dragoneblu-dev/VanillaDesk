@@ -13,6 +13,8 @@
  * Sincronizzazione automatica dell'indice delle occorrenze di ricerca rispetto alla posizione visibile / cursore.
  * Tracciamento esplicito di storageMode ('fsaa' | 'idb' | 'ram') e idbWorkspaceId.
  * FIX *EMPTY* CHECKBOX: matchesPropertyFilters tratta false come valore vuoto per il filtro *EMPTY*.
+ * FEAT LOCAL NOTE SEARCH: Aggiunto flag searchCurrentNoteOnly con wrap-around circolare in findNext/findPrevious senza salto cross-nota.
+ * FIX SEARCH COUNTER SYNC: Corretto syncHighlightToPosition quando il cursore/scroll è prima del primo match (-/N) ed evitato decremento a -2 in findPrevious().
  */
 
 const AppState = {
@@ -31,6 +33,7 @@ const AppState = {
     
     draggedNoteId: null,
     searchFilter: "",
+    searchCurrentNoteOnly: false,
     multiSearchScope: "paragraph", // 'paragraph' | 'chapter' | 'note'
     activePropertyFilters: [], // Array di { colId, realValue, colName, visualText, colorClass }
     
@@ -243,7 +246,7 @@ const AppState = {
     },
 
     findNext: () => {
-        if (AppState._globalHighlights === 0 && AppState.activePropertyFilters.length === 0) return;
+        if (AppState._globalHighlights === 0 && AppState._totalHighlights === 0 && AppState.activePropertyFilters.length === 0) return;
 
         if (AppState.searchFilter && typeof SidebarManager !== 'undefined' && SidebarManager.SearchHistory) {
             const inputEl = document.getElementById('searchInput');
@@ -254,20 +257,25 @@ const AppState = {
         AppState._currentHighlightIndex++;
         
         if (AppState._currentHighlightIndex >= AppState._totalHighlights) {
-            const nextNoteId = AppState._findNextNoteWithMatches(1);
-            if (nextNoteId && nextNoteId !== AppState.currentNoteId) {
+            if (AppState.searchCurrentNoteOnly && AppState.currentNoteId) {
+                if (AppState._totalHighlights === 0) return;
                 AppState._currentHighlightIndex = 0;
-                UI.selectNote(nextNoteId);
-                return; 
             } else {
-                AppState._currentHighlightIndex = 0;
+                const nextNoteId = AppState._findNextNoteWithMatches(1);
+                if (nextNoteId && nextNoteId !== AppState.currentNoteId) {
+                    AppState._currentHighlightIndex = 0;
+                    UI.selectNote(nextNoteId);
+                    return; 
+                } else {
+                    AppState._currentHighlightIndex = 0;
+                }
             }
         }
         AppState._focusHighlight(AppState._currentHighlightIndex);
     },
 
     findPrevious: () => {
-        if (AppState._globalHighlights === 0 && AppState.activePropertyFilters.length === 0) return;
+        if (AppState._globalHighlights === 0 && AppState._totalHighlights === 0 && AppState.activePropertyFilters.length === 0) return;
 
         if (AppState.searchFilter && typeof SidebarManager !== 'undefined' && SidebarManager.SearchHistory) {
             const inputEl = document.getElementById('searchInput');
@@ -280,18 +288,26 @@ const AppState = {
                 AppState._focusHighlight(AppState._currentHighlightIndex);
                 return;
             }
+            if (AppState._currentHighlightIndex < 0) {
+                AppState._currentHighlightIndex = 0;
+            }
         }
 
         AppState._currentHighlightIndex--;
         
         if (AppState._currentHighlightIndex < 0) {
-            const prevNoteId = AppState._findNextNoteWithMatches(-1);
-            if (prevNoteId && prevNoteId !== AppState.currentNoteId) {
-                AppState._currentHighlightIndex = -1; 
-                UI.selectNote(prevNoteId);
-                return;
-            } else {
+            if (AppState.searchCurrentNoteOnly && AppState.currentNoteId) {
+                if (AppState._totalHighlights === 0) return;
                 AppState._currentHighlightIndex = AppState._totalHighlights - 1;
+            } else {
+                const prevNoteId = AppState._findNextNoteWithMatches(-1);
+                if (prevNoteId && prevNoteId !== AppState.currentNoteId) {
+                    AppState._currentHighlightIndex = -1; 
+                    UI.selectNote(prevNoteId);
+                    return;
+                } else {
+                    AppState._currentHighlightIndex = AppState._totalHighlights - 1;
+                }
             }
         }
         AppState._focusHighlight(AppState._currentHighlightIndex);
@@ -490,7 +506,7 @@ const AppState = {
                     AppState._currentHighlightIndex = foundIdx - 1;
                     AppState._highlightSyncBetween = true;
                     marks.forEach(m => { m.classList.remove('active-highlight'); m.style.backgroundColor = ''; });
-                    if (counterEl) counterEl.innerText = `${foundIdx}/${marks.length}`;
+                    if (counterEl) counterEl.innerText = `${foundIdx > 0 ? foundIdx : '-'}/${marks.length}`;
                 }
                 return;
             }
@@ -523,7 +539,7 @@ const AppState = {
             AppState._currentHighlightIndex = firstIdx - 1;
             AppState._highlightSyncBetween = true;
             marks.forEach(m => { m.classList.remove('active-highlight'); m.style.backgroundColor = ''; });
-            if (counterEl) counterEl.innerText = `${firstIdx}/${marks.length}`;
+            if (counterEl) counterEl.innerText = `${firstIdx > 0 ? firstIdx : '-'}/${marks.length}`;
         }
     },
 
