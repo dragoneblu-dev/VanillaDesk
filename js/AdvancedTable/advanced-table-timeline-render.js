@@ -14,6 +14,7 @@
  * FIX GROUP BY RELATION & LABEL: Risoluzione dei nomi nei raggruppamenti per colonna Relazione tramite AdvancedTable.resolveRelationDetails e visualizzazione del nome colonna attiva sul pulsante Raggruppa.
  * FIX TODAY CIRCLE, SVG MARKERS & UNSCHEDULED DROP: Normalizzazione a mezzanotte di startDate/endDate per il cerchio Oggi su datetime, marker SVG isolati per tabella, calcolo iterativo di firstTask e supporto drop da record non schedulati.
  * FEAT VIEW BUTTON & GROUPING: Pulsante Vista con nome campo selezionato e supporto raggruppamento per multi-select, checkbox, formula, rollup e relation_backlink.
+ * FIX HEADER HOURS & DAY OFFSET: Ripristinate le ore centrali (11, 12, 13) in hourSteps e spostato in alto il numero del giorno per separarlo visivamente dagli orari.
  */
 
 Object.assign(AdvancedTimeline, {
@@ -578,10 +579,10 @@ Object.assign(AdvancedTimeline, {
         
         let hourSteps = [];
         if (dateCol.type === 'datetime') {
-            if (colWidth >= 600) hourSteps = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23];
-            else if (colWidth >= 300) hourSteps = [2, 4, 6, 8, 10, 14, 16, 18, 20, 22]; 
-            else if (colWidth >= 150) hourSteps = [3, 6, 9, 15, 18, 21];
-            else if (colWidth >= 80) hourSteps = [6, 18]; 
+            if (colWidth >= 600) hourSteps = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23];
+            else if (colWidth >= 300) hourSteps = [2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22]; 
+            else if (colWidth >= 150) hourSteps = [3, 6, 9, 12, 15, 18, 21];
+            else if (colWidth >= 80) hourSteps = [6, 12, 18]; 
         }
 
         const todayTimestamp = new Date().setHours(0,0,0,0);
@@ -608,7 +609,7 @@ Object.assign(AdvancedTimeline, {
                 if (hourSteps.length > 0) {
                     hourSteps.forEach(h => {
                         const leftPct = (h / 24) * 100;
-                        subLabels += `<span style="position:absolute; left:${leftPct}%; transform:translateX(-50%); font-size:0.55rem; color:var(--text-secondary); opacity:0.7; bottom:2px;">${String(h).padStart(2,'0')}</span>`;
+                        subLabels += `<span style="position:absolute; left:${leftPct}%; transform:translateX(-50%); font-size:0.55rem; color:var(--text-secondary); opacity:0.7; bottom:1px; line-height:1;">${String(h).padStart(2,'0')}</span>`;
                     });
                 }
 
@@ -620,13 +621,18 @@ Object.assign(AdvancedTimeline, {
                     showDayNumber = (d === 1 || d % 5 === 0);
                 }
 
+                const hasHours = hourSteps.length > 0;
                 const dayText = showDayNumber ? currDate.getDate() : '';
                 const dayStr = isToday && colWidth >= 16 
-                    ? `<span style="background:var(--accent-color); color:var(--accent-color-tx); border-radius:50%; width:20px; height:20px; display:inline-flex; align-items:center; justify-content:center; margin-top:2px;">${currDate.getDate()}</span>` 
-                    : `<div style="padding-top:2px; font-size:${colWidth < 20 ? '0.65rem' : '0.75rem'};">${dayText}</div>`;
+                    ? `<span style="background:var(--accent-color); color:var(--accent-color-tx); border-radius:50%; width:${hasHours ? 16 : 20}px; height:${hasHours ? 16 : 20}px; font-size:${hasHours ? '0.7rem' : 'inherit'}; display:inline-flex; align-items:center; justify-content:center; margin-top:${hasHours ? 0 : 2}px;">${currDate.getDate()}</span>` 
+                    : `<div style="padding-top:${hasHours ? 0 : 2}px; font-size:${colWidth < 20 ? '0.65rem' : (hasHours ? '0.72rem' : '0.75rem')}; line-height:${hasHours ? '1.1' : 'inherit'};">${dayText}</div>`;
+
+                const dayLabelWrapperStyle = hasHours
+                    ? `position:absolute; top:1px; left:50%; transform:translateX(-50%); font-weight:${isWeekend ? 'normal' : 'bold'}; color:${isToday ? 'var(--accent-color)' : 'var(--text-primary)'}; display:flex; justify-content:center;`
+                    : `font-weight:${isWeekend ? 'normal' : 'bold'}; color:${isToday ? 'var(--accent-color)' : 'var(--text-primary)'}; display:flex; justify-content:center;`;
 
                 headerDays += `<div class="adv-timeline-day-block" style="width:${colWidth}px; background:transparent; border-right:1px solid var(--border-color); position:relative;">
-                                    <div style="font-weight:${isWeekend ? 'normal' : 'bold'}; color:${isToday ? 'var(--accent-color)' : 'var(--text-primary)'}; display:flex; justify-content:center;">${dayStr}</div>
+                                    <div style="${dayLabelWrapperStyle}">${dayStr}</div>
                                     ${subLabels}
                                </div>`;
                 currDate.setDate(currDate.getDate() + 1);

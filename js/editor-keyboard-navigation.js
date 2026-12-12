@@ -16,6 +16,7 @@
  * Selezione verticale riga per riga tramite raycast geometrico.
  * Rimozione di 4 spazi con Shift+Tab anche quando gli spazi iniziali si trovano dentro tag inline di formattazione.
  * Esclusione delle tabelle Database (.adv-table) dalla navigazione matriciale delle Tabelle Semplici.
+ * FIX COLUMNS FORMAT ESCAPE: Verifica anche media/blocchi successivi in handleFormatEscape prima di uscire, gestisce ArrowDown dall'ultima riga (incluse immagini a offset 0) e sposta tra .col-box in ordine di lettura entrando nel primo nodo editabile (incluse liste).
  */
 
 Object.assign(Editor, {
@@ -1005,15 +1006,17 @@ Object.assign(Editor, {
                 return;
             }
 
-            if ((container.nodeType === Node.TEXT_NODE && offset === container.length) ||
-                (container.nodeType !== Node.TEXT_NODE && offset === container.childNodes.length)) {
-                
-                let editableArea = container.nodeType === Node.TEXT_NODE ? container.parentNode.closest('.widget-editable-area') : container.closest('.widget-editable-area');
-                
-                if (editableArea && !editableArea.closest('.adv-inline-shell, .adv-copy-snippet')) {
+            let editableArea = parentEl ? parentEl.closest('.widget-editable-area') : null;
+            if (editableArea && !editableArea.closest('.adv-inline-shell, .adv-copy-snippet')) {
+                const isAtContainerEdge = (container.nodeType === Node.TEXT_NODE && offset === container.length) ||
+                    (container.nodeType !== Node.TEXT_NODE && offset === container.childNodes.length);
+
+                let shouldEscape = false;
+
+                if (isAtContainerEdge) {
                     const walker = document.createTreeWalker(editableArea, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, null, false);
-                    walker.currentNode = container.nodeType === Node.TEXT_NODE ? container : container.childNodes[offset-1] || container;
-                    
+                    walker.currentNode = container.nodeType === Node.TEXT_NODE ? container : container.childNodes[offset - 1] || container;
+
                     let isAtVeryEnd = true;
                     let nextNode;
                     while ((nextNode = walker.nextNode())) {
@@ -1021,25 +1024,69 @@ Object.assign(Editor, {
                             isAtVeryEnd = false;
                             break;
                         }
+                        if (nextNode.nodeType === Node.ELEMENT_NODE && (
+                            nextNode.matches('img, audio, video, iframe, .adv-inline-shell') ||
+                            ['P', 'DIV', 'LI', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE'].includes(nextNode.tagName)
+                        )) {
+                            isAtVeryEnd = false;
+                            break;
+                        }
                     }
+                    shouldEscape = isAtVeryEnd;
+                } else if (e.key === 'ArrowDown' && editableArea.classList.contains('col-box') && typeof sel.modify === 'function') {
+                    // Verifica se ArrowDown uscirebbe da editableArea (es. cursore prima di un'immagine a offset 0)
+                    const origRange = range.cloneRange();
+                    sel.modify('move', 'forward', 'line');
+                    const movedRange = sel.rangeCount > 0 ? sel.getRangeAt(0) : null;
+                    const movedNode = movedRange ? movedRange.startContainer : null;
+                    const stillInArea = movedNode && editableArea.contains(movedNode.nodeType === 3 ? movedNode.parentNode : movedNode);
+                    const hasMoved = movedRange && (movedNode !== container || movedRange.startOffset !== offset);
+                    sel.removeAllRanges();
+                    sel.addRange(origRange);
 
-                    if (isAtVeryEnd) {
-                        const widgetShell = editableArea.closest('.adv-widget-shell');
-                        if (widgetShell && !widgetShell.classList.contains('adv-inline-shell')) {
+                    if (!stillInArea || !hasMoved) {
+                        shouldEscape = true;
+                    }
+                }
+
+                if (shouldEscape) {
+                    if (editableArea.classList.contains('col-box')) {
+                        const nextColBox = editableArea.nextElementSibling;
+                        if (nextColBox && nextColBox.classList && nextColBox.classList.contains('col-box')) {
                             e.preventDefault();
-                            let targetP = widgetShell.nextElementSibling;
-                            if (!targetP || (targetP.tagName !== 'P' && targetP.tagName !== 'DIV')) {
-                                targetP = document.createElement('p');
-                                targetP.innerHTML = '<br>';
-                                widgetShell.parentNode.insertBefore(targetP, widgetShell.nextSibling);
+                            let nextTarget = nextColBox.firstElementChild || nextColBox;
+                            if (nextTarget.tagName === 'UL' || nextTarget.tagName === 'OL') {
+                                const firstLi = nextTarget.querySelector('li');
+                                if (firstLi) {
+                                    nextTarget = firstLi.classList.contains('adv-checklist-item')
+                                        ? (firstLi.querySelector('.checklist-text') || firstLi)
+                                        : firstLi;
+                                }
                             }
-                            const newRange = document.createRange();
-                            newRange.setStart(targetP, 0);
-                            newRange.collapse(true);
+                            const colRange = document.createRange();
+                            colRange.selectNodeContents(nextTarget);
+                            colRange.collapse(true);
                             sel.removeAllRanges();
-                            sel.addRange(newRange);
+                            sel.addRange(colRange);
                             return;
                         }
+                    }
+
+                    const widgetShell = editableArea.closest('.adv-widget-shell');
+                    if (widgetShell && !widgetShell.classList.contains('adv-inline-shell')) {
+                        e.preventDefault();
+                        let targetP = widgetShell.nextElementSibling;
+                        if (!targetP || (targetP.tagName !== 'P' && targetP.tagName !== 'DIV')) {
+                            targetP = document.createElement('p');
+                            targetP.innerHTML = '<br>';
+                            widgetShell.parentNode.insertBefore(targetP, widgetShell.nextSibling);
+                        }
+                        const newRange = document.createRange();
+                        newRange.setStart(targetP, 0);
+                        newRange.collapse(true);
+                        sel.removeAllRanges();
+                        sel.addRange(newRange);
+                        return;
                     }
                 }
             }

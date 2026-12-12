@@ -9,8 +9,8 @@
  * - Normalizzazione dei blocchi vuoti (_normalizeEmptyBlocks), con conversione dei blocchi con <br> multipli in <p><br></p> e bonifica dei <br> orfani a livello root.
  * - Minificazione e serializzazione protetta per il salvataggio (minifyHTMLForStorage, getCleanHTML, sanitizeContent).
  * - Gestione evidenziazioni di ricerca prima e dopo il salvataggio (applyHighlight, cleanHighlightsBeforeSave)
- *   con supporto a termini multipli separati da ';' (evidenziati ciclicamente con hl-c5..hl-c10), stringhe letterali tra doppie virgolette
- *   e filtraggio coerente per ambito (Stesso paragrafo, Stesso capitolo, Tutta la nota).
+ *   con supporto a termini multipli (evidenziati ciclicamente con hl-c5..hl-c10), stringhe letterali tra doppie virgolette
+ *   e filtraggio coerente con sidebar/anteprima per ambito (Stesso paragrafo con tutela <li> genitori ed esclusione nodi nascosti anche in Fase 2, Stesso capitolo tramite _collectChapterSections, Tutta la nota).
  * - Scansione e supporto per match cross-node su qualsiasi termine separato da tag inline (es. "<b>Van</b>illa" o "ciao <b>bello</b>"),
  *   escludendo blocchi di codice, diari e snippet riservati (.snippet-masked) da <mark>.
  * - Pulizia centralizzata cache in RAM (cleanOrphanedCaches).
@@ -653,61 +653,50 @@ Object.assign(Editor, {
 
             if (activeScope === 'paragraph') {
                 const leafSelector = 'p, li, h1, h2, h3, h4, h5, h6, blockquote, tr, pre, div';
+                const blockBoundarySelector = 'p, li, h1, h2, h3, h4, h5, h6, blockquote, tr, pre';
                 const allCandidates = Array.from(root.querySelectorAll(leafSelector));
                 const leafBlocks = allCandidates.filter(b => {
                     if (b.id === 'noteContent') return false;
                     if (isExcludedFromHighlight(b)) return false;
-                    if (b.tagName === 'TR') return true;
-                    return !b.querySelector('p, li, h1, h2, h3, h4, h5, h6, blockquote, tr, pre');
+                    if (b.tagName === 'TR' || b.tagName === 'LI') return true;
+                    return !b.querySelector(blockBoundarySelector);
                 });
 
                 leafBlocks.forEach(b => {
-                    const txt = (b.textContent || '').replace(/\u00A0/g, ' ').toLowerCase();
+                    const ownTextNodes = [];
+                    const parts = [];
+                    let prevCell = null;
+                    const w = document.createTreeWalker(b, NodeFilter.SHOW_TEXT, null, false);
+                    let tn;
+                    while ((tn = w.nextNode())) {
+                        const pNode = tn.parentNode;
+                        if (isExcludedFromHighlight(pNode)) continue;
+                        if (b.tagName === 'TR') {
+                            if (pNode && pNode.closest && pNode.closest('tr') !== b) continue;
+                            const cell = pNode && pNode.closest ? pNode.closest('td, th') : null;
+                            if (prevCell && cell !== prevCell) parts.push(' ');
+                            prevCell = cell;
+                        } else if (pNode && pNode.closest) {
+                            const nearestBoundary = pNode.closest(blockBoundarySelector);
+                            if (nearestBoundary && nearestBoundary !== b) continue;
+                        }
+                        ownTextNodes.push(tn);
+                        parts.push(tn.nodeValue || '');
+                    }
+
+                    if (ownTextNodes.length === 0) return;
+                    const txt = parts.join('').replace(/\u00A0/g, ' ').toLowerCase();
                     if (lowerTerms.every(lt => txt.includes(lt))) {
                         allowedBlocksSet.add(b);
-                        const w = document.createTreeWalker(b, NodeFilter.SHOW_TEXT, null, false);
-                        let tn;
-                        while ((tn = w.nextNode())) allowedTextNodesSet.add(tn);
+                        ownTextNodes.forEach(tn => allowedTextNodesSet.add(tn));
                     }
                 });
             } else if (activeScope === 'chapter') {
-                const blocks = Array.from(root.children);
                 const noteTitleEl = document.getElementById('noteTitle');
                 const noteTitleLower = (noteTitleEl && noteTitleEl.value ? noteTitleEl.value : '').replace(/\u00A0/g, ' ').toLowerCase();
-
-                // Raccolta sezioni capitolo con inclusione del titolo di sezione
-                const sections = [{ level: 0, titleText: noteTitleLower, nodes: [], text: noteTitleLower }];
-                const activeStack = [sections[0]];
-
-                blocks.forEach(el => {
-                    const m = el.tagName ? el.tagName.match(/^H([1-6])$/i) : null;
-                    const elText = (el.textContent || '').replace(/\u00A0/g, ' ').toLowerCase();
-                    if (m) {
-                        const lvl = parseInt(m[1], 10);
-                        while (activeStack.length > 1 && activeStack[activeStack.length - 1].level >= lvl) {
-                            activeStack.pop();
-                        }
-                        const sec = { level: lvl, nodes: [el], text: elText };
-                        sections.push(sec);
-                        activeStack.push(sec);
-                        // Propaga il testo dell'intestazione anche ai capitoli superiori ancora aperti (es. H1 contiene H2)
-                        for (let s = 1; s < activeStack.length - 1; s++) {
-                            activeStack[s].nodes.push(el);
-                            activeStack[s].text += ' ' + elText;
-                        }
-                    } else {
-                        // Se il blocco è prima di qualsiasi intestazione (solo activeStack[0]), entra nella testata
-                        if (activeStack.length === 1) {
-                            activeStack[0].nodes.push(el);
-                            activeStack[0].text += ' ' + elText;
-                        } else {
-                            for (let s = 1; s < activeStack.length; s++) {
-                                activeStack[s].nodes.push(el);
-                                activeStack[s].text += ' ' + elText;
-                            }
-                        }
-                    }
-                });
+                const sections = (typeof UI !== 'undefined' && typeof UI._collectChapterSections === 'function')
+                    ? UI._collectChapterSections(Array.from(root.children), noteTitleLower)
+                    : [{ level: 0, nodes: Array.from(root.children), text: noteTitleLower + ' ' + (root.textContent || '').replace(/\u00A0/g, ' ').toLowerCase() }];
 
                 sections.forEach(sec => {
                     if (lowerTerms.every(lt => sec.text.includes(lt))) {
@@ -799,7 +788,7 @@ Object.assign(Editor, {
 
                     while ((tNode = blockWalker.nextNode())) {
                         const pNode = tNode.parentNode;
-                        if (pNode && isExcludedFromHighlight(pNode)) {
+                        if ((pNode && isExcludedFromHighlight(pNode)) || (allowedTextNodesSet && !allowedTextNodesSet.has(tNode))) {
                             fullTextParts.push('\uFFFC');
                             currOffset += 1;
                             continue;

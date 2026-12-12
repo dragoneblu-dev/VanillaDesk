@@ -2,9 +2,13 @@
  * ColumnManager.js
  * Modulo per il Widget Testo a Colonne (Continua vs Indipendenti)
  * Soddisfa i requisiti: Ridimensionamento a passi del 5%.
- * FIX INSERIMENTO: Sostituzione netta delle righe vuote per impedire la corruzione del DOM (Nesting p > div).
+ * FIX INSERIMENTO: Sostituzione netta delle righe vuote per impedire la corruzione del DOM (Nesting p > div) e barriera anti-annidamento in altri widget.
  * FEAT UX: Aggiunto Tooltip dinamico che segue il mouse durante il resize per indicare le percentuali delle colonne.
  * FEAT DRAG HANDLE & PARITY: Aggiunta maniglia di selezione e spostamento (drag & drop) conforme a tutti gli altri widget.
+ * FEAT PROGRAMMATIC HELPERS: Aggiunti createFromContents, syncStateFromDOM e insertColumnAt per creazione/espansione colonne da Drag & Drop.
+ * FIX SETCOLUMNS REDUCTION: Sincronizzazione dal DOM vivo, eliminazione prioritaria delle colonne vuote (spazi/a capo) e accodamento dell'ultima colonna alla precedente se tutte piene, con snapshot Undo.
+ * FIX MEDIA HYDRATION & STORAGE SANITIZATION: Richiamo a Editor.hydrateMedia in render() per risolvere il mancato caricamento immagini al primo open workspace, sanitizzazione di state.contents (rimozione blob:/broken/search-highlight) e unwrap pulito in destroyAndUnwrap.
+ * FIX RESIZE UNDO/REDO & ZERO-DELTA: Snapshot pre-resize catturato in startResize e registrato in undoStack prima di applicare le nuove larghezze in handleMouseUp; ripristino immediato alle larghezze iniziali se snappedDelta torna a 0.
  */
 
 const ColumnManager = {
@@ -27,6 +31,138 @@ const ColumnManager = {
         AppState.databases[trueId] = state;
     },
 
+    _isColumnContentEmpty: (html) => {
+        if (!html || typeof html !== 'string') return true;
+        const tmp = document.createElement('div');
+        tmp.innerHTML = html;
+        const text = (tmp.textContent || '').replace(/[\u200B\uFEFF\u00A0\s\r\n]/g, '');
+        if (text.length > 0) return false;
+        if (tmp.querySelector('img, audio, video, iframe, input, svg, table, hr, .adv-inline-shell, .adv-widget-shell')) {
+            return false;
+        }
+        return true;
+    },
+
+    _sanitizeColumnHTMLForStorage: (html) => {
+        if (!html || typeof html !== 'string') return html || '';
+        const needsClean = html.includes('data-image-ref') ||
+                           html.includes('data-audio-ref') ||
+                           html.includes('broken-image') ||
+                           html.includes('data-broken') ||
+                           html.includes('search-highlight') ||
+                           html.includes('blob:');
+        if (!needsClean) return html;
+
+        const tmp = document.createElement('div');
+        tmp.innerHTML = html;
+
+        tmp.querySelectorAll('img[data-image-ref]').forEach(img => {
+            img.removeAttribute('src');
+            img.classList.remove('broken-image');
+            img.removeAttribute('data-broken');
+        });
+        tmp.querySelectorAll('audio[data-audio-ref]').forEach(aud => {
+            aud.removeAttribute('src');
+        });
+
+        if (html.includes('search-highlight') && typeof Editor !== 'undefined' && typeof Editor.stripTransientArtifacts === 'function') {
+            Editor.stripTransientArtifacts(tmp, { removeSearchHighlights: true, removeMarkedShadows: false });
+        }
+
+        return tmp.innerHTML;
+    },
+
+    _mergeColumnFragments: (fragments) => {
+        const nonEmpty = (fragments || []).filter(f => !ColumnManager._isColumnContentEmpty(f));
+        if (nonEmpty.length === 0) return '<p><br></p>';
+
+        const blockBoundaryStartRegex = /^\s*<(p|ul|ol|h[1-6]|blockquote|div|table|hr)\b/i;
+        const blockBoundaryEndRegex = /<\/(p|ul|ol|h[1-6]|blockquote|div|table)>\s*$/i;
+
+        let merged = nonEmpty[0];
+        for (let i = 1; i < nonEmpty.length; i++) {
+            const nextHtml = nonEmpty[i];
+            if (blockBoundaryEndRegex.test(merged) || blockBoundaryStartRegex.test(nextHtml)) {
+                merged += nextHtml;
+            } else {
+                merged += '<br>' + nextHtml;
+            }
+        }
+        return merged;
+    },
+
+    createFromContents: (contents, mode = 'independent') => {
+        const id = 'adv_cols_' + Store.generateId();
+        const safeContents = Array.isArray(contents) && contents.length > 0
+            ? contents.map(c => ColumnManager._sanitizeColumnHTMLForStorage(c))
+            : ['<p><br></p>', '<p><br></p>'];
+        const count = safeContents.length;
+        const state = {
+            columns: count,
+            mode: mode,
+            contents: safeContents,
+            widths: Array(count).fill(100 / count)
+        };
+        ColumnManager.setState(id, state);
+
+        let wrapper;
+        if (typeof WidgetManager !== 'undefined') {
+            wrapper = WidgetManager.createShell('columns', id);
+        } else {
+            wrapper = document.createElement('div');
+            wrapper.className = 'adv-widget-shell widget-type-columns';
+            wrapper.id = id;
+            wrapper.contentEditable = "false";
+            wrapper.setAttribute('data-widget-type', 'columns');
+        }
+        return { id, wrapper };
+    },
+
+    syncStateFromDOM: (id) => {
+        const wrapper = document.getElementById(id);
+        if (!wrapper) return;
+        const state = ColumnManager.getState(id);
+        if (!state) return;
+
+        const existingWrap = wrapper.querySelector('.adv-columns-container-wrap');
+        if (!existingWrap) return;
+
+        if (state.mode === 'independent') {
+            const boxes = existingWrap.querySelectorAll('.col-box');
+            if (boxes.length > 0) {
+                state.contents = Array.from(boxes).map(b => ColumnManager._sanitizeColumnHTMLForStorage(b.innerHTML));
+            }
+        } else {
+            const cont = existingWrap.querySelector('.adv-columns-continuous');
+            if (cont) state.contents = [ColumnManager._sanitizeColumnHTMLForStorage(cont.innerHTML)];
+        }
+        ColumnManager.setState(id, state);
+    },
+
+    insertColumnAt: (id, insertIdx, htmlContent) => {
+        const wrapper = document.getElementById(id);
+        const state = ColumnManager.getState(id);
+        if (!wrapper || !state || state.mode !== 'independent' || state.columns >= 3) return false;
+
+        ColumnManager.syncStateFromDOM(id);
+
+        const contents = Array.isArray(state.contents) ? [...state.contents] : [];
+        const safeIdx = Math.max(0, Math.min(contents.length, insertIdx));
+        contents.splice(safeIdx, 0, ColumnManager._sanitizeColumnHTMLForStorage(htmlContent || '<p><br></p>'));
+
+        state.columns = contents.length;
+        state.contents = contents;
+        state.widths = Array(state.columns).fill(100 / state.columns);
+
+        ColumnManager.setState(id, state);
+
+        const body = wrapper.querySelector('.widget-body');
+        if (body) body.innerHTML = '';
+
+        ColumnManager.render(id);
+        return true;
+    },
+
     onDragStart: (e, id) => {
         if (!AppState.isEditMode) return;
         AppState.draggedBlockId = id;
@@ -43,21 +179,29 @@ const ColumnManager = {
 
     insert: () => {
         if (!AppState.isEditMode) return;
-        Editor.saveSnapshot();
         Editor.restoreSelection();
         UI.Menu.closeAll(true);
 
         const selection = window.getSelection();
         if (!selection.rangeCount) return;
 
-        const id = 'adv_cols_' + Store.generateId();
         const range = selection.getRangeAt(0);
+        let checkNode = range.commonAncestorContainer;
+        if (checkNode && checkNode.nodeType === 3) checkNode = checkNode.parentNode;
+
+        if (checkNode && checkNode.closest && checkNode.closest('.widget-type-columns, .simple-table-wrapper, pre.code-content, .adv-widget-shell')) {
+            alert(I18n.t('format_blocks.alert_columns_barrier'));
+            return;
+        }
+
+        Editor.saveSnapshot();
+        const id = 'adv_cols_' + Store.generateId();
 
         let selectedHTML = '';
         if (!selection.isCollapsed) {
             const tempDiv = document.createElement('div');
             tempDiv.appendChild(range.cloneContents());
-            selectedHTML = tempDiv.innerHTML.trim();
+            selectedHTML = ColumnManager._sanitizeColumnHTMLForStorage(tempDiv.innerHTML.trim());
         }
 
         let state;
@@ -157,12 +301,14 @@ const ColumnManager = {
             if (state.mode === 'independent') {
                 const boxes = existingWrap.querySelectorAll('.col-box');
                 if (boxes.length > 0) {
-                    state.contents = Array.from(boxes).map(b => b.innerHTML);
+                    state.contents = Array.from(boxes).map(b => ColumnManager._sanitizeColumnHTMLForStorage(b.innerHTML));
                 }
             } else {
                 const cont = existingWrap.querySelector('.adv-columns-continuous');
-                if (cont) state.contents = [cont.innerHTML];
+                if (cont) state.contents = [ColumnManager._sanitizeColumnHTMLForStorage(cont.innerHTML)];
             }
+        } else if (Array.isArray(state.contents)) {
+            state.contents = state.contents.map(c => ColumnManager._sanitizeColumnHTMLForStorage(c));
         }
 
         if (typeof WidgetManager !== 'undefined') {
@@ -217,16 +363,23 @@ const ColumnManager = {
             </div>
         `;
 
+        // Idratazione immediata dei media (immagini e audio) dentro i nuovi nodi DOM delle colonne
+        if (typeof Editor !== 'undefined' && typeof Editor.hydrateMedia === 'function') {
+            Editor.hydrateMedia(bodyContainer);
+        }
+
         if (isEdit) {
             bodyContainer.querySelectorAll('.widget-editable-area').forEach(el => {
                 el.addEventListener('input', () => {
-                    if (state.mode === 'independent') {
+                    const curState = ColumnManager.getState(id);
+                    if (!curState) return;
+                    if (curState.mode === 'independent') {
                         const boxes = bodyContainer.querySelectorAll('.col-box');
-                        state.contents = Array.from(boxes).map(b => b.innerHTML);
+                        curState.contents = Array.from(boxes).map(b => ColumnManager._sanitizeColumnHTMLForStorage(b.innerHTML));
                     } else {
-                        state.contents = [el.innerHTML];
+                        curState.contents = [ColumnManager._sanitizeColumnHTMLForStorage(el.innerHTML)];
                     }
-                    ColumnManager.setState(id, state);
+                    ColumnManager.setState(id, curState);
                 });
             });
         }
@@ -259,10 +412,31 @@ const ColumnManager = {
 
     setColumns: (id, count) => {
         const state = ColumnManager.getState(id);
-        
-        if (state.mode === 'independent' && state.contents && state.contents.length > count) {
-            const extraContent = state.contents.splice(count).join('<br>');
-            state.contents[count - 1] += '<br>' + extraContent;
+        if (!state) return;
+
+        if (typeof Editor !== 'undefined') Editor.saveSnapshot();
+        ColumnManager.syncStateFromDOM(id);
+
+        if (state.mode === 'independent' && Array.isArray(state.contents) && state.contents.length > count) {
+            const contents = [...state.contents];
+
+            // 1. Elimina prioritariamente le colonne vuote (o con soli spazi/a capo)
+            while (contents.length > count) {
+                const emptyIdx = contents.findIndex(c => ColumnManager._isColumnContentEmpty(c));
+                if (emptyIdx === -1) break;
+                contents.splice(emptyIdx, 1);
+            }
+
+            // 2. Se nessuna colonna residua è vuota, sposta il contenuto dell'ultima colonna in fondo alla precedente
+            while (contents.length > count) {
+                const extraHtml = contents.pop();
+                if (!ColumnManager._isColumnContentEmpty(extraHtml)) {
+                    const targetIdx = contents.length - 1;
+                    contents[targetIdx] = ColumnManager._mergeColumnFragments([contents[targetIdx], extraHtml]);
+                }
+            }
+
+            state.contents = contents;
         }
 
         state.columns = count;
@@ -270,6 +444,11 @@ const ColumnManager = {
         state.widths = Array(count).fill(fraction);
 
         ColumnManager.setState(id, state);
+
+        const wrapper = document.getElementById(id);
+        const body = wrapper ? wrapper.querySelector('.widget-body') : null;
+        if (body) body.innerHTML = '';
+
         ColumnManager.render(id);
         Store.triggerAutoSave();
         UI.Menu.closeAll(true);
@@ -277,10 +456,13 @@ const ColumnManager = {
 
     setMode: (id, mode) => {
         const state = ColumnManager.getState(id);
-        if (state.mode === mode) return;
+        if (!state || state.mode === mode) return;
+
+        if (typeof Editor !== 'undefined') Editor.saveSnapshot();
+        ColumnManager.syncStateFromDOM(id);
 
         if (mode === 'continuous') {
-            if (state.contents) state.contents = [state.contents.join('<br>')];
+            if (state.contents) state.contents = [ColumnManager._mergeColumnFragments(state.contents)];
         } else {
             const mainContent = (state.contents && state.contents[0]) ? state.contents[0] : '<p><br></p>';
             state.contents = [mainContent];
@@ -292,6 +474,11 @@ const ColumnManager = {
         
         state.mode = mode;
         ColumnManager.setState(id, state);
+
+        const wrapper = document.getElementById(id);
+        const body = wrapper ? wrapper.querySelector('.widget-body') : null;
+        if (body) body.innerHTML = '';
+
         ColumnManager.render(id);
         Store.triggerAutoSave();
         UI.Menu.closeAll(true);
@@ -300,6 +487,12 @@ const ColumnManager = {
     startResize: (e, id, colIdx) => {
         e.preventDefault();
         e.stopPropagation();
+
+        ColumnManager.syncStateFromDOM(id);
+        const editorEl = document.getElementById('noteContent');
+        const preResizeSnapshot = (typeof Editor !== 'undefined' && typeof Editor._buildHistorySnapshot === 'function' && editorEl)
+            ? Editor._buildHistorySnapshot(editorEl)
+            : null;
 
         const wrapper = document.getElementById(id);
         const grid = wrapper.querySelector('.adv-columns-independent');
@@ -336,7 +529,9 @@ const ColumnManager = {
             state: JSON.parse(JSON.stringify(state)),
             grid: grid,
             resizer: e.target,
-            tooltip: tooltip
+            tooltip: tooltip,
+            lastSnappedDelta: 0,
+            preResizeSnapshot: preResizeSnapshot
         };
 
         e.target.classList.add('resizing');
@@ -359,7 +554,25 @@ const ColumnManager = {
             data.tooltip.style.top = e.clientY + 'px';
         }
 
-        if (snappedDelta === 0) return;
+        if (snappedDelta === data.lastSnappedDelta) return;
+
+        if (snappedDelta === 0) {
+            data.lastSnappedDelta = 0;
+            data.grid.style.gridTemplateColumns = data.state.widths.map(w => w + '%').join(' ');
+
+            let cumulative = 0;
+            data.grid.querySelectorAll('.col-resizer').forEach((resizer, i) => {
+                cumulative += data.state.widths[i];
+                resizer.style.left = `${cumulative}%`;
+            });
+
+            if (data.tooltip) {
+                data.tooltip.innerText = `Col ${colIdxPrefix(data.colIdx)}: ${Math.round(data.state.widths[data.colIdx])}% | Col ${colIdxPrefix(data.colIdx + 1)}: ${Math.round(data.state.widths[data.colIdx + 1])}%`;
+            }
+
+            data.currentNewWidths = null;
+            return;
+        }
 
         const originalLeft = data.state.widths[data.colIdx];
         const originalRight = data.state.widths[data.colIdx + 1];
@@ -382,9 +595,10 @@ const ColumnManager = {
 
             // Aggiorna il testo del tooltip con le nuove percentuali
             if (data.tooltip) {
-                data.tooltip.innerText = `Col ${data.colIdx + 1}: ${Math.round(newLeft)}% | Col ${data.colIdx + 2}: ${Math.round(newRight)}%`;
+                data.tooltip.innerText = `Col ${colIdxPrefix(data.colIdx)}: ${Math.round(newLeft)}% | Col ${colIdxPrefix(data.colIdx + 1)}: ${Math.round(newRight)}%`;
             }
 
+            data.lastSnappedDelta = snappedDelta;
             data.currentNewWidths = tempWidths;
         }
     },
@@ -403,10 +617,26 @@ const ColumnManager = {
         }
 
         if (data.currentNewWidths) {
+            // Registra lo snapshot PRE-resize su undoStack prima di applicare le nuove larghezze
+            if (data.preResizeSnapshot && typeof Editor !== 'undefined' && Array.isArray(Editor.undoStack)) {
+                const cleanRegex = /<span id="history-undo-marker-temp"[^>]*><\/span>/gi;
+                const cleanNew = data.preResizeSnapshot.replace(cleanRegex, '');
+                const lastSnap = Editor.undoStack.length > 0 ? Editor.undoStack[Editor.undoStack.length - 1] : null;
+                const cleanLast = lastSnap ? lastSnap.replace(cleanRegex, '') : null;
+
+                if (cleanLast === cleanNew) {
+                    Editor.undoStack[Editor.undoStack.length - 1] = data.preResizeSnapshot;
+                } else {
+                    Editor.undoStack.push(data.preResizeSnapshot);
+                    if (Editor.undoStack.length > 50) Editor.undoStack.shift();
+                }
+                Editor.redoStack = [];
+                if (typeof Editor.updateUndoRedoUI === 'function') Editor.updateUndoRedoUI();
+            }
+
             let actualState = ColumnManager.getState(data.id);
             actualState.widths = data.currentNewWidths;
             ColumnManager.setState(data.id, actualState);
-            Editor.saveSnapshot(); 
             Store.triggerAutoSave();
         }
 
@@ -425,7 +655,7 @@ const ColumnManager = {
         if (existingWrap) {
             if (state.mode === 'independent') {
                 const boxes = existingWrap.querySelectorAll('.col-box');
-                textToRescue = Array.from(boxes).map(b => b.innerHTML).join('<br>');
+                textToRescue = ColumnManager._mergeColumnFragments(Array.from(boxes).map(b => b.innerHTML));
             } else {
                 const cont = existingWrap.querySelector('.adv-columns-continuous');
                 if (cont) textToRescue = cont.innerHTML;
@@ -435,19 +665,64 @@ const ColumnManager = {
         const div = document.createElement('div');
         div.innerHTML = textToRescue;
 
+        // Normalizza eventuali nodi inline o <br> orfani al livello radice in <p> prima di uscire dalle colonne
+        const blockTagSet = new Set(['P', 'DIV', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'UL', 'OL', 'BLOCKQUOTE', 'PRE', 'TABLE', 'HR']);
         const frag = document.createDocumentFragment();
-        while(div.firstChild) {
-            frag.appendChild(div.firstChild);
+        let inlineBuf = [];
+        const flushBuf = () => {
+            if (inlineBuf.length === 0) return;
+            const hasContent = inlineBuf.some(n =>
+                (n.nodeType === 3 && n.nodeValue.replace(/[\u200B\uFEFF\u00A0\s]/g, '').length > 0) ||
+                (n.nodeType === 1 && n.tagName !== 'BR')
+            );
+            if (hasContent) {
+                const p = document.createElement('p');
+                inlineBuf.forEach(n => p.appendChild(n));
+                frag.appendChild(p);
+            }
+            inlineBuf = [];
+        };
+
+        Array.from(div.childNodes).forEach(n => {
+            if (n.nodeType === 1 && blockTagSet.has(n.tagName.toUpperCase())) {
+                flushBuf();
+                frag.appendChild(n);
+            } else if (n.nodeType === 1 && n.tagName === 'BR') {
+                flushBuf();
+            } else {
+                inlineBuf.push(n);
+            }
+        });
+        flushBuf();
+
+        if (frag.childNodes.length === 0) {
+            const emptyP = document.createElement('p');
+            emptyP.innerHTML = '<br>';
+            frag.appendChild(emptyP);
         }
 
-        wrapper.parentNode.replaceChild(frag, wrapper);
+        const parentEl = wrapper.parentNode;
+        parentEl.replaceChild(frag, wrapper);
         
         const trueId = id.split('_cited_')[0];
         if (AppState.databases && AppState.databases[trueId]) delete AppState.databases[trueId];
+
+        if (typeof Editor !== 'undefined') {
+            if (typeof Editor.hydrateMedia === 'function' && parentEl) {
+                Editor.hydrateMedia(parentEl);
+            }
+            if (typeof Editor._ensureLastLineBreak === 'function') {
+                Editor._ensureLastLineBreak(document.getElementById('noteContent'));
+            }
+        }
 
         Store.triggerAutoSave();
         UI.Menu.closeAll(true);
     }
 };
+
+function colIdxPrefix(idx) {
+    return idx + 1;
+}
 
 document.addEventListener('DOMContentLoaded', ColumnManager.init);

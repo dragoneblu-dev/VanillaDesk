@@ -1790,6 +1790,7 @@ columns_widget: {
     mode_independent: "Moduli Indipendenti"
 },
 bookmarks: {
+    menu_go_to_bookmark: "Vai al segnalibro corrente",
     modal_replace_title: "Segnalibro con appunto esistente",
     modal_replace_desc: "Questa pagina contiene già un segnalibro con il seguente appunto:",
     modal_btn_copy_note: "Sposta nota",
@@ -3870,6 +3871,7 @@ columns_widget: {
     mode_independent: "Independent Modules"
 },
 bookmarks: {
+    menu_go_to_bookmark: "Go to current bookmark",
     modal_replace_title: "Existing Bookmark Note",
     modal_replace_desc: "This page already contains a bookmark with the following note:",
     modal_btn_copy_note: "Move note",
@@ -5949,6 +5951,7 @@ columns_widget: {
     mode_independent: "Módulos Independientes"
 },
 bookmarks: {
+    menu_go_to_bookmark: "Ir al marcador actual",
     modal_replace_title: "Marcador con nota existente",
     modal_replace_desc: "Esta página ya contiene un marcador con la siguiente nota:",
     modal_btn_copy_note: "Mover nota",
@@ -8027,6 +8030,7 @@ columns_widget: {
     mode_independent: "Unabhängige Module"
 },
 bookmarks: {
+    menu_go_to_bookmark: "Zum aktuellen Lesezeichen",
     modal_replace_title: "Lesezeichen mit Notiz vorhanden",
     modal_replace_desc: "Diese Seite enthält bereits ein Lesezeichen mit folgender Notiz:",
     modal_btn_copy_note: "Notiz verschieben",

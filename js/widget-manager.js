@@ -11,6 +11,7 @@
  * YOUTUBE FILE PROTOCOL FALLBACK: Gestione dedicata su file:// con proporzioni 16:9, titolo nell'header widget,
  * avviso su hover in basso, selezione altezza (400px/250px) e modifica link video.
  * BOOKMARK ICON SYNC: Sincronizzazione automatica in mountAll delle icone piene (Icons.bookmarkFilled) per segnalibri con nota.
+ * FIX MOVE IMAGE FROM COLUMNS: moveWidgetToNote ripulisce <p>/.col-box vuoti e sincronizza ColumnManager.syncStateFromDOM quando un'immagine viene spostata da una colonna a un'altra nota.
  */
 
 const LegacyMigrator = {
@@ -523,19 +524,31 @@ const WidgetManager = {
 
         const oldParent = wrapper.parentNode;
         const wasImg = wrapper.tagName === 'IMG';
+        const oldColShell = (wasImg && oldParent && oldParent.closest) ? oldParent.closest('.widget-type-columns') : null;
         wrapper.remove();
 
         const editorEl = document.getElementById('noteContent');
-        if (wasImg && oldParent && editorEl && oldParent !== editorEl && oldParent.tagName === 'P' && !oldParent.closest('.adv-widget-shell')) {
-            const hasContent = oldParent.textContent.replace(/[\u200B\uFEFF\u00A0\s]/g, '').length > 0 ||
-                               !!oldParent.querySelector('img, audio, video, iframe, input, svg, .adv-widget-shell, .adv-inline-shell');
-            if (!hasContent) {
-                if (oldParent.parentNode && oldParent.parentNode.children.length > 1) {
-                    oldParent.remove();
-                } else {
-                    oldParent.innerHTML = '<br>';
+        if (wasImg && oldParent && editorEl && oldParent !== editorEl) {
+            const isInsideColBox = !!oldParent.closest('.widget-type-columns .col-box');
+            if (oldParent.tagName === 'P' && (!oldParent.closest('.adv-widget-shell') || isInsideColBox)) {
+                const hasContent = oldParent.textContent.replace(/[\u200B\uFEFF\u00A0\s]/g, '').length > 0 ||
+                                   !!oldParent.querySelector('img, audio, video, iframe, input, svg, .adv-widget-shell, .adv-inline-shell');
+                if (!hasContent) {
+                    if (oldParent.parentNode && oldParent.parentNode.children.length > 1) {
+                        oldParent.remove();
+                    } else {
+                        oldParent.innerHTML = '<br>';
+                    }
                 }
+            } else if (oldParent.classList && oldParent.classList.contains('col-box')) {
+                const hasBoxContent = oldParent.textContent.replace(/[\u200B\uFEFF\u00A0\s]/g, '').length > 0 ||
+                                      !!oldParent.querySelector('img, audio, video, iframe, input, svg, .adv-inline-shell');
+                if (!hasBoxContent) oldParent.innerHTML = '<p><br></p>';
             }
+        }
+
+        if (oldColShell && typeof ColumnManager !== 'undefined' && document.body.contains(oldColShell)) {
+            ColumnManager.syncStateFromDOM(oldColShell.id);
         }
 
         AppState._draggedImageElement = null;

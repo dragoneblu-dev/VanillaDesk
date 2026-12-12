@@ -21,7 +21,7 @@
  * Backspace all'inizio del primo <li> di una lista standard (UL/OL) converte/promuove la voce senza eliminare righe vuote o widget sopra la lista (esclusi blockquote/td/th interni).
  * Esclusione dei blocchi contenenti immagini, audio, iframe, hr o widget inline dalla rimozione automatica di righe vuote.
  * Uscita pulita con Invio su riga vuota anche quando il blockquote risiede dentro un punto elenco (<li>).
- * Confinamento di handleDeleteKey alle aree editabili interne (celle di tabelle semplici e colonne).
+ * Confinamento rigoroso di Backspace e Delete ai bordi delle aree editabili interne (celle di tabelle semplici e colonne).
  * FIX SIDEBAR SYNC ON BULK DELETE: handleBulkWidgetDeletion aggiorna la sidebar tramite UI.renderTree() dopo l'eliminazione dei widget.
  */
 
@@ -951,9 +951,27 @@ Object.assign(Editor, {
         }
 
         if (block && isAtBlockStart) {
-            // Se il cursore si trova all'interno di un'area editabile di un widget (es. Diario, Cella, Codice),
-            // non permettere a Backspace di evadere per cancellare il guscio genitore o widget adiacenti
+            // Se il cursore si trova all'interno di un'area editabile di un widget (es. Diario, Cella, Codice, Colonna),
+            // non permettere a Backspace di evadere per cancellare il guscio genitore o sconfinare tra colonne/celle
             if (currentWidget) {
+                const editableScope = block.closest('.col-box, .adv-columns-continuous, td, th');
+                if (editableScope) {
+                    let prevInsideScope = block.previousElementSibling;
+                    if (!prevInsideScope && block !== editableScope) {
+                        const walkerScope = document.createTreeWalker(editableScope, NodeFilter.SHOW_ELEMENT, null, false);
+                        walkerScope.currentNode = block;
+                        let p;
+                        while ((p = walkerScope.previousNode())) {
+                            if (p !== editableScope && ['P', 'DIV', 'LI', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE'].includes(p.tagName)) {
+                                prevInsideScope = p;
+                                break;
+                            }
+                        }
+                    }
+                    if (!prevInsideScope) {
+                        e.preventDefault();
+                    }
+                }
                 return;
             }
 
@@ -1275,7 +1293,7 @@ Object.assign(Editor, {
         }
 
         const currentWidget = container.nodeType === 3 ? container.parentNode.closest('.adv-widget-shell') : container.closest('.adv-widget-shell');
-        const editableScope = node.closest ? node.closest('td, th, .col-box') : null;
+        const editableScope = node.closest ? node.closest('td, th, .col-box, .adv-columns-continuous') : null;
 
         // Se siamo dentro un'area editabile di un widget (es. cella di tabella semplice o colonna senza <p> interni),
         // non trattare la shell esterna come blocco da fondere o cancellare in uscita
@@ -1342,6 +1360,7 @@ Object.assign(Editor, {
 
                 // Se siamo dentro una cella di tabella semplice o una colonna, non sconfinare mai fuori dall'area editabile corrente
                 if (editableScope && (!nextNode || !editableScope.contains(nextNode))) {
+                    e.preventDefault();
                     return;
                 }
 

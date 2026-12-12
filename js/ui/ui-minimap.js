@@ -6,11 +6,188 @@
  * La funzione toggle verifica la presenza degli elementi nel DOM prima di accedere a .classList.
  * Posizionamento al click basato sul punto reale visibile sotto il puntatore e trascinamento
  * proporzionale sullo slider esteso all'intero documento.
+ * FEAT OVERLAY PEEK (OPZIONE C): Quando la minimappa è spenta su note lunghe (>= 2x altezza visibile),
+ * un indicatore discreto senza bordo esteso al bordo destro (e la scorciatoia Alt+M) apre la minimappa
+ * in sovrapposizione fluttuante (.minimap-peek-overlay) senza causare reflow della pagina.
  */
 
 UI.Minimap = {
     scale: 0.1,
     _observer: null,
+    _isPeeking: false,
+    _isDragging: false,
+    _peekShowTimer: null,
+    _peekHideTimer: null,
+    _peekResizeObserver: null,
+
+    _ensurePeekStyles: () => {
+        if (document.getElementById('adv-minimap-peek-style')) return;
+        const st = document.createElement('style');
+        st.id = 'adv-minimap-peek-style';
+        st.innerHTML = `
+            #minimapPeekTrigger {
+                position: absolute;
+                right: 0;
+                top: 25%;
+                transform: translateY(-50%);
+                width: 24px;
+                min-height: 100px;
+                padding: 24px 6px 24px 8px;
+                display: none;
+                flex-direction: column;
+                align-items: flex-end;
+                justify-content: center;
+                gap: 8px;
+                background: transparent;
+                border: none;
+                box-shadow: none;
+                cursor: pointer;
+                opacity: 0.5;
+                z-index: 40;
+                transition: opacity 0.15s ease;
+                box-sizing: border-box;
+            }
+            #minimapPeekTrigger:hover {
+                opacity: 1;
+            }
+            #minimapPeekTrigger span {
+                display: block;
+                height: 2px;
+                border-radius: 2px;
+                background: var(--text-secondary);
+                transition: background 0.15s ease;
+            }
+            #minimapPeekTrigger span:nth-child(1) { width: 14px; }
+            #minimapPeekTrigger span:nth-child(2) { width: 9px; }
+            #minimapPeekTrigger span:nth-child(3) { width: 12px; }
+            #minimapPeekTrigger span:nth-child(4) { width: 7px; }
+            #minimapPeekTrigger:hover span {
+                background: var(--accent-color);
+            }
+            #minimapContainer.minimap-peek-overlay {
+                position: absolute !important;
+                top: 8px !important;
+                bottom: 8px !important;
+                right: 16px !important;
+                height: auto !important;
+                z-index: 60 !important;
+                border: 1px solid var(--border-color) !important;
+                border-radius: 8px !important;
+                background: color-mix(in srgb, var(--sidebar-bg) 88%, transparent) !important;
+                backdrop-filter: blur(8px) !important;
+                -webkit-backdrop-filter: blur(8px) !important;
+                box-shadow: 0 8px 28px rgba(0, 0, 0, 0.22) !important;
+            }
+        `;
+        document.head.appendChild(st);
+    },
+
+    updatePeekTrigger: () => {
+        const scrollArea = document.getElementById('editorScrollContent');
+        const editorWrapper = document.getElementById('editorWrapper');
+        const container = document.getElementById('minimapContainer');
+        if (!scrollArea || !container) return;
+
+        let trigger = document.getElementById('minimapPeekTrigger');
+        const isEditorVisible = !!(editorWrapper && !editorWrapper.classList.contains('hidden') && AppState.currentNoteId);
+        const hasDoubleOverflow = scrollArea.clientHeight > 0 && scrollArea.scrollHeight >= (scrollArea.clientHeight * 2);
+
+        if (AppState.showMinimap || !isEditorVisible || !hasDoubleOverflow) {
+            if (trigger) trigger.style.display = 'none';
+            if (UI.Minimap._isPeeking && (AppState.showMinimap || !isEditorVisible)) {
+                UI.Minimap.hidePeek(true);
+            }
+            return;
+        }
+
+        if (!trigger) {
+            UI.Minimap._ensurePeekStyles();
+            const host = container.parentElement;
+            if (!host) return;
+            trigger = document.createElement('div');
+            trigger.id = 'minimapPeekTrigger';
+            trigger.title = typeof I18n !== 'undefined' ? I18n.t('toolbar.toggle_minimap') : 'Minimap';
+            trigger.innerHTML = '<span></span><span></span><span></span><span></span>';
+
+            trigger.addEventListener('mouseenter', () => {
+                if (AppState.showMinimap || UI.Minimap._isPeeking) return;
+                clearTimeout(UI.Minimap._peekShowTimer);
+                UI.Minimap._peekShowTimer = setTimeout(() => {
+                    UI.Minimap._peekShowTimer = null;
+                    UI.Minimap.showPeek();
+                }, 180);
+            });
+
+            trigger.addEventListener('mouseleave', () => {
+                clearTimeout(UI.Minimap._peekShowTimer);
+                UI.Minimap._peekShowTimer = null;
+            });
+
+            trigger.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                clearTimeout(UI.Minimap._peekShowTimer);
+                UI.Minimap._peekShowTimer = null;
+                UI.Minimap.showPeek();
+            });
+
+            host.appendChild(trigger);
+        }
+
+        trigger.style.display = UI.Minimap._isPeeking ? 'none' : 'flex';
+    },
+
+    showPeek: () => {
+        if (AppState.showMinimap || !AppState.currentNoteId) return;
+        const container = document.getElementById('minimapContainer');
+        const editorWrapper = document.getElementById('editorWrapper');
+        if (!container || !editorWrapper || editorWrapper.classList.contains('hidden')) return;
+
+        clearTimeout(UI.Minimap._peekHideTimer);
+        UI.Minimap._peekHideTimer = null;
+        UI.Minimap._ensurePeekStyles();
+
+        UI.Minimap._isPeeking = true;
+        container.classList.remove('hidden');
+        container.classList.add('minimap-peek-overlay');
+
+        const trigger = document.getElementById('minimapPeekTrigger');
+        if (trigger) trigger.style.display = 'none';
+
+        UI.Minimap.sync();
+    },
+
+    _scheduleHidePeek: (delay = 220) => {
+        clearTimeout(UI.Minimap._peekHideTimer);
+        UI.Minimap._peekHideTimer = setTimeout(() => {
+            UI.Minimap._peekHideTimer = null;
+            if (!UI.Minimap._isDragging) {
+                UI.Minimap.hidePeek(true);
+            }
+        }, delay);
+    },
+
+    hidePeek: (immediate = false) => {
+        clearTimeout(UI.Minimap._peekShowTimer);
+        UI.Minimap._peekShowTimer = null;
+        if (!immediate) {
+            UI.Minimap._scheduleHidePeek(220);
+            return;
+        }
+        clearTimeout(UI.Minimap._peekHideTimer);
+        UI.Minimap._peekHideTimer = null;
+        if (!UI.Minimap._isPeeking) return;
+
+        UI.Minimap._isPeeking = false;
+        const container = document.getElementById('minimapContainer');
+        if (container) {
+            container.classList.remove('minimap-peek-overlay');
+            if (!AppState.showMinimap) {
+                container.classList.add('hidden');
+            }
+        }
+        UI.Minimap.updatePeekTrigger();
+    },
 
     _getMetrics: (scrollArea, container) => {
         const EH = scrollArea.scrollHeight;
@@ -41,22 +218,29 @@ UI.Minimap = {
         const btn = document.getElementById('minimapBtn');
         
         if (AppState.showMinimap) {
+            UI.Minimap.hidePeek(true);
             if (container) container.classList.remove('hidden');
             if (btn) btn.classList.add('active');
             UI.Minimap.sync();
             UI.Minimap.initObserver();
         } else {
+            UI.Minimap.hidePeek(true);
             if (container) container.classList.add('hidden');
             if (btn) btn.classList.remove('active');
             if (UI.Minimap._observer) {
                 UI.Minimap._observer.disconnect();
             }
+            UI.Minimap.updatePeekTrigger();
         }
         localStorage.setItem('pronotes_minimap', AppState.showMinimap);
     },
 
     sync: () => {
-        if (!AppState.showMinimap) return;
+        if (typeof AppState !== 'undefined' && AppState.isSwitchingNote && UI.Minimap._isPeeking) {
+            UI.Minimap.hidePeek(true);
+        }
+        UI.Minimap.updatePeekTrigger();
+        if (!AppState.showMinimap && !UI.Minimap._isPeeking) return;
         const editorArea = document.getElementById('editorScrollContent');
         const mini = document.getElementById('minimapContent');
         const wrapper = document.getElementById('minimapContentWrapper');
@@ -100,7 +284,7 @@ UI.Minimap = {
     },
 
     updateViewport: () => {
-        if (!AppState.showMinimap) return;
+        if (!AppState.showMinimap && !UI.Minimap._isPeeking) return;
         
         const editorScrollArea = document.getElementById('editorScrollContent');
         const viewport = document.getElementById('minimapViewport');
@@ -158,6 +342,7 @@ UI.Minimap = {
 
         const startDrag = (e) => {
             isDragging = true;
+            UI.Minimap._isDragging = true;
             startY = e.clientY;
             startScrollTop = scrollArea.scrollTop;
             document.body.style.cursor = 'grabbing';
@@ -197,6 +382,18 @@ UI.Minimap = {
             scrollArea.scrollTop += e.deltaY;
         }, { passive: false });
 
+        container.addEventListener('mouseenter', () => {
+            if (UI.Minimap._isPeeking) {
+                clearTimeout(UI.Minimap._peekHideTimer);
+                UI.Minimap._peekHideTimer = null;
+            }
+        });
+
+        container.addEventListener('mouseleave', () => {
+            if (!UI.Minimap._isPeeking || UI.Minimap._isDragging) return;
+            UI.Minimap._scheduleHidePeek(220);
+        });
+
         document.addEventListener('mousemove', (e) => {
             if (!isDragging) return;
 
@@ -214,9 +411,52 @@ UI.Minimap = {
         document.addEventListener('mouseup', () => {
             if (isDragging) {
                 isDragging = false;
+                UI.Minimap._isDragging = false;
                 document.body.style.cursor = 'default';
+                if (UI.Minimap._isPeeking && !container.matches(':hover')) {
+                    UI.Minimap._scheduleHidePeek(220);
+                }
             }
         });
+
+        document.addEventListener('mousedown', (e) => {
+            if (!UI.Minimap._isPeeking) return;
+            const target = e.target;
+            if (target && target.closest && (target.closest('#minimapContainer') || target.closest('#minimapPeekTrigger'))) {
+                return;
+            }
+            UI.Minimap.hidePeek(true);
+        });
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && UI.Minimap._isPeeking) {
+                UI.Minimap.hidePeek(true);
+                return;
+            }
+            if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.key && e.key.toLowerCase() === 'm') {
+                if (!AppState.currentNoteId || AppState.showMinimap) return;
+                if (document.querySelector('.link-modal-overlay:not(.hidden), #advRelationPeekModalOverlay')) return;
+                const drawer = document.getElementById('advGlobalDrawer');
+                if (drawer && drawer.classList.contains('open')) return;
+                e.preventDefault();
+                if (UI.Minimap._isPeeking) UI.Minimap.hidePeek(true);
+                else UI.Minimap.showPeek();
+            }
+        });
+
+        if (typeof ResizeObserver !== 'undefined') {
+            let resizeTimer = null;
+            const schedulePeekTriggerUpdate = () => {
+                clearTimeout(resizeTimer);
+                resizeTimer = setTimeout(() => UI.Minimap.updatePeekTrigger(), 80);
+            };
+            UI.Minimap._peekResizeObserver = new ResizeObserver(schedulePeekTriggerUpdate);
+            UI.Minimap._peekResizeObserver.observe(scrollArea);
+            const noteContent = document.getElementById('noteContent');
+            if (noteContent) UI.Minimap._peekResizeObserver.observe(noteContent);
+        }
+
+        UI.Minimap.updatePeekTrigger();
 
         if (AppState.showMinimap) {
             UI.Minimap.initObserver();
@@ -231,7 +471,7 @@ UI.Minimap = {
 
         let syncTimer;
         UI.Minimap._observer = new MutationObserver((mutations) => {
-            if (!AppState.showMinimap) return;
+            if (!AppState.showMinimap && !UI.Minimap._isPeeking) return;
             
             // Filtra mutazioni irrilevanti per performance (ignora la digitazione semplice di testo)
             const needsSync = mutations.some(m => 

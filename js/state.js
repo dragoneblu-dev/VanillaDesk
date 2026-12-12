@@ -15,6 +15,7 @@
  * FIX *EMPTY* CHECKBOX: matchesPropertyFilters tratta false come valore vuoto per il filtro *EMPTY*.
  * FEAT LOCAL NOTE SEARCH: Aggiunto flag searchCurrentNoteOnly con wrap-around circolare in findNext/findPrevious senza salto cross-nota.
  * FIX SEARCH COUNTER SYNC: Corretto syncHighlightToPosition quando il cursore/scroll è prima del primo match (-/N) ed evitato decremento a -2 in findPrevious().
+ * Centralizzazione aggiornamento evidenziazioni e contatore tramite AppState.refreshSearchHighlights.
  */
 
 const AppState = {
@@ -541,6 +542,37 @@ const AppState = {
             marks.forEach(m => { m.classList.remove('active-highlight'); m.style.backgroundColor = ''; });
             if (counterEl) counterEl.innerText = `${firstIdx > 0 ? firstIdx : '-'}/${marks.length}`;
         }
+    },
+
+    refreshSearchHighlights: ({ preserveIndex = false, shouldScroll = true } = {}) => {
+        const editor = document.getElementById('noteContent');
+        const searchCounter = document.getElementById('searchCounter');
+        if (!editor || typeof Editor === 'undefined') return 0;
+
+        Editor.cleanHighlightsBeforeSave();
+
+        if (!AppState.searchFilter || AppState.searchFilter.length === 0) {
+            AppState._totalHighlights = 0;
+            AppState._highlightSyncBetween = false;
+            if (searchCounter) searchCounter.innerText = '0/0';
+            return 0;
+        }
+
+        Editor.applyHighlight(editor, AppState.searchFilter);
+        AppState._totalHighlights = editor.querySelectorAll('mark.search-highlight').length;
+        AppState._highlightSyncBetween = false;
+
+        if (AppState._totalHighlights > 0) {
+            if (!preserveIndex || AppState._currentHighlightIndex < 0 || AppState._currentHighlightIndex >= AppState._totalHighlights) {
+                AppState._currentHighlightIndex = typeof AppState.resolveInitialHighlightFromPosition === 'function'
+                    ? AppState.resolveInitialHighlightFromPosition()
+                    : 0;
+            }
+            AppState._focusHighlight(AppState._currentHighlightIndex, shouldScroll);
+        } else if (searchCounter) {
+            searchCounter.innerText = '0/0';
+        }
+        return AppState._totalHighlights;
     },
 
     beginAutoScrollHighlight: () => {

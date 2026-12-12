@@ -19,13 +19,20 @@
  * riempimento zebrato per date incomplete, rimozione orario ridondante nei blocchi orari e layout a cluster per estendere al 100% gli eventi non in conflitto.
  * FEAT ADAPTIVE COMPACT PROPS: Impilamento verticale adattivo (label sopra, valore al 100% sotto a sinistra) per date range, relazioni, multi-select e valori lunghi su card affiancate.
  * FEAT VIEW BUTTON LABEL: Il pulsante Vista mostra il nome del campo data selezionato abbinato all'icona Calendario.
+ * FEAT HOURLY DROP LINE: Linea guida orizzontale con badge orario snappato a 15m durante il drag & drop su griglia oraria (Settimana / Sett. Lav. / Giorno).
  */
 
 const AdvancedCalendar = {
     resizeState: null,
+    _dragMeta: null,
     touchStartX: 0,
     touchStartY: 0,
     _resetScrollOnNextRender: false,
+
+    _hideDropLine: () => {
+        const line = document.getElementById('adv-cal-drop-line');
+        if (line && line.parentNode) line.remove();
+    },
 
     changeMode: (e, tableId, mode) => {
         if (e) e.stopPropagation();
@@ -232,7 +239,22 @@ const AdvancedCalendar = {
         e.stopPropagation();
 
         const rect = e.currentTarget.getBoundingClientRect();
-        const offsetY = e.clientY - rect.top;
+        const isUnscheduled = e.currentTarget.classList && e.currentTarget.classList.contains('adv-cal-unscheduled-item');
+        const offsetY = isUnscheduled ? 0 : (e.clientY - rect.top);
+
+        const viewState = AdvancedTable.getState(tableId);
+        const realTableId = AdvancedTable._resolveSourceId(tableId);
+        const sourceState = AdvancedTable.getState(realTableId);
+        const dateCol = (sourceState && viewState) ? sourceState.columns.find(c => c.id === viewState.calendarDateCol) : null;
+        const viewMode = viewState ? (viewState.calendarMode || 'month') : 'month';
+
+        AdvancedCalendar._dragMeta = {
+            tableId,
+            rowId,
+            offsetY,
+            isHourlyGrid: !!(dateCol && dateCol.type === 'datetime' && viewMode !== 'month' && viewMode !== 'year'),
+            pxPerHour: (viewState && viewState.calendarZoom) || 40
+        };
 
         e.dataTransfer.effectAllowed = 'move';
         e.dataTransfer.setData('text/plain', JSON.stringify({ tableId, rowId, offsetY }));
@@ -240,6 +262,8 @@ const AdvancedCalendar = {
     },
 
     onDragEnd: (e) => {
+        AdvancedCalendar._dragMeta = null;
+        AdvancedCalendar._hideDropLine();
         if (e && e.currentTarget) e.currentTarget.style.opacity = '1';
         document.querySelectorAll('.adv-cal-droppable').forEach(el => {
             el.style.boxShadow = 'none';
@@ -249,20 +273,59 @@ const AdvancedCalendar = {
     onDragOver: (e) => {
         e.preventDefault();
         e.stopPropagation();
-        if (e.currentTarget.classList.contains('adv-cal-droppable')) {
-            e.currentTarget.style.boxShadow = 'inset 0 0 0 2px var(--accent-color)';
+        const colEl = e.currentTarget;
+        if (!colEl.classList.contains('adv-cal-droppable')) return;
+
+        const meta = AdvancedCalendar._dragMeta;
+        if (meta && meta.isHourlyGrid) {
+            colEl.style.boxShadow = 'none';
+            const rect = colEl.getBoundingClientRect();
+            const dropY = e.clientY - rect.top;
+            const targetTopY = dropY - (meta.offsetY || 0);
+            const snappedHourFloat = Math.max(0, Math.min(23.75, Math.round((targetTopY / meta.pxPerHour) * 4) / 4));
+            const snappedTopPx = snappedHourFloat * meta.pxPerHour;
+
+            const h = Math.floor(snappedHourFloat);
+            const m = Math.round((snappedHourFloat - h) * 60);
+            const timeStr = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+
+            let line = document.getElementById('adv-cal-drop-line');
+            if (!line) {
+                line = document.createElement('div');
+                line.id = 'adv-cal-drop-line';
+                line.className = 'adv-cal-drop-line';
+                line.innerHTML = '<span class="adv-cal-drop-line-badge"></span>';
+            }
+            if (line.parentNode !== colEl) {
+                colEl.appendChild(line);
+            }
+            line.style.top = snappedTopPx + 'px';
+            const badge = line.querySelector('.adv-cal-drop-line-badge');
+            if (badge) {
+                badge.textContent = timeStr;
+                badge.style.top = snappedTopPx < 12 ? '2px' : '-9px';
+            }
+        } else {
+            colEl.style.boxShadow = 'inset 0 0 0 2px var(--accent-color)';
         }
     },
 
     onDragLeave: (e) => {
+        if (e.relatedTarget && e.currentTarget.contains(e.relatedTarget)) return;
         if (e.currentTarget.classList.contains('adv-cal-droppable')) {
             e.currentTarget.style.boxShadow = 'none';
+            const line = document.getElementById('adv-cal-drop-line');
+            if (line && line.parentNode === e.currentTarget) {
+                line.remove();
+            }
         }
     },
 
     onDrop: (e, targetTableId, timestampMs) => {
         e.preventDefault();
         e.stopPropagation();
+        AdvancedCalendar._dragMeta = null;
+        AdvancedCalendar._hideDropLine();
         if (e.currentTarget.classList.contains('adv-cal-droppable')) {
             e.currentTarget.style.boxShadow = 'none';
         }
@@ -330,7 +393,7 @@ const AdvancedCalendar = {
 
                 const targetTopY = dropY - (data.offsetY || 0);
                 const droppedHourFloat = targetTopY / pxPerHour;
-                const snappedHourFloat = Math.round(droppedHourFloat * 4) / 4;
+                const snappedHourFloat = Math.max(0, Math.min(23.75, Math.round(droppedHourFloat * 4) / 4));
 
                 const dropHours = Math.floor(snappedHourFloat);
                 const dropMinutes = Math.round((snappedHourFloat - dropHours) * 60);

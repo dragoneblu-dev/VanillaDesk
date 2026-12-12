@@ -5,8 +5,9 @@
  * Aggiornamento Real-time del contenuto/titolo e Cancellazione sicura nel Cestino.
  * Sincronizzazione atomica del titolo nell'header superiore su due righe (Workspace + Nota attiva).
  * Quando selectNote viene chiamata per la nota già aperta (es. tasto Apri su citazione
- * o link interno in-page, oppure selezione dalla scheda Segnalibri), non distrugge il DOM ma esegue direttamente lo scroll verso l'elemento target
+ * o link interno in-page, oppure selezione dalla scheda Segnalibri), non distrugge il DOM ma esegue direttamente lo scroll istantaneo verso l'elemento target
  * garantendo la dis-espansione degli antenati collassati.
+ * Supporto a _pendingGoToBookmarkNoteId per aprire una nota posizionandola subito sul segnalibro dal menu contestuale della sidebar.
  * Controllo mirato tramite regex all'apertura nota (ZWS duplicati o intrappolati tra lettere)
  * per avviare la bonifica dei cuscinetti solo in presenza di reali anomalie.
  * Calcolo esatto delle sotto-note e dei soli database primari reali (escluse viste/pivot e citazioni) su eliminazione ramo.
@@ -23,14 +24,17 @@
 Object.assign(UI, {
     updateCurrentNoteTimer: null,
     _lastHighlightedWidget: null,
+    _pendingGoToBookmarkNoteId: null,
 
-    _scrollToNoteBookmark: (contentEl) => {
+    _scrollToNoteBookmark: (contentEl, animateIcon = true) => {
         if (!contentEl) return;
         const bookmark = Array.from(contentEl.querySelectorAll('.adv-bookmark-marker'))
             .find(b => !b.closest('.block-citation')) || contentEl.querySelector('.adv-bookmark-marker');
         if (!bookmark) return;
 
-        bookmark.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        bookmark.scrollIntoView({ behavior: 'instant', block: 'center' });
+        if (!animateIcon) return;
+
         const icon = bookmark.querySelector('.bookmark-icon');
         if (icon) {
             icon.style.transition = 'transform 0.6s, color 0.6s';
@@ -178,8 +182,9 @@ Object.assign(UI, {
                 const scrollArea = document.querySelector('.editor-scroll-content');
                 if (scrollArea) scrollArea.scrollTop = 0;
                 return;
-            } else if (AppState.showBookmarksInTree) {
-                UI._scrollToNoteBookmark(document.getElementById('noteContent'));
+            } else if (AppState.showBookmarksInTree || UI._pendingGoToBookmarkNoteId === id) {
+                UI._pendingGoToBookmarkNoteId = null;
+                UI._scrollToNoteBookmark(document.getElementById('noteContent'), true);
                 return;
             }
             return;
@@ -556,6 +561,16 @@ Object.assign(UI, {
                 if (typeof UI.scrollToHeader !== 'undefined') UI.scrollToHeader(anchorText);
                 setTimeout(() => { AppState.isSwitchingNote = false; UI.updateTOCScrollSpy(); }, 100);
             }, 150);
+        } else if (UI._pendingGoToBookmarkNoteId === id) {
+            UI._pendingGoToBookmarkNoteId = null;
+            UI._scrollToNoteBookmark(contentEl, true);
+            setTimeout(() => {
+                if (AppState.currentNoteId === id) {
+                    UI._scrollToNoteBookmark(contentEl, false);
+                }
+                AppState.isSwitchingNote = false;
+                UI.updateTOCScrollSpy();
+            }, 80);
         } else if (AppState.searchFilter && AppState.searchFilter.length > 0) {
             AppState._totalHighlights = contentEl.querySelectorAll('mark.search-highlight').length;
             AppState._highlightSyncBetween = false;
@@ -639,10 +654,14 @@ Object.assign(UI, {
             }
             setTimeout(() => { AppState.isSwitchingNote = false; UI.updateTOCScrollSpy(); }, 300);
         } else if (AppState.showBookmarksInTree) {
+            UI._scrollToNoteBookmark(contentEl, true);
             setTimeout(() => {
-                UI._scrollToNoteBookmark(contentEl);
-                setTimeout(() => { AppState.isSwitchingNote = false; UI.updateTOCScrollSpy(); }, 100);
-            }, 150);
+                if (AppState.currentNoteId === id) {
+                    UI._scrollToNoteBookmark(contentEl, false);
+                }
+                AppState.isSwitchingNote = false;
+                UI.updateTOCScrollSpy();
+            }, 80);
         } else {
             setTimeout(() => {
                 const scrollArea = document.querySelector('.editor-scroll-content');

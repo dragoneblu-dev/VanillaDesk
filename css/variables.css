@@ -13,7 +13,7 @@
     --item-hover: #efe9e0; /*edf3d0 f9fafb;*/
     --item-active: #f2e9d1; /*eff6ff;*/
     --marked-bg: #fffbeb;
-    --marked-border: #fbbf24;
+    --marked-border: #44a400;/*fbbf24*/
     --danger-color: #ef3333;
     --sidebar-width: 320px;
     --font-editor: "Menlo", "Consolas", "Monaco", "Courier New", monospace;
@@ -229,7 +229,7 @@
     --item-hover: #E2E8F0;
     --item-active: #B2F5EA;
     --marked-bg: #FEFCBF;
-    --marked-border: #3fca00; /*dbbb00;*/
+    --marked-border: #00ca6c; /*dbbb00;*/
     --danger-color: #FC7171;
     --code-bg: #e2e8f0;
     --code-text: #1a202c;

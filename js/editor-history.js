@@ -21,6 +21,7 @@
  * e neutralizzazione del fallback a riga 1 mediante ancoraggio al blocco corrente su ripristino Undo.
  * Storico multi-nota LRU (_historyCache, max 5 note modificate) con strip dei data-b64-state dei widget autonomi (database, pivot, journal, buttonbar) al cambio nota per garantire integrità Cross-DB e minimo consumo RAM.
  * FIX I18N TOOLBAR UNDO/REDO: Selezione dei pulsanti tramite #btnUndo e #btnRedo in updateUndoRedoUI() per supportare tutte le lingue.
+ * FIX COLUMNS SYNC IN SNAPSHOT: _buildHistorySnapshot sincronizza dal DOM vivo lo stato dei widget .widget-type-columns prima della serializzazione Base64.
  */
 Object.assign(Editor, {
     undoStack: [],
@@ -362,6 +363,9 @@ Object.assign(Editor, {
                 else if (currentText.endsWith('\n') && currentText !== '\n') currentText = currentText.slice(0, -1);
                 const codeState = { ...(AppState.databases && AppState.databases[trueId] ? AppState.databases[trueId] : { title: I18n.t('code_widget.default_title'), language: 'none' }), content: currentText };
                 serializedJson = JSON.stringify(codeState);
+            } else if (liveWidget.classList.contains('widget-type-columns') && AppState.databases && AppState.databases[trueId] && typeof ColumnManager !== 'undefined') {
+                ColumnManager.syncStateFromDOM(liveWidget.id);
+                serializedJson = JSON.stringify(AppState.databases[trueId]);
             } else if (AppState.databases && AppState.databases[trueId]) {
                 // Serializzazione diretta senza clonazione profonda ridondante
                 serializedJson = JSON.stringify(AppState.databases[trueId]);

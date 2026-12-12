@@ -12,11 +12,11 @@
  * - Matching delle proprietà della pagina delegato al motore centrale AppState.matchesPropertyFilters.
  * - Pillola estesa in sovraimpressione per titoli e capitoli (TOC) troncati nella sidebar, con ritrazione immediata
  *   al passaggio sul pulsante '+' o all'uscita dal pannello laterale e allineamento esatto al pixel.
- * - TOC dinamico per capitoli H1, H2, H3 (scrollToHeader) con micro-pillole numeriche basate sui blocchi di occorrenza,
- *   anteprima interattiva con Hover Bridge su hover (220ms), salto diretto all'occorrenza selezionata (jumpToChapterSearchMatch)
- *   e colorazione in arancione (var(--tx-c4)) del simbolo "#" per i capitoli che contengono un segnalibro.
+ * - TOC dinamico per capitoli H1, H2, H3 (scrollToHeader) con estrazione pulita _getHeaderCleanText (immune da testi nascosti di segnalibri/note inline),
+ *   micro-pillole numeriche basate sui blocchi di occorrenza, anteprima interattiva con Hover Bridge su hover (220ms),
+ *   salto diretto all'occorrenza selezionata (jumpToChapterSearchMatch) e colorazione in arancione (var(--tx-c4)) del simbolo "#" per i capitoli con segnalibro.
  * - Evidenziazione del nodo attivo nella sidebar (highlightTreeNode).
- * - Feedback esplicito e pulsanti di reset quando ricerca e filtri tag non producono riscontri.
+ * - Feedback esplicito, pulsanti di reset quando ricerca e filtri tag non producono riscontri e pulsante di passaggio a tutto il workspace (scheda Note) se presenti risultati nelle note fuori dalla scheda secondaria attiva.
  * - Ricorsione gerarchica sui figli delle record note con ereditarietà dell'icona verde di database.
  * - Cattura multiriga dei commenti dei segnalibri e auto-scroll sul nodo attivo nell'albero.
  * - Supporto alla ricerca locale nella sola nota corrente (searchCurrentNoteOnly) con ancoraggio verticale selettivo
@@ -29,6 +29,17 @@ Object.assign(UI, {
     _activeRecordHostNoteIds: null,
     _activeRecordDbInjected: false,
     _searchCollapsedNodes: new Set(),
+
+    _getHeaderCleanText: (headerEl) => {
+        if (!headerEl) return '';
+        const clone = headerEl.cloneNode(true);
+        clone.querySelectorAll('.bookmark-comment-data, .inline-note-data').forEach(el => el.remove());
+        return (clone.textContent || '')
+            .replace(/[\u200B\uFEFF]/g, '')
+            .replace(/\u00A0/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+    },
 
     _captureTreeScrollAnchor: () => {
         const treeContainer = document.getElementById('treeContainer');
@@ -301,7 +312,11 @@ Object.assign(UI, {
         UI.renderTree();
         if (AppState.searchFilter || (AppState.activePropertyFilters && AppState.activePropertyFilters.length > 0)) {
             const searchInput = document.getElementById('searchInput');
-            if (searchInput) searchInput.dispatchEvent(new Event('input'));
+            if (searchInput && typeof EventsGlobal !== 'undefined' && typeof EventsGlobal._executeSearchLogic === 'function') {
+                EventsGlobal._executeSearchLogic(searchInput, !!AppState.searchFilter);
+            } else if (searchInput) {
+                searchInput.dispatchEvent(new Event('input'));
+            }
         }
     },
 
@@ -519,6 +534,30 @@ Object.assign(UI, {
             emptyDiv.className = 'tree-empty-search-state';
             emptyDiv.style.cssText = 'padding: 24px 14px; text-align: center; color: var(--text-secondary); font-size: 0.85rem; display: flex; flex-direction: column; align-items: center; gap: 12px;';
 
+            const isSecondaryTab = reqFav || reqBook || AppState.showDbNotesInTree;
+            let hasNotesTabMatch = false;
+            if (isSecondaryTab && (hasFilterText || hasFilterProp)) {
+                const terms = hasFilterText ? AppState.parseSearchTerms(AppState.searchFilter.toLowerCase()) : [];
+                const propsDb = AppState.databases && AppState.databases['SYS_PROPERTIES_DB'];
+                const scope = AppState.multiSearchScope || 'paragraph';
+                hasNotesTabMatch = AppState.notes.some(n => {
+                    if (n.deletedAt) return false;
+                    if (hasFilterProp) {
+                        const sysRow = (propsDb && Array.isArray(propsDb.rows)) ? propsDb.rows.find(r => r && r.cells && r.cells['sys_c_note'] === n.id) : null;
+                        if (!AppState.matchesPropertyFilters(sysRow, AppState.activePropertyFilters)) return false;
+                    }
+                    if (terms.length > 0) {
+                        if (terms.length > 1) return UI.matchesMultiTermScope(n, terms, scope);
+                        const title = (n.title || '').toLowerCase().replace(/\u00A0/g, ' ');
+                        return title.includes(terms[0]) || UI.extractSearchableText(n.content || '').toLowerCase().includes(terms[0]);
+                    }
+                    return true;
+                });
+            }
+            const switchToAllNotesBtnHtml = hasNotesTabMatch
+                ? `<button class="btn" style="padding:4px 10px; font-size:0.8rem; justify-content:center; color:var(--accent-color); border-color:var(--accent-color); cursor:pointer; display:inline-flex; align-items:center; gap:5px;" onclick="UI.switchToNotes()">${Icons.globe} ${I18n.t('export_dialog.scope_all_desc')}</button>`
+                : '';
+
             let msg = '';
             let buttonsHtml = '';
 
@@ -529,6 +568,7 @@ Object.assign(UI, {
 
                 buttonsHtml = `
                     <div style="display:flex; flex-direction:column; gap:6px; width:100%; max-width:220px;">
+                        ${switchToAllNotesBtnHtml}
                         <button class="btn" style="padding:4px 8px; font-size:0.75rem; justify-content:center; color:var(--accent-color); border-color:var(--accent-color); cursor:pointer;" onclick="UI.clearTagFilters()">
                             ${btnTagLabel}
                         </button>
@@ -542,9 +582,12 @@ Object.assign(UI, {
                 const btnTagLabel = I18n.t('tree.btn_clear_tag_filters');
 
                 buttonsHtml = `
-                    <button class="btn" style="padding:4px 10px; font-size:0.8rem; justify-content:center; color:var(--accent-color); border-color:var(--accent-color); cursor:pointer;" onclick="UI.clearTagFilters()">
-                        ${btnTagLabel}
-                    </button>
+                    <div style="display:flex; flex-direction:column; gap:6px; width:100%; max-width:220px;">
+                        ${switchToAllNotesBtnHtml}
+                        <button class="btn" style="padding:4px 10px; font-size:0.8rem; justify-content:center; color:var(--accent-color); border-color:var(--accent-color); cursor:pointer;" onclick="UI.clearTagFilters()">
+                            ${btnTagLabel}
+                        </button>
+                    </div>
                 `;
             } else if (hasFilterText) {
                 const termSafe = UI.escapeHTML(AppState.searchFilter);
@@ -552,9 +595,12 @@ Object.assign(UI, {
                 const btnTextLabel = I18n.t('tree.btn_clear_search_text');
 
                 buttonsHtml = `
-                    <button class="btn" style="padding:4px 10px; font-size:0.8rem; justify-content:center; cursor:pointer;" onclick="UI.clearSearchAndFilters()">
-                        ${btnTextLabel}
-                    </button>
+                    <div style="display:flex; flex-direction:column; gap:6px; width:100%; max-width:220px;">
+                        ${switchToAllNotesBtnHtml}
+                        <button class="btn" style="padding:4px 10px; font-size:0.8rem; justify-content:center; cursor:pointer;" onclick="UI.clearSearchAndFilters()">
+                            ${btnTextLabel}
+                        </button>
+                    </div>
                 `;
             } else if (reqBook || reqFav) {
                 msg = reqBook ? I18n.t('tree.empty_bookmarks') : I18n.t('tree.empty_favorites');
@@ -1083,7 +1129,7 @@ Object.assign(UI, {
                 tocContainer.className = 'dynamic-toc-container';
 
                 tocHeaders.forEach((h, hIndex) => {
-                    const hText = h.innerText.trim();
+                    const hText = UI._getHeaderCleanText(h);
                     if (!hText) return;
 
                     const tagLower = h.tagName.toLowerCase();
@@ -1307,11 +1353,16 @@ Object.assign(UI, {
     scrollToHeader: (anchorText) => {
         const editor = document.getElementById('noteContent');
         if (!editor) return;
+        const cleanTarget = (anchorText || '')
+            .replace(/[\u200B\uFEFF]/g, '')
+            .replace(/\u00A0/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
         const headers = (typeof Editor !== 'undefined' && typeof Editor.getChapterHeaders === 'function')
             ? Editor.getChapterHeaders(editor)
             : Array.from(editor.querySelectorAll('h1, h2, h3')).filter(h => !h.closest('.adv-widget-shell'));
         for (let h of headers) {
-            if (h.innerText.trim() === anchorText) {
+            if (UI._getHeaderCleanText(h) === cleanTarget) {
                 UI.focusAndPulseElement(h);
                 break;
             }

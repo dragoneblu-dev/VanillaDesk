@@ -7,7 +7,7 @@
  * Calcolo e rendering pillole [N] per Proprietà (🏷️) e Backlinks (ℹ️).
  * Voci di menu contestuali per mostrare/nascondere le proprietà in cima alla pagina.
  * Gestione e sincronizzazione del controllo ortografico (spellcheck) attivabile/disattivabile per singola nota.
- * Menu contestuale rapido sul click destro dei nodi nota nella sidebar (openTreeNoteMenu).
+ * Menu contestuale rapido sul click destro dei nodi nota nella sidebar (openTreeNoteMenu), con voce "Vai al segnalibro corrente" se presente.
  */
 
 Object.assign(UI, {
@@ -146,6 +146,11 @@ Object.assign(UI, {
         const note = Store.getNote(noteId);
         if (!note || note.deletedAt) return;
 
+        const liveEditor = note.id === AppState.currentNoteId ? document.getElementById('noteContent') : null;
+        const hasBookmark = liveEditor
+            ? !!liveEditor.querySelector('.adv-bookmark-marker')
+            : !!(note.content && note.content.includes('adv-bookmark-marker'));
+
         const chk = ' <span style="color:var(--accent-color); font-weight:bold; float:right;">✓</span>';
         const items = [
             {
@@ -156,6 +161,18 @@ Object.assign(UI, {
                     UI.addNote(note.id);
                 }
             },
+            ...(hasBookmark ? [{
+                icon: Icons.bookmark,
+                label: I18n.t('bookmarks.menu_go_to_bookmark'),
+                onClick: () => {
+                    if (AppState.currentNoteId === note.id) {
+                        UI._scrollToNoteBookmark(document.getElementById('noteContent'), true);
+                    } else {
+                        UI._pendingGoToBookmarkNoteId = note.id;
+                        UI.selectNote(note.id);
+                    }
+                }
+            }] : []),
             {
                 icon: note.isMarked ? Icons.starFilled : Icons.starEmpty,
                 label: I18n.t('toolbar.favorite') + (note.isMarked ? chk : ''),

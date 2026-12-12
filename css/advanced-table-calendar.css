@@ -1,6 +1,7 @@
 /* =========================================================================
    ADVANCED TABLE CALENDAR
    Visualizzazione Calendario (Anno, Mese, Settimana, Settimana Lav., Giorno)
+   Allineata opacità di .adv-cal-time-grid a 0.5 e aggiunta .adv-cal-drop-line per Drag & Drop orario.
    ========================================================================= */
 
 .adv-cal-nav-bar { 
@@ -448,7 +449,7 @@
     display: flex;
     flex-direction: column;
     pointer-events: none;
-    opacity: 0.3;
+    opacity: 0.5;
     z-index: 1;
 }
 
@@ -517,6 +518,40 @@
     font-size: 0;
     border-radius: 50%;
     background: var(--danger-color);
+}
+
+/* Linea guida orizzontale per Drag & Drop su griglia oraria */
+.adv-cal-wrapper .adv-cal-drop-line {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 2px;
+    min-height: 0;
+    max-height: 2px;
+    padding: 0;
+    margin: 0;
+    border: none;
+    line-height: 0;
+    font-size: 0;
+    background: var(--accent-color);
+    pointer-events: none;
+    z-index: 30;
+}
+
+.adv-cal-wrapper .adv-cal-drop-line-badge {
+    position: absolute;
+    left: 2px;
+    top: -9px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--accent-color);
+    color: var(--accent-color-tx);
+    font-size: 0.65rem;
+    font-weight: bold;
+    line-height: 1.2;
+    white-space: nowrap;
+    pointer-events: none;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
 }
 
 /* --- VISTA SETTIMANALE --- */

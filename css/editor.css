@@ -1,5 +1,6 @@
 /* =========================================================================
    css/editor.css
+   Allineamento verticale in alto (.editor-content li img { vertical-align: top; }) per mantenere il marker degli elenchi sul bordo superiore delle immagini.
    ========================================================================= */
 
 :root {
@@ -354,6 +355,7 @@ mark.active-highlight *,
 .editor-content ul, .editor-content ol { padding-left: 25px; margin: 5px 0; }
 .editor-content li { margin-bottom: 2px; padding-left: 5px; }
 .editor-content li::marker { color: var(--text-secondary); font-weight: bold; }
+.editor-content li img { vertical-align: top; }
 
 #noteLastUpdate { font-family: var(--font-editor); opacity: 0.8; }
 

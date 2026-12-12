@@ -14,6 +14,7 @@
  * Anteprima on-the-fly della thumbnail YouTube al passaggio del mouse sui link <a> di YouTube.
  * Soppressione del tooltip custom sugli elementi già attivi con toolbar contestuale e anti-collisione con i popover fluttuanti.
  * Chiusura immediata del tooltip custom all'avvio di qualsiasi operazione di drag & drop (dragstart).
+ * Sincronizzazione evidenziazioni e contatore ricerca al cambio modalità Modifica/Lettura in toggleEditMode.
  */
 
 Object.assign(UI, {
@@ -513,6 +514,9 @@ Object.assign(UI, {
         if (!AppState.isSwitchingNote) {
             const isManualSaveEvent = !AppState.isEditMode && forceState === null;
             if (typeof Store !== 'undefined') Store.triggerAutoSave(true, isManualSaveEvent); 
+            if (AppState.searchFilter && AppState.searchFilter.length > 0 && typeof AppState.refreshSearchHighlights === 'function') {
+                AppState.refreshSearchHighlights({ preserveIndex: true, shouldScroll: false });
+            }
         }
 
         if (typeof TemplateManager !== 'undefined') {

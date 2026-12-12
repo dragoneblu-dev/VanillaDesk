@@ -4,7 +4,7 @@
  * Esclude la barra dei pulsanti dallo Scudo Drag (Drag Shield)
  * per evitare la corruzione dell'evento HTML5 nativo dovuto al pointer-events: none.
  * L'isolamento della selezione (Select-All / Ctrl+A) copre anche i campi testuali del Diario,
- * gli snippet, tutte le celle di testo e numeriche dei database e i titoli di tutti i widget,
+ * gli snippet, tutte le celle di testo e numeriche dei database, i titoli di tutti i widget e le colonne (.col-box / .adv-columns-continuous),
  * impedendo la selezione accidentale dell'intera pagina.
  * Ascoltatore per l'auto-fit delle colonne al doppio click sul resizer e smart click escape.
  * Impedisce all'evento input scatenato dentro componenti autonomi (Database, Diari, Codice)
@@ -12,7 +12,7 @@
  * scatenino regolarmente UI.handleEditorInput() e il salvataggio automatico.
  * Isolamento degli eventi tastiera dell'editor principale rispetto a Drawer, Modali e celle di Database.
  * Mantiene visibile il cursore nello scrollArea su ogni input nell'editor.
- * Scorciatoie titoli: H1 (Ctrl+Alt+1 / Ctrl+Shift+1), H2 (Ctrl+Alt+2 / Ctrl+Shift+2), H3 (Ctrl+Alt+3 / Ctrl+Shift+3), Paragrafo (Ctrl+Alt+0).
+ * Scorciatoie titoli: H1 (Ctrl+Alt+1 / Ctrl+Shift+1), H2 (Ctrl+Alt+2 / Ctrl+Shift+2), H3 (Ctrl+Alt+3 / Ctrl+Shift+3), H4 (Ctrl+Alt+4 / Ctrl+Shift+4), Paragrafo (Ctrl+Alt+0).
  * Scorciatoie colorazione: Ctrl+Shift+H (Evidenziatore), Ctrl+Alt+H (Colore Testo).
  * Supporto a Ctrl+F (ricerca nella sola nota corrente se aperta, con passthrough su seconda pressione) e Ctrl+Shift+F (ricerca nell'intero Workspace) con ancoraggio scroll albero.
  * Gestione gerarchica di Escape nell'editor: chiude prima menu/popover/multi-cursore/drawer e, in assenza di essi, annulla la ricerca locale attiva (preservando la ricerca globale in sidebar).
@@ -409,7 +409,7 @@ Object.assign(EventsGlobal, {
                     let node = sel.anchorNode;
                     if (node && node.nodeType === 3) node = node.parentNode;
                     
-                    const isolatedArea = node ? node.closest('.code-content, .journal-content, .snippet-text, .adv-cell-text, .widget-title, .adv-table-title, td[contenteditable="true"], th[contenteditable="true"], td, th') : null;
+                    const isolatedArea = node ? node.closest('.code-content, .journal-content, .snippet-text, .adv-cell-text, .widget-title, .adv-table-title, .col-box, .adv-columns-continuous, td[contenteditable="true"], th[contenteditable="true"], td, th') : null;
                     
                     if (isolatedArea) {
                         e.preventDefault();
@@ -446,11 +446,12 @@ Object.assign(EventsGlobal, {
                 }
             }
 
-            // Scorciatoie per titoli H1, H2, H3 e paragrafo
+            // Scorciatoie per titoli H1, H2, H3, H4 e paragrafo
             if (isCtrlOrCmd && (e.altKey || e.shiftKey) && AppState.isEditMode) {
                 const isDigit1 = e.code === 'Digit1' || e.code === 'Numpad1' || e.key === '1' || e.key === '!';
                 const isDigit2 = e.code === 'Digit2' || e.code === 'Numpad2' || e.key === '2';
                 const isDigit3 = e.code === 'Digit3' || e.code === 'Numpad3' || e.key === '3' || e.key === '£' || e.key === '#';
+                const isDigit4 = e.code === 'Digit4' || e.code === 'Numpad4' || e.key === '4' || e.key === '$';
                 const isDigit0 = e.code === 'Digit0' || e.code === 'Numpad0' || e.key === '0';
 
                 if (isDigit1) {
@@ -466,6 +467,11 @@ Object.assign(EventsGlobal, {
                 if (isDigit3) {
                     e.preventDefault();
                     Editor.toggleHeader('h3');
+                    return;
+                }
+                if (isDigit4) {
+                    e.preventDefault();
+                    Editor.toggleHeader('h4');
                     return;
                 }
                 if (isDigit0) {

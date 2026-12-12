@@ -15,6 +15,7 @@
  * FIX SEARCH CLEAR VISIBILITY: Mantiene visibile #searchControls (incluso il tasto X) ogni volta che #searchInput contiene testo, anche sotto la soglia di ricerca automatica.
  * FEAT LOCAL NOTE SEARCH: Ripristino automatico di searchCurrentNoteOnly = false su svuotamento esplicito ricerca (ESC / X) o in assenza di nota aperta, preservando la ricerca locale durante la modifica del termine con Backspace.
  * FEAT LOCAL SEARCH ESC CARET: Alla pressione di ESC su ricerca locale in Edit Mode, ripristina il focus nell'editor selezionando l'occorrenza attiva.
+ * Delega dell'evidenziazione in-place e sincronizzazione contatore a AppState.refreshSearchHighlights.
  */
 
 window.EventsGlobal = window.EventsGlobal || {};
@@ -150,32 +151,11 @@ Object.assign(EventsGlobal, {
         // 2. AGGIORNAMENTO IN-PLACE DEI MARK NELL'EDITOR VIVO (Nessun reload distruttivo con selectNote)
         const editor = document.getElementById('noteContent');
         if (editor && typeof Editor !== 'undefined') {
-            // Pulisce preventivamente i vecchi mark gialli dal DOM vivo
-            Editor.cleanHighlightsBeforeSave();
-
-            if (AppState.searchFilter.length > 0) {
-                // Applica i nuovi mark all'istante all'interno del documento già a video
-                Editor.applyHighlight(editor, AppState.searchFilter);
-                AppState._totalHighlights = editor.querySelectorAll('mark.search-highlight').length;
-                AppState._highlightSyncBetween = false;
-
-                if (searchCounter) {
-                    if (AppState._totalHighlights > 0) {
-                        if (AppState._currentHighlightIndex < 0 || AppState._currentHighlightIndex >= AppState._totalHighlights) {
-                            AppState._currentHighlightIndex = typeof AppState.resolveInitialHighlightFromPosition === 'function'
-                                ? AppState.resolveInitialHighlightFromPosition()
-                                : 0;
-                        }
-                        AppState._focusHighlight(AppState._currentHighlightIndex);
-                    } else {
-                        searchCounter.innerText = "0/0";
-                    }
-                }
-            } else {
-                if (searchCounter) searchCounter.innerText = "0/0";
-                if (AppState.currentNoteId && typeof UI.highlightTreeNode === 'function') {
-                    UI.highlightTreeNode(AppState.currentNoteId);
-                }
+            if (typeof AppState.refreshSearchHighlights === 'function') {
+                AppState.refreshSearchHighlights({ preserveIndex: true, shouldScroll: true });
+            }
+            if (AppState.searchFilter.length === 0 && AppState.currentNoteId && typeof UI.highlightTreeNode === 'function') {
+                UI.highlightTreeNode(AppState.currentNoteId);
             }
         }
     },

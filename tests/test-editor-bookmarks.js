@@ -3,6 +3,7 @@
  * Suite Modulare di Collaudo Unitario e di Integrazione.
  * Modulo testato: editor-bookmarks
  * Conteggio test case: 15
+ * Aggiornato per collaudare la modale stile Esporta (#bookmarkNoteConfirmOverlay) e l'icona piena (Icons.bookmarkFilled).
  */
 
 describe("Editor Bookmarks: Segnalibri, Timer 15 Minuti, Snooze & Appunti (15 Test)", () => {
@@ -190,36 +191,41 @@ describe("Editor Bookmarks: Segnalibri, Timer 15 Minuti, Snooze & Appunti (15 Te
         Assert.isTrue(res.includes("Riga 2 &lt;tag&gt;"));
     });
 
-    test("Bookmarks: deleteBookmark chiede conferma se il segnalibro contiene una nota e rispetta annullamento", () => {
+    test("Bookmarks: deleteBookmark mostra la modale se il segnalibro contiene una nota e rispetta annullamento", () => {
         const marker = document.createElement('span');
         marker.className = 'adv-bookmark-marker';
         marker.innerHTML = '<span class="bookmark-comment-data">Nota Importante</span>';
         document.body.appendChild(marker);
 
-        let confirmShown = false;
-        const origConfirm = window.confirm;
-        window.confirm = () => { confirmShown = true; return false; }; // L'utente rifiuta
-
         try {
             Editor.activeBookmark = marker;
             Editor.deleteBookmark();
 
-            Assert.isTrue(confirmShown, "Deve mostrare il prompt di conferma prima di cancellare un segnalibro con note");
+            const overlay = document.getElementById('bookmarkNoteConfirmOverlay');
+            Assert.isNotNull(overlay, "Deve mostrare la modale di conferma prima di cancellare un segnalibro con note");
+            Assert.isTrue(overlay.textContent.includes('Nota Importante'));
+
+            const cancelBtn = overlay.querySelector('#bkmModalFooter button');
+            Assert.isNotNull(cancelBtn);
+            cancelBtn.click();
+
+            Assert.isNull(document.getElementById('bookmarkNoteConfirmOverlay'));
             Assert.isTrue(document.body.contains(marker), "Il segnalibro deve essere preservato se l'utente clicca Annulla");
         } finally {
-            window.confirm = origConfirm;
+            const staleOverlay = document.getElementById('bookmarkNoteConfirmOverlay');
+            if (staleOverlay) staleOverlay.querySelector('#bkmModalCloseBtn')?.click();
             marker.remove();
             Editor.activeBookmark = null;
         }
     });
 
-    test("Bookmarks: saveBookmarkComment aggiorna _isDirty a true e sincronizza la nota corrente", () => {
+    test("Bookmarks: saveBookmarkComment aggiorna _isDirty, riempie l'icona e sincronizza la nota corrente", () => {
         const noteId = 'note_bkm_save_dirty_test';
         AppState.currentNoteId = noteId;
         AppState.notes = [{
             id: noteId,
             title: 'Test Dirty Bookmark',
-            content: '<p><span id="bkm_target" class="adv-bookmark-marker"></span></p>',
+            content: '<p><span id="bkm_target" class="adv-bookmark-marker"><span class="bookmark-icon"></span></span></p>',
             _isDirty: false
         }];
 
@@ -237,23 +243,23 @@ describe("Editor Bookmarks: Segnalibri, Timer 15 Minuti, Snooze & Appunti (15 Te
             const curNote = Store.getNote(noteId);
             Assert.isTrue(curNote._isDirty, "curNote._isDirty deve essere true dopo il salvataggio dell'appunto");
             Assert.isTrue(curNote.content.includes('Appunto test salvataggio'));
+
+            const svg = editorEl.querySelector('#bkm_target .bookmark-icon svg');
+            Assert.isNotNull(svg);
+            Assert.strictEqual(svg.getAttribute('fill'), 'currentColor', "L'icona del segnalibro deve essere piena quando contiene una nota");
         } finally {
             dummyInput.remove();
         }
     });
 
-    test("Bookmarks: insertBookmark con segnalibro commentato preesistente interroga confirm di importazione", () => {
+    test("Bookmarks: insertBookmark con segnalibro commentato preesistente apre la modale con 3 opzioni e sposta la nota", () => {
         const editorEl = document.getElementById('noteContent');
-        editorEl.innerHTML = '<p><span id="bkm_old" class="adv-bookmark-marker"><span class="bookmark-comment-data">Vecchio Appunto</span></span></p>';
-
-        let confirmPrompted = false;
-        const origConfirm = window.confirm;
-        window.confirm = () => { confirmPrompted = true; return true; }; // Simula importazione confermata
+        editorEl.innerHTML = '<p><span id="bkm_old" class="adv-bookmark-marker"><span class="bookmark-icon"></span><span class="bookmark-comment-data">Vecchio Appunto</span></span></p>';
 
         try {
             const p = editorEl.querySelector('p');
             const r = document.createRange();
-            r.setStart(p.firstChild, 0);
+            r.setStart(p, 0);
             r.collapse(true);
             const sel = window.getSelection();
             sel.removeAllRanges();
@@ -261,12 +267,25 @@ describe("Editor Bookmarks: Segnalibri, Timer 15 Minuti, Snooze & Appunti (15 Te
 
             Editor.insertBookmark();
 
-            Assert.isTrue(confirmPrompted, "Deve chiedere se importare l'appunto preesistente");
+            const overlay = document.getElementById('bookmarkNoteConfirmOverlay');
+            Assert.isNotNull(overlay, "Deve aprire la modale di conferma con anteprima dell'appunto preesistente");
+            Assert.isTrue(overlay.textContent.includes('Vecchio Appunto'));
+
+            const footerBtns = overlay.querySelectorAll('#bkmModalFooter button');
+            Assert.strictEqual(footerBtns.length, 3, "La modale deve avere 3 opzioni: Annulla, Nota nuova e Sposta nota");
+
+            const moveBtn = overlay.querySelector('#bkmModalFooter button.btn-primary');
+            Assert.isNotNull(moveBtn);
+            moveBtn.click();
+
+            Assert.isNull(document.getElementById('bookmarkNoteConfirmOverlay'));
             const newMarker = editorEl.querySelector('.adv-bookmark-marker');
             Assert.isNotNull(newMarker);
             Assert.isTrue(newMarker.querySelector('.bookmark-comment-data').textContent.includes('Vecchio Appunto'));
+            Assert.strictEqual(newMarker.querySelector('.bookmark-icon svg').getAttribute('fill'), 'currentColor');
         } finally {
-            window.confirm = origConfirm;
+            const staleOverlay = document.getElementById('bookmarkNoteConfirmOverlay');
+            if (staleOverlay) staleOverlay.querySelector('#bkmModalCloseBtn')?.click();
         }
     });
 
