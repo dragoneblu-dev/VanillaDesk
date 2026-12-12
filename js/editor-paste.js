@@ -191,7 +191,7 @@ Object.assign(Editor, {
             });
 
         if (!isSpreadsheetData && !isFromOfficeOrExcel && !hasInternalImageRef && !hasCachedBlobImage && imageFiles.length > 0 && (!hasTextContent || isFileNamesOnlyText)) {
-            const isBlockedTarget = (isInsideWidget && !targetNode.closest('.simple-table-wrapper td, .simple-table-wrapper th, .widget-type-columns .col-box')) ||
+            const isBlockedTarget = (isInsideWidget && !targetNode.closest('.simple-table-wrapper td, .simple-table-wrapper th, .widget-type-columns .col-box, .widget-type-columns .adv-columns-continuous')) ||
                                     !!targetNode.closest('.code-content');
             if (isBlockedTarget) {
                 e.preventDefault();
