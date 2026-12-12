@@ -16,6 +16,7 @@
  * FEAT IMAGE DRAG GHOST & LINE SNAP: Miniatura canvas sincrona (max 104px) spostata in basso a destra del puntatore (setDragImage) e rilascio immagini in LI/BLOCKQUOTE/TD/TH vincolato ai confini di riga (<br>) con indicatore a L (└/┌) ai bordi del blocco.
  * FEAT SIDE COLUMN DROP & PADDING ROUTING: Supporto al drop laterale (immagini e blocchi interi) anche sul padding esterno di #editorScrollContent, fallback robusto su scrollArea.drop / editorEl.drop e preservazione stato su dragleave verso scrollArea.
  * FEAT VERTICAL BLOCKS IN COLUMNS: Supporto al rilascio verticale di blocchi interi selezionati (paragrafi, titoli, elenchi/checklist, citazioni) dentro, tra e fuori dalle colonne con sincronizzazione stato colonne.
+ * FEAT UNIFIED SELECTION DRAG (TEXT + IMAGE): Drag & Drop coerente per selezioni miste Testo + Immagine indipendentemente dall'avvio su testo o immagine, e supporto immagini nelle colonne in flusso continuo (.adv-columns-continuous).
  */
 
 window.EventsGlobal = window.EventsGlobal || {};
@@ -23,6 +24,21 @@ window.EventsGlobal = window.EventsGlobal || {};
 Object.assign(EventsGlobal, {
     _dragScrollTimer: null,
     _dragScrollSpeed: 0,
+    _imgMouseDownSel: null,
+
+    _setSelectionDragGhost: (e, plainText) => {
+        if (!e || !e.dataTransfer || typeof e.dataTransfer.setDragImage !== 'function') return;
+        const snippet = (plainText || '').replace(/\s+/g, ' ').trim();
+        const label = snippet.length > 28 ? snippet.slice(0, 28) + '…' : (snippet || '2+');
+        const ghost = document.createElement('div');
+        ghost.style.cssText = 'position:fixed; top:-9999px; left:-9999px; padding:6px 12px; border-radius:6px; background:var(--bg-color, #fff); color:var(--text-primary, #111); border:1px solid var(--accent-color, #2563eb); box-shadow:0 4px 12px rgba(0,0,0,0.2); font-size:0.8rem; font-weight:600; display:inline-flex; align-items:center; gap:6px; white-space:nowrap; pointer-events:none; z-index:999999;';
+        const imgIcon = (typeof Icons !== 'undefined' && Icons.image) ? Icons.image : '🖼️';
+        const safeLabel = (typeof UI !== 'undefined' && typeof UI.escapeHTML === 'function') ? UI.escapeHTML(label) : label;
+        ghost.innerHTML = `<span style="display:inline-flex; color:var(--accent-color);">${imgIcon}</span><span>${safeLabel}</span>`;
+        document.body.appendChild(ghost);
+        e.dataTransfer.setDragImage(ghost, -10, -10);
+        setTimeout(() => { if (ghost.parentNode) ghost.remove(); }, 0);
+    },
 
     toggleDragShield: (enable, draggedType) => {
         let shield = document.getElementById('drag-shield-style');
@@ -366,7 +382,9 @@ Object.assign(EventsGlobal, {
                 AppState.draggedBlockType = null;
                 AppState._draggedImageElement = null;
                 AppState._draggedBlocksData = null;
+                AppState._draggedRangeData = null;
                 AppState._activeColumnSideDrop = null;
+                EventsGlobal._imgMouseDownSel = null;
 
                 if (ok) {
                     if (typeof Editor !== 'undefined' && typeof Editor._ensureLastLineBreak === 'function') {
@@ -382,11 +400,28 @@ Object.assign(EventsGlobal, {
             });
         }
 
+        // Salvaguarda cross-browser: memorizza l'eventuale selezione attiva se mousedown parte su un'immagine inclusa nella selezione
+        editorEl.addEventListener('mousedown', (e) => {
+            EventsGlobal._imgMouseDownSel = null;
+            if (!AppState.isEditMode || e.button !== 0) return;
+            if (e.target && e.target.tagName === 'IMG' && !e.target.closest('.block-citation')) {
+                const curSel = window.getSelection();
+                if (EventsGlobal._isImgInMultiSelection(e.target, curSel)) {
+                    EventsGlobal._imgMouseDownSel = { img: e.target, range: curSel.getRangeAt(0).cloneRange() };
+                }
+            }
+        }, true);
+
+        document.addEventListener('mouseup', () => {
+            EventsGlobal._imgMouseDownSel = null;
+        });
+
         // MOTORE DI GESTIONE TRASCINAMENTO BLOCCHI NELL'EDITOR (DRAG & DROP WIDGETS)
         editorEl.addEventListener('dragstart', (e) => {
             if (!AppState.isEditMode) return;
 
             AppState._draggedBlocksData = null;
+            AppState._draggedRangeData = null;
             AppState._activeColumnSideDrop = null;
 
             let target = e.target;
@@ -416,7 +451,7 @@ Object.assign(EventsGlobal, {
             
             const isDraggableImage = (imgEl) => {
                 if (!imgEl || imgEl.tagName !== 'IMG') return false;
-                return !imgEl.closest('.adv-widget-shell') || !!imgEl.closest('.simple-table-wrapper, .widget-type-columns .col-box');
+                return !imgEl.closest('.adv-widget-shell') || !!imgEl.closest('.simple-table-wrapper, .widget-type-columns .col-box, .widget-type-columns .adv-columns-continuous');
             };
 
             const startImageDrag = (imgEl) => {
@@ -475,16 +510,35 @@ Object.assign(EventsGlobal, {
                 }
             };
 
-            if (isDraggableImage(target)) {
+            const sel = window.getSelection();
+            const savedDownSel = EventsGlobal._imgMouseDownSel;
+            EventsGlobal._imgMouseDownSel = null;
+            if (savedDownSel && savedDownSel.img === target && (!sel || sel.isCollapsed) && sel) {
+                try {
+                    sel.removeAllRanges();
+                    sel.addRange(savedDownSel.range);
+                } catch (_) {}
+            }
+
+            const isMultiSelectionWithImg = isDraggableImage(target) && EventsGlobal._isImgInMultiSelection(target, sel);
+
+            if (isDraggableImage(target) && !isMultiSelectionWithImg) {
                 startImageDrag(target);
                 return;
             }
+
+            if (isMultiSelectionWithImg && typeof ImageManager !== 'undefined') {
+                if (typeof ImageManager.hideResizerOverlay === 'function') ImageManager.hideResizerOverlay();
+                if (typeof ImageManager.hideFloatingMenu === 'function') ImageManager.hideFloatingMenu();
+            }
             
-            const widgetWrapper = target.closest(WidgetManager.blockSelector + ', .simple-table-wrapper');
+            const widgetWrapper = !isMultiSelectionWithImg
+                ? target.closest(WidgetManager.blockSelector + ', .simple-table-wrapper')
+                : null;
             
             if (widgetWrapper) {
                 const isInsideEditableColBox = widgetWrapper.classList.contains('widget-type-columns') &&
-                    !!target.closest('.col-box') &&
+                    !!target.closest('.col-box, .adv-columns-continuous') &&
                     !target.closest('.widget-drag-handle, .columns-drag-handle, .columns-opt-btn, .col-resizer');
 
                 if (!isInsideEditableColBox) {
@@ -515,7 +569,6 @@ Object.assign(EventsGlobal, {
 
             // GESTIONE TRASCINAMENTO TESTO SELEZIONATO (INLINE TEXT DRAG & WHOLE BLOCKS DRAG)
             // Blocca selezioni che intersecano widget protetti e gestisce eventuale immagine isolata selezionata
-            const sel = window.getSelection();
             if (sel && !sel.isCollapsed && sel.rangeCount > 0) {
                 const range = sel.getRangeAt(0);
                 const container = range.commonAncestorContainer;
@@ -524,7 +577,7 @@ Object.assign(EventsGlobal, {
                 // Se la selezione contiene esclusivamente una singola immagine draggabile senza testo, gestiscila come drag immagine
                 if (elementNode && elementNode.querySelectorAll && range.toString().trim() === '') {
                     const imgs = Array.from(elementNode.querySelectorAll('img')).filter(im => sel.containsNode(im, true) && isDraggableImage(im));
-                    if (imgs.length === 1) {
+                    if (imgs.length === 1 && !EventsGlobal._isImgInMultiSelection(imgs[0], sel)) {
                         startImageDrag(imgs[0]);
                         return;
                     }
@@ -544,13 +597,32 @@ Object.assign(EventsGlobal, {
                     }
                 }
 
-                if (typeof Editor !== 'undefined' && typeof Editor.saveSnapshot === 'function') {
-                    Editor.saveSnapshot(true);
+                if (typeof Editor !== 'undefined') {
+                    clearTimeout(Editor.typingTimer);
+                    Editor.isTyping = false;
+                    if (typeof Editor.saveSnapshot === 'function') Editor.saveSnapshot(true);
                 }
 
+                const plainText = sel.toString();
                 const wholeBlocks = EventsGlobal._getSelectedWholeBlocks(range, sel, editorEl);
-                if (wholeBlocks) {
+                if (wholeBlocks && !(wholeBlocks.blocks.length === 1 && wholeBlocks.blocks[0].tagName === 'IMG')) {
                     AppState._draggedBlocksData = wholeBlocks;
+                    e.dataTransfer.effectAllowed = 'move';
+                    if (isMultiSelectionWithImg) EventsGlobal._setSelectionDragGhost(e, plainText);
+                } else {
+                    const tempCheck = document.createElement('div');
+                    tempCheck.appendChild(range.cloneContents());
+                    if (isMultiSelectionWithImg || tempCheck.querySelector('img')) {
+                        const startScope = EventsGlobal._getRangeEditableScope(range.startContainer, editorEl);
+                        const endScope = EventsGlobal._getRangeEditableScope(range.endContainer, editorEl);
+                        if (!startScope || startScope !== endScope) {
+                            e.preventDefault();
+                            return;
+                        }
+                        AppState._draggedRangeData = { range: range.cloneRange(), scope: startScope };
+                        e.dataTransfer.effectAllowed = 'move';
+                        if (isMultiSelectionWithImg) EventsGlobal._setSelectionDragGhost(e, plainText);
+                    }
                 }
 
                 let common = range.commonAncestorContainer;
@@ -562,12 +634,13 @@ Object.assign(EventsGlobal, {
                     tempDiv.appendChild(range.cloneContents());
 
                     let cleanHtml = tempDiv.innerHTML.replace(/<\/?(ul|ol|li|p|div)[^>]*>/gi, '');
-                    const plainText = sel.toString();
 
                     e.dataTransfer.setData('text/plain', plainText);
                     if (cleanHtml) {
                         e.dataTransfer.setData('text/html', cleanHtml);
                     }
+                } else if (AppState._draggedBlocksData || AppState._draggedRangeData) {
+                    e.dataTransfer.setData('text/plain', plainText || ' ');
                 }
             }
         });
@@ -633,12 +706,13 @@ Object.assign(EventsGlobal, {
                 let protectedParent = dropNode.closest(WidgetManager.blockSelector + ', .simple-table-wrapper');
                 let targetElement = null;
 
-                // Consente il drop di immagini dentro le celle di tabella semplice e dentro le colonne indipendenti
+                // Consente il drop di immagini dentro le celle di tabella semplice e dentro le colonne (indipendenti e continue)
                 if (protectedParent && protectedParent.classList.contains('simple-table-wrapper') && ['image', 'snippet'].includes(AppState.draggedBlockType)) {
                     protectedParent = null; 
                 } else if (protectedParent && protectedParent.classList.contains('widget-type-columns') && AppState.draggedBlockType === 'image') {
                     const colState = typeof ColumnManager !== 'undefined' ? ColumnManager.getState(protectedParent.id) : null;
-                    if (colState && colState.mode === 'independent' && dropNode.closest('.col-box')) {
+                    if (colState && ((colState.mode === 'independent' && dropNode.closest('.col-box')) ||
+                                     (colState.mode === 'continuous' && dropNode.closest('.adv-columns-continuous')))) {
                         protectedParent = null;
                     }
                 }
@@ -676,7 +750,7 @@ Object.assign(EventsGlobal, {
                     indicator.classList.remove('adv-drop-ind-vertical');
                     indicator.style.height = '';
 
-                    if (targetElement.classList.contains('col-box') && AppState.draggedBlockType === 'image') {
+                    if ((targetElement.classList.contains('col-box') || targetElement.classList.contains('adv-columns-continuous')) && AppState.draggedBlockType === 'image') {
                         indicator.classList.remove('adv-drop-ind-up', 'adv-drop-ind-down');
                         const topPos = isTop ? rect.top + 4 : rect.bottom - 4;
                         indicator.style.top = (topPos + window.scrollY - 1) + 'px';
@@ -770,6 +844,26 @@ Object.assign(EventsGlobal, {
                         EventsGlobal._dragScrollTimer = null;
                     }
                 }
+                return;
+            }
+
+            if (AppState._draggedRangeData && AppState.isEditMode) {
+                const rangeTarget = EventsGlobal._resolveRangeDropTarget(e, editorEl, AppState._draggedRangeData);
+                if (rangeTarget) {
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = 'move';
+                    EventsGlobal._updateDragScrollAssist(e.clientY);
+                    EventsGlobal._showVerticalDropIndicator({
+                        side: 'left',
+                        rect: { top: rangeTarget.rect.top, left: rangeTarget.rect.left + 2, height: Math.max(16, Math.min(36, rangeTarget.rect.height || 20)) }
+                    });
+                } else {
+                    EventsGlobal.hideDropIndicator();
+                    if (EventsGlobal._dragScrollTimer) {
+                        cancelAnimationFrame(EventsGlobal._dragScrollTimer);
+                        EventsGlobal._dragScrollTimer = null;
+                    }
+                }
             }
         });
 
@@ -782,8 +876,8 @@ Object.assign(EventsGlobal, {
                 return;
             }
 
-            if (AppState.draggedBlockId || AppState._draggedBlocksData) {
-                if (scrollArea) {
+            if (AppState.draggedBlockId || AppState._draggedBlocksData || AppState._draggedRangeData) {
+                if (scrollArea && !AppState._draggedRangeData) {
                     if (e.relatedTarget === scrollArea) return;
                     const sRect = scrollArea.getBoundingClientRect();
                     if (e.clientX > sRect.left && e.clientX < sRect.right &&
@@ -816,7 +910,9 @@ Object.assign(EventsGlobal, {
             AppState.draggedBlockType = null;
             AppState._draggedImageElement = null;
             AppState._draggedBlocksData = null;
+            AppState._draggedRangeData = null;
             AppState._activeColumnSideDrop = null;
+            EventsGlobal._imgMouseDownSel = null;
             document.querySelectorAll('.node-content').forEach(el => { el.classList.remove('drag-top', 'drag-bottom', 'drag-middle'); }); 
             const tc = document.getElementById('treeContainer');
             if (tc) tc.classList.remove('drag-over-root'); 
@@ -956,16 +1052,17 @@ Object.assign(EventsGlobal, {
 
                 let protectedParent = dropNode && dropNode.closest ? dropNode.closest(WidgetManager.blockSelector + ', .simple-table-wrapper') : null;
                 let targetElement = null;
-                let isDropInsideIndependentColumn = false;
+                let isDropInsideColumnArea = false;
 
-                // DRAG & DROP: Ignora lo scudo se rilasciamo l'immagine in una tabella semplice o in una colonna indipendente
+                // DRAG & DROP: Ignora lo scudo se rilasciamo l'immagine in una tabella semplice o dentro colonne (indipendenti/continue)
                 if (protectedParent && protectedParent.classList.contains('simple-table-wrapper') && ['image', 'snippet'].includes(draggedType)) {
                     protectedParent = null; 
                 } else if (protectedParent && protectedParent.classList.contains('widget-type-columns') && draggedType === 'image') {
                     const colState = typeof ColumnManager !== 'undefined' ? ColumnManager.getState(protectedParent.id) : null;
-                    if (colState && colState.mode === 'independent' && dropNode.closest('.col-box')) {
+                    if (colState && ((colState.mode === 'independent' && dropNode.closest('.col-box')) ||
+                                     (colState.mode === 'continuous' && dropNode.closest('.adv-columns-continuous')))) {
                         protectedParent = null;
-                        isDropInsideIndependentColumn = true;
+                        isDropInsideColumnArea = true;
                     }
                 }
 
@@ -1010,8 +1107,12 @@ Object.assign(EventsGlobal, {
 
                     if (targetElement && targetElement.id !== 'noteContent' && !targetElement.classList.contains('editor-content')) {
                         const tag = targetElement.tagName.toUpperCase();
+                        const isTargetColArea = targetElement.classList.contains('col-box') || targetElement.classList.contains('adv-columns-continuous');
+                        const isParentColArea = targetElement.parentNode && targetElement.parentNode.classList &&
+                            (targetElement.parentNode.classList.contains('col-box') || targetElement.parentNode.classList.contains('adv-columns-continuous'));
 
-                        if (draggedType === 'image' && targetElement.classList.contains('col-box')) {
+                        if (draggedType === 'image' && isTargetColArea) {
+                            EventsGlobal._cleanFloatStylesForColumn(sourceBlock);
                             const imgWrapperP = document.createElement('p');
                             imgWrapperP.appendChild(sourceBlock);
                             if (!EventsGlobal._hasVisibleBlockContent(targetElement)) {
@@ -1025,7 +1126,8 @@ Object.assign(EventsGlobal, {
                                     targetElement.appendChild(imgWrapperP);
                                 }
                             }
-                        } else if (draggedType === 'image' && tag === 'P' && targetElement.parentNode && targetElement.parentNode.classList && targetElement.parentNode.classList.contains('col-box') && !EventsGlobal._hasVisibleBlockContent(targetElement) && targetElement.parentNode.children.length === 1) {
+                        } else if (draggedType === 'image' && tag === 'P' && isParentColArea && !EventsGlobal._hasVisibleBlockContent(targetElement) && targetElement.parentNode.children.length === 1) {
+                            EventsGlobal._cleanFloatStylesForColumn(sourceBlock);
                             const imgWrapperP = document.createElement('p');
                             imgWrapperP.appendChild(sourceBlock);
                             targetElement.parentNode.replaceChild(imgWrapperP, targetElement);
@@ -1044,6 +1146,7 @@ Object.assign(EventsGlobal, {
                         else {
                             let nodeToInsert = sourceBlock;
                             if (draggedType === 'image') {
+                                if (isDropInsideColumnArea) EventsGlobal._cleanFloatStylesForColumn(sourceBlock);
                                 const imgWrapperP = document.createElement('p');
                                 imgWrapperP.appendChild(sourceBlock);
                                 nodeToInsert = imgWrapperP;
@@ -1076,7 +1179,7 @@ Object.assign(EventsGlobal, {
                     if (oldColShell && document.body.contains(oldColShell)) {
                         ColumnManager.syncStateFromDOM(oldColShell.id);
                     }
-                    if (isDropInsideIndependentColumn) {
+                    if (isDropInsideColumnArea) {
                         const targetColShell = dropNode.closest('.widget-type-columns');
                         if (targetColShell && targetColShell !== oldColShell) {
                             ColumnManager.syncStateFromDOM(targetColShell.id);
@@ -1148,10 +1251,10 @@ Object.assign(EventsGlobal, {
                     ? EventsGlobal._resolveVerticalBlocksDropTarget(e, dropNode, editorEl, draggedBlocksData)
                     : null;
 
-                if (verticalTarget) {
-                    e.preventDefault();
-                    e.stopPropagation();
+                e.preventDefault();
+                e.stopPropagation();
 
+                if (verticalTarget) {
                     const ok = EventsGlobal._executeBlockVerticalDrop(verticalTarget, draggedBlocksData, editorEl);
                     if (ok) {
                         if (typeof Editor !== 'undefined' && typeof Editor._ensureLastLineBreak === 'function') {
@@ -1164,8 +1267,31 @@ Object.assign(EventsGlobal, {
                             EventsGlobal.scheduleHashtagHighlights();
                         }, 10);
                     }
-                    return;
                 }
+                return;
+            }
+
+            if (AppState._draggedRangeData && AppState.isEditMode) {
+                const draggedRangeData = AppState._draggedRangeData;
+                AppState._draggedRangeData = null;
+                EventsGlobal.stopDragAssist();
+
+                const rangeTarget = EventsGlobal._resolveRangeDropTarget(e, editorEl, draggedRangeData);
+                e.preventDefault();
+                e.stopPropagation();
+
+                if (rangeTarget && EventsGlobal._executeRangeDrop(rangeTarget, draggedRangeData, editorEl)) {
+                    if (typeof Editor !== 'undefined') {
+                        if (typeof Editor._ensureLastLineBreak === 'function') Editor._ensureLastLineBreak(editorEl);
+                        if (typeof Editor.healFontArtifacts === 'function') Editor.healFontArtifacts(editorEl);
+                    }
+                    setTimeout(() => {
+                        if (typeof WidgetManager !== 'undefined') WidgetManager.mountAll();
+                        if (typeof Store !== 'undefined') Store.triggerAutoSave();
+                        EventsGlobal.scheduleHashtagHighlights();
+                    }, 10);
+                }
+                return;
             }
 
             // Arresto Immediato del motore anche per rilasci a vuoto o di testo

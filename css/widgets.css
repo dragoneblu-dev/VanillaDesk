@@ -318,12 +318,12 @@ blockquote.block-citation:not(.adv-widget-shell) .citation-body { padding: 15px;
     border: 1px solid transparent; 
     border-radius: 6px; 
     transition: border-color 0.2s, background-color 0.2s; 
-    background: rgba(0,0,0,0.01); 
+    /*background: rgba(0,0,0,0.01); */
 }
 .adv-columns-container-wrap:hover, 
 .adv-columns-container-wrap:focus-within { 
     border-color: var(--border-color); 
-    background: rgba(0,0,0,0.02); 
+    /*background: rgba(0,0,0,0.02); */
 }
 
 /* Maniglia di Spostamento Drag: posizionata esternamente a sinistra con ponte continuo di hover */

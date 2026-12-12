@@ -70,7 +70,7 @@ UI.Minimap = {
                 bottom: 8px !important;
                 right: 16px !important;
                 height: auto !important;
-                z-index: 60 !important;
+                z-index: 88 !important;
                 border: 1px solid var(--border-color) !important;
                 border-radius: 8px !important;
                 background: color-mix(in srgb, var(--sidebar-bg) 88%, transparent) !important;

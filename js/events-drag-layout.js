@@ -1,14 +1,15 @@
 /**
  * events-drag-layout.js
  * Sottomodulo di EventsGlobal estratto da events-drag.js per separare la logica geometrica e DOM di rilascio:
- * - Rilevamento selezione blocchi interi su dragstart (_getSelectedWholeBlocks).
+ * - Rilevamento selezione blocchi interi su dragstart (_getSelectedWholeBlocks, incluso supporto a tag IMG diretti e colonne continue).
  * - Risoluzione bersagli laterali per auto-colonne (2 colonne ed espansione 2 -> 3) con protezione anti-duplicazione
  *   quando la sorgente è contenuta nel blocco bersaglio (es. immagine spostata da dentro un elenco o checklist accanto allo stesso elenco),
  *   risalita al contenitore radice (ul/ol/blockquote) e preservazione dei tag <a> attorno a immagini linkate.
  * - Risoluzione e rilascio verticale di blocchi interi (_resolveVerticalBlocksDropTarget, _executeBlockVerticalDrop)
- *   dentro, tra e fuori dalle colonne con sincronizzazione stato colonne e blocco rilascio su citazioni.
+ *   dentro, tra e fuori dalle colonne (indipendenti e continue) con sincronizzazione stato colonne e blocco rilascio su citazioni.
  * - Consente l'espansione 2 -> 3 colonne anche spostando l'unico elemento di una colonna sul bordo dell'altra colonna (bloccando solo l'auto-svuotamento sul bordo della stessa colonna).
- * - Rilascio inline di immagini su righe <br> dentro LI/BLOCKQUOTE/TD/TH e pulizia sicura del contenitore di origine (incluse .col-box e <a> rimasti vuoti).
+ * - Rilascio inline di immagini su righe <br> dentro LI/BLOCKQUOTE/TD/TH e pulizia sicura del contenitore di origine (incluse .col-box, .adv-columns-continuous e <a> rimasti vuoti).
+ * - Helper leggeri per drag & drop unificato di selezioni miste Testo + Immagine (_isImgInMultiSelection, _resolveRangeDropTarget, _executeRangeDrop).
  */
 
 window.EventsGlobal = window.EventsGlobal || {};
@@ -43,6 +44,44 @@ Object.assign(EventsGlobal, {
         return !!(frag && frag.querySelector && frag.querySelector('img, audio, video, iframe, svg, .adv-inline-shell'));
     },
 
+    _isImgInMultiSelection: (imgEl, sel) => {
+        if (!imgEl || !sel || sel.isCollapsed || !sel.rangeCount) return false;
+        const range = sel.getRangeAt(0);
+        try {
+            const imgRange = document.createRange();
+            imgRange.selectNode(imgEl);
+            const enclosed = range.compareBoundaryPoints(Range.START_TO_START, imgRange) <= 0 &&
+                             range.compareBoundaryPoints(Range.END_TO_END, imgRange) >= 0;
+            if (!enclosed) return false;
+            if (range.toString().replace(/[\u200B\uFEFF\u00A0\s]/g, '').length > 0) return true;
+            const frag = range.cloneContents();
+            return frag.querySelectorAll('img').length > 1 ||
+                   !!frag.querySelector('audio, video, iframe, svg, hr, .adv-inline-shell, .adv-widget-shell');
+        } catch (_) {
+            return false;
+        }
+    },
+
+    _getRangeEditableScope: (node, editorEl) => {
+        const el = node && node.nodeType === 3 ? node.parentNode : node;
+        if (!el || !el.closest) return null;
+        if (el.closest('pre.code-content, .adv-inline-shell, .block-citation')) return null;
+
+        const cell = el.closest('td, th');
+        if (cell) return cell.closest('.simple-table-wrapper') ? cell : null;
+
+        const protectedAncestor = el.closest(WidgetManager.blockSelector);
+        if (protectedAncestor) {
+            if (protectedAncestor.classList.contains('widget-type-columns')) {
+                const colState = typeof ColumnManager !== 'undefined' ? ColumnManager.getState(protectedAncestor.id) : null;
+                if (colState && colState.mode === 'independent') return el.closest('.col-box') || null;
+                if (colState && colState.mode === 'continuous') return el.closest('.adv-columns-continuous') || null;
+            }
+            return null;
+        }
+        return editorEl && editorEl.contains(el) ? editorEl : null;
+    },
+
     _getSelectedWholeBlocks: (range, sel, editorEl) => {
         if (!range || !sel || sel.isCollapsed || !editorEl) return null;
 
@@ -53,9 +92,9 @@ Object.assign(EventsGlobal, {
             const protectedAncestor = el.closest(WidgetManager.blockSelector);
             if (protectedAncestor) {
                 if (protectedAncestor.classList.contains('widget-type-columns')) {
-                    const colBox = el.closest('.col-box');
                     const colState = typeof ColumnManager !== 'undefined' ? ColumnManager.getState(protectedAncestor.id) : null;
-                    if (colBox && colState && colState.mode === 'independent') return colBox;
+                    if (colState && colState.mode === 'independent') return el.closest('.col-box') || null;
+                    if (colState && colState.mode === 'continuous') return el.closest('.adv-columns-continuous') || null;
                 }
                 return null;
             }
@@ -66,7 +105,7 @@ Object.assign(EventsGlobal, {
         const endScope = getScope(range.endContainer);
         if (!startScope || startScope !== endScope) return null;
 
-        const allowedTags = new Set(['P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE', 'UL', 'OL']);
+        const allowedTags = new Set(['P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE', 'UL', 'OL', 'IMG']);
         const children = Array.from(startScope.children);
         const candidates = children.filter((child, idx) => {
             if (range.startContainer === startScope && idx < range.startOffset) return false;
@@ -347,8 +386,10 @@ Object.assign(EventsGlobal, {
 
         const colShell = dropNode.closest('.widget-type-columns');
         const colState = (colShell && typeof ColumnManager !== 'undefined') ? ColumnManager.getState(colShell.id) : null;
-        const rawColBox = (colShell && colState && colState.mode === 'independent') ? dropNode.closest('.col-box') : null;
-        const targetContainer = (rawColBox && rawColBox.closest('.widget-type-columns') === colShell) ? rawColBox : editorEl;
+        const rawColArea = colShell && colState
+            ? (colState.mode === 'independent' ? dropNode.closest('.col-box') : (colState.mode === 'continuous' ? dropNode.closest('.adv-columns-continuous') : null))
+            : null;
+        const targetContainer = (rawColArea && rawColArea.closest('.widget-type-columns') === colShell) ? rawColArea : editorEl;
 
         if (targetContainer === editorEl && !colShell) {
             const otherProtected = dropNode.closest(WidgetManager.blockSelector + ', .simple-table-wrapper');
@@ -390,36 +431,276 @@ Object.assign(EventsGlobal, {
         if (!targetContainer || !document.body.contains(targetContainer)) return false;
         if (blocks.some(b => !document.body.contains(b) || b.contains(targetContainer))) return false;
 
-        const sourceColBox = (sourceScope && sourceScope.classList && sourceScope.classList.contains('col-box')) ? sourceScope : null;
-        const sourceColShell = sourceColBox ? sourceColBox.closest('.widget-type-columns') : null;
-        const targetColBox = targetContainer.classList && targetContainer.classList.contains('col-box') ? targetContainer : null;
-        const targetColShell = targetColBox ? targetColBox.closest('.widget-type-columns') : null;
+        const isColArea = (el) => el && el.classList && (el.classList.contains('col-box') || el.classList.contains('adv-columns-continuous'));
+        const sourceColArea = isColArea(sourceScope) ? sourceScope : null;
+        const sourceColShell = sourceColArea ? sourceColArea.closest('.widget-type-columns') : null;
+        const targetColArea = isColArea(targetContainer) ? targetContainer : null;
+        const targetColShell = targetColArea ? targetColArea.closest('.widget-type-columns') : null;
 
         const marker = document.createElement('span');
         marker.style.display = 'none';
         if (targetElement && targetElement.parentNode === targetContainer) {
-            if (targetColBox && targetColBox.children.length === 1 && !EventsGlobal._hasVisibleBlockContent(targetElement)) {
-                targetColBox.insertBefore(marker, targetElement);
+            if (targetColArea && targetColArea.children.length === 1 && !EventsGlobal._hasVisibleBlockContent(targetElement)) {
+                targetColArea.insertBefore(marker, targetElement);
                 targetElement.remove();
             } else {
                 targetContainer.insertBefore(marker, insertBefore ? targetElement : targetElement.nextSibling);
             }
         } else {
-            if (targetColBox && !EventsGlobal._hasVisibleBlockContent(targetColBox)) targetColBox.innerHTML = '';
+            if (targetColArea && !EventsGlobal._hasVisibleBlockContent(targetColArea)) targetColArea.innerHTML = '';
             targetContainer.appendChild(marker);
         }
 
         blocks.forEach(b => {
             if (b.parentNode) b.remove();
-            if (targetColBox) b.querySelectorAll('img').forEach(im => EventsGlobal._cleanFloatStylesForColumn(im));
+            if (targetColArea) {
+                if (b.tagName === 'IMG') {
+                    EventsGlobal._cleanFloatStylesForColumn(b);
+                    const pWrap = document.createElement('p');
+                    pWrap.appendChild(b);
+                    marker.parentNode.insertBefore(pWrap, marker);
+                    return;
+                }
+                b.querySelectorAll('img').forEach(im => EventsGlobal._cleanFloatStylesForColumn(im));
+            }
             marker.parentNode.insertBefore(b, marker);
         });
         marker.remove();
 
-        if (sourceColBox && document.body.contains(sourceColBox) && !Array.from(sourceColBox.children).some(c => EventsGlobal._hasVisibleBlockContent(c))) {
-            sourceColBox.innerHTML = '<p><br></p>';
+        if (sourceColArea && document.body.contains(sourceColArea) && !Array.from(sourceColArea.children).some(c => EventsGlobal._hasVisibleBlockContent(c))) {
+            sourceColArea.innerHTML = '<p><br></p>';
         } else if (sourceScope === editorEl && editorEl && editorEl.children.length === 0) {
             editorEl.innerHTML = '<p><br></p>';
+        }
+
+        if (typeof ColumnManager !== 'undefined') {
+            if (sourceColShell && document.body.contains(sourceColShell)) ColumnManager.syncStateFromDOM(sourceColShell.id);
+            if (targetColShell && targetColShell !== sourceColShell && document.body.contains(targetColShell)) ColumnManager.syncStateFromDOM(targetColShell.id);
+        }
+        return true;
+    },
+
+    _resolveRangeDropTarget: (e, editorEl, draggedRangeData) => {
+        if (!draggedRangeData || !draggedRangeData.range || !editorEl) return null;
+        let dropRange = null;
+        if (document.caretRangeFromPoint) {
+            dropRange = document.caretRangeFromPoint(e.clientX, e.clientY);
+        } else if (document.caretPositionFromPoint) {
+            const pos = document.caretPositionFromPoint(e.clientX, e.clientY);
+            if (pos) {
+                dropRange = document.createRange();
+                dropRange.setStart(pos.offsetNode, pos.offset);
+                dropRange.collapse(true);
+            }
+        }
+        if (!dropRange || !dropRange.startContainer || !editorEl.contains(dropRange.startContainer)) return null;
+
+        const dropEl = dropRange.startContainer.nodeType === 3 ? dropRange.startContainer.parentNode : dropRange.startContainer;
+        if (!dropEl || !dropEl.closest) return null;
+        if (dropEl.closest('.inline-note-wrapper, .adv-bookmark-marker, .widget-title, .adv-table-title')) return null;
+        if (!EventsGlobal._getRangeEditableScope(dropEl, editorEl)) return null;
+
+        try {
+            if (draggedRangeData.range.isPointInRange(dropRange.startContainer, dropRange.startOffset)) return null;
+        } catch (_) {}
+
+        let rect = dropRange.getBoundingClientRect();
+        if (!rect || (rect.height === 0 && rect.top === 0 && rect.left === 0)) {
+            const rects = dropRange.getClientRects ? dropRange.getClientRects() : null;
+            rect = (rects && rects.length > 0) ? rects[0] : { top: dropEl.getBoundingClientRect().top, left: dropEl.getBoundingClientRect().left, height: 20 };
+        }
+        return { range: dropRange, rect };
+    },
+
+    _executeRangeDrop: (rangeTarget, draggedRangeData, editorEl) => {
+        const { range: sourceRange, scope: sourceScope } = draggedRangeData;
+        const dropRange = rangeTarget.range;
+        if (!sourceScope || !document.body.contains(sourceScope)) return false;
+
+        const touchedBlocks = Array.from(sourceScope.children).filter(child => {
+            try { return sourceRange.intersectsNode(child); } catch (_) { return false; }
+        });
+
+        if (dropRange.startContainer.nodeType === 1 && ['IMG', 'BR', 'HR', 'INPUT'].includes(dropRange.startContainer.tagName)) {
+            dropRange.setStartBefore(dropRange.startContainer);
+            dropRange.collapse(true);
+        }
+
+        const anchor = document.createElement('span');
+        anchor.style.display = 'none';
+        dropRange.insertNode(anchor);
+
+        const frag = sourceRange.extractContents();
+        if (!anchor.parentNode) return false;
+
+        const sourceColBox = (sourceScope.classList && sourceScope.classList.contains('col-box')) ? sourceScope : null;
+        const sourceColShell = sourceScope.closest ? sourceScope.closest('.widget-type-columns') : null;
+        const targetColArea = anchor.parentNode.closest ? anchor.parentNode.closest('.col-box, .adv-columns-continuous') : null;
+        const targetColShell = anchor.parentNode.closest ? anchor.parentNode.closest('.widget-type-columns') : null;
+
+        // Ripulisce esclusivamente i blocchi toccati dall'estrazione senza intaccare righe vuote altrui
+        touchedBlocks.forEach(blk => {
+            if (!document.body.contains(blk)) return;
+            if (blk.querySelectorAll) {
+                blk.querySelectorAll('b, i, u, s, strong, em, a, span:not(.checklist-text):not(.adv-inline-shell):not(.inline-note-data):not(.bookmark-comment-data)').forEach(inl => {
+                    if (inl !== anchor && !inl.contains(anchor) && !inl.closest('.adv-inline-shell') &&
+                        inl.textContent.replace(/[\u200B\uFEFF\u00A0\s]/g, '') === '' &&
+                        !inl.querySelector('img, audio, video, iframe, svg, br, .adv-inline-shell')) {
+                        inl.remove();
+                    }
+                });
+                if (blk.tagName === 'BLOCKQUOTE') {
+                    blk.querySelectorAll('p, div, h1, h2, h3, h4, h5, h6').forEach(sub => {
+                        if (!sub.contains(anchor) && !EventsGlobal._hasVisibleBlockContent(sub)) sub.remove();
+                    });
+                }
+            }
+            if (blk.classList && blk.classList.contains('adv-checklist')) {
+                blk.querySelectorAll('.checklist-text').forEach(sp => {
+                    if (!sp.contains(anchor) && !EventsGlobal._hasVisibleBlockContent(sp)) sp.textContent = '\u200B';
+                });
+            }
+            if (blk.tagName === 'UL' || blk.tagName === 'OL') {
+                Array.from(blk.querySelectorAll('li')).forEach(li => {
+                    if (!li.contains(anchor) && !EventsGlobal._hasVisibleBlockContent(li)) li.remove();
+                });
+            }
+            if (!blk.contains(anchor) && ['P', 'DIV', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE', 'UL', 'OL'].includes(blk.tagName) && !EventsGlobal._hasVisibleBlockContent(blk)) {
+                blk.remove();
+            }
+        });
+        if ((sourceColBox || (sourceScope.classList && sourceScope.classList.contains('adv-columns-continuous'))) &&
+            !Array.from(sourceScope.children).some(c => EventsGlobal._hasVisibleBlockContent(c) || c.contains(anchor))) {
+            sourceScope.innerHTML = '<p><br></p>';
+        } else if (sourceScope === editorEl && editorEl.children.length === 0) {
+            editorEl.innerHTML = '<p><br></p>';
+        } else if ((sourceScope.tagName === 'TD' || sourceScope.tagName === 'TH') && !EventsGlobal._hasVisibleBlockContent(sourceScope) && !sourceScope.contains(anchor)) {
+            sourceScope.innerHTML = '<br>';
+        }
+
+        Array.from(frag.children).forEach(ch => {
+            if (['P', 'DIV', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE'].includes(ch.tagName) && !EventsGlobal._hasVisibleBlockContent(ch)) {
+                ch.remove();
+            }
+        });
+
+        if (targetColArea) {
+            frag.querySelectorAll('img').forEach(im => EventsGlobal._cleanFloatStylesForColumn(im));
+        }
+
+        const blockSet = new Set(['P', 'DIV', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'UL', 'OL', 'BLOCKQUOTE', 'PRE', 'TABLE', 'HR']);
+        const hasBlocks = Array.from(frag.children).some(c => blockSet.has(c.tagName.toUpperCase()));
+        const anchorHost = anchor.parentNode.closest ? anchor.parentNode.closest('p, h1, h2, h3, h4, h5, h6, li, td, th, blockquote') : null;
+        let caretTarget = null;
+        let caretUseAnchor = false;
+
+        if (!hasBlocks) {
+            if (!anchorHost || anchor.parentNode === editorEl || anchor.parentNode.classList.contains('col-box') || anchor.parentNode.classList.contains('adv-columns-continuous')) {
+                const p = document.createElement('p');
+                p.appendChild(frag);
+                anchor.parentNode.insertBefore(p, anchor);
+                caretTarget = p;
+            } else {
+                const host = anchor.parentNode;
+                if (!EventsGlobal._hasVisibleBlockContent(host)) {
+                    Array.from(host.children).forEach(ch => { if (ch.tagName === 'BR') ch.remove(); });
+                }
+                host.insertBefore(frag, anchor);
+                caretUseAnchor = true;
+            }
+        } else if (anchorHost && (anchorHost.tagName === 'TD' || anchorHost.tagName === 'TH' || anchorHost.tagName === 'LI')) {
+            const flat = document.createDocumentFragment();
+            Array.from(frag.childNodes).forEach((n, idx) => {
+                if (n.nodeType === 1 && /^(P|DIV|H[1-6])$/.test(n.tagName)) {
+                    if (idx > 0) flat.appendChild(document.createElement('br'));
+                    while (n.firstChild) flat.appendChild(n.firstChild);
+                } else {
+                    flat.appendChild(n);
+                }
+            });
+            const host = anchor.parentNode;
+            if (!EventsGlobal._hasVisibleBlockContent(host)) {
+                Array.from(host.children).forEach(ch => { if (ch.tagName === 'BR') ch.remove(); });
+            }
+            host.insertBefore(flat, anchor);
+            caretUseAnchor = true;
+        } else {
+            const outFrag = document.createDocumentFragment();
+            let inlineBuf = [];
+            let lastInserted = null;
+            const flushBuf = () => {
+                if (inlineBuf.length === 0) return;
+                const p = document.createElement('p');
+                inlineBuf.forEach(n => p.appendChild(n));
+                if (EventsGlobal._hasVisibleBlockContent(p)) {
+                    outFrag.appendChild(p);
+                    lastInserted = p;
+                }
+                inlineBuf = [];
+            };
+            Array.from(frag.childNodes).forEach(n => {
+                if (n.nodeType === 1 && blockSet.has(n.tagName.toUpperCase())) {
+                    flushBuf();
+                    outFrag.appendChild(n);
+                    lastInserted = n;
+                } else {
+                    inlineBuf.push(n);
+                }
+            });
+            flushBuf();
+
+            const insertContainer = anchorHost ? anchorHost.parentNode : anchor.parentNode;
+            let insertBeforeNode = anchorHost ? anchorHost.nextSibling : anchor;
+            if (anchorHost) {
+                const tailR = document.createRange();
+                tailR.setStartAfter(anchor);
+                tailR.setEnd(anchorHost, anchorHost.childNodes.length);
+                const tail = tailR.extractContents();
+                const tmpR = document.createRange();
+                tmpR.selectNodeContents(tail);
+                if (EventsGlobal._getRangeHasVisibleContent(tmpR)) {
+                    const tailP = document.createElement('p');
+                    tailP.appendChild(tail);
+                    insertContainer.insertBefore(tailP, insertBeforeNode);
+                    insertBeforeNode = tailP;
+                }
+            }
+            insertContainer.insertBefore(outFrag, insertBeforeNode);
+            if (anchorHost && !EventsGlobal._hasVisibleBlockContent(anchorHost)) anchorHost.remove();
+            caretTarget = lastInserted;
+        }
+
+        const caretRange = document.createRange();
+        let hasCaret = false;
+        if (caretUseAnchor && document.body.contains(anchor)) {
+            caretRange.setStartBefore(anchor);
+            caretRange.collapse(true);
+            hasCaret = true;
+        } else if (caretTarget && document.body.contains(caretTarget)) {
+            if (caretTarget.tagName === 'UL' || caretTarget.tagName === 'OL') {
+                const lastLi = caretTarget.querySelector('li:last-child');
+                caretTarget = (lastLi && (lastLi.querySelector('.checklist-text') || lastLi)) || caretTarget;
+            }
+            if (caretTarget.nodeType === 1 && ['IMG', 'HR'].includes(caretTarget.tagName)) {
+                caretRange.setStartAfter(caretTarget);
+            } else if (caretTarget.nodeType === 1) {
+                caretRange.selectNodeContents(caretTarget);
+            } else {
+                caretRange.setStart(caretTarget, caretTarget.nodeValue ? caretTarget.nodeValue.length : 0);
+            }
+            caretRange.collapse(false);
+            hasCaret = true;
+        }
+        if (anchor.parentNode) anchor.remove();
+
+        if (hasCaret) {
+            editorEl.focus({ preventScroll: true });
+            const sel = window.getSelection();
+            if (sel) {
+                sel.removeAllRanges();
+                sel.addRange(caretRange);
+                if (typeof Editor !== 'undefined') Editor.savedRange = caretRange.cloneRange();
+            }
         }
 
         if (typeof ColumnManager !== 'undefined') {
@@ -465,7 +746,7 @@ Object.assign(EventsGlobal, {
             if (!imgEl || !document.body.contains(imgEl)) return false;
 
             sourceColBox = imgEl.closest('.col-box');
-            sourceColShell = sourceColBox ? sourceColBox.closest('.widget-type-columns') : null;
+            sourceColShell = imgEl.closest('.widget-type-columns');
             oldImgParent = imgEl.parentNode;
             oldImgPrev = imgEl.previousSibling;
             oldImgNext = imgEl.nextSibling;
@@ -480,12 +761,18 @@ Object.assign(EventsGlobal, {
             sourceColBox = (sourceInfo.scope && sourceInfo.scope.classList && sourceInfo.scope.classList.contains('col-box'))
                 ? sourceInfo.scope
                 : null;
-            sourceColShell = sourceColBox ? sourceColBox.closest('.widget-type-columns') : null;
+            sourceColShell = (sourceInfo.scope && sourceInfo.scope.closest)
+                ? sourceInfo.scope.closest('.widget-type-columns')
+                : null;
 
             sourceHTML = blocks.map(b => {
                 const clone = b.cloneNode(true);
                 if (typeof Editor !== 'undefined' && typeof Editor.stripTransientArtifacts === 'function' && clone.innerHTML.includes('search-highlight')) {
                     Editor.stripTransientArtifacts(clone, { removeSearchHighlights: true, removeMarkedShadows: false });
+                }
+                if (clone.tagName === 'IMG') {
+                    EventsGlobal._cleanFloatStylesForColumn(clone);
+                    return `<p>${clone.outerHTML}</p>`;
                 }
                 const loneImg = EventsGlobal._isSingleImageParagraph(clone);
                 if (loneImg) EventsGlobal._cleanFloatStylesForColumn(loneImg);
@@ -524,6 +811,10 @@ Object.assign(EventsGlobal, {
                     const hasAny = Array.from(sourceColBox.children).some(c => EventsGlobal._hasVisibleBlockContent(c));
                     if (!hasAny) {
                         sourceColBox.innerHTML = '<p><br></p>';
+                    }
+                } else if (sourceInfo.scope && sourceInfo.scope.classList && sourceInfo.scope.classList.contains('adv-columns-continuous')) {
+                    if (!Array.from(sourceInfo.scope.children).some(c => EventsGlobal._hasVisibleBlockContent(c))) {
+                        sourceInfo.scope.innerHTML = '<p><br></p>';
                     }
                 } else if (editorEl && editorEl.children.length === 0) {
                     const emptyP = document.createElement('p');
@@ -805,14 +1096,14 @@ Object.assign(EventsGlobal, {
             }
         }
 
-        if (oldParent.classList && oldParent.classList.contains('col-box')) {
+        if (oldParent.classList && (oldParent.classList.contains('col-box') || oldParent.classList.contains('adv-columns-continuous'))) {
             if (!EventsGlobal._hasVisibleBlockContent(oldParent)) {
                 oldParent.innerHTML = '<p><br></p>';
             }
             return;
         }
 
-        if (oldParent.tagName === 'P' && (!oldParent.closest('.adv-widget-shell') || oldParent.closest('.widget-type-columns .col-box'))) {
+        if (oldParent.tagName === 'P' && (!oldParent.closest('.adv-widget-shell') || oldParent.closest('.widget-type-columns .col-box, .widget-type-columns .adv-columns-continuous'))) {
             const hasContent = oldParent.textContent.replace(/[\u200B\uFEFF\u00A0\s]/g, '').length > 0 ||
                                !!oldParent.querySelector('img, audio, video, iframe, input, svg, .adv-widget-shell, .adv-inline-shell');
             if (!hasContent) {
