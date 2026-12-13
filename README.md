@@ -14,7 +14,6 @@
 
 Languages: [English](README.md) | [Italiano](README.it.md)
 
-
 ![Vanilla JS](https://img.shields.io/badge/Vanilla_JS-1572B6?style=for-the-badge&logo=javascript&logoColor=white)
 ![HTML5](https://img.shields.io/badge/HTML5-1572B6?style=for-the-badge&logo=html5&logoColor=white)
 ![CSS3](https://img.shields.io/badge/CSS3-1572B6?style=for-the-badge&logo=css3&logoColor=white)
@@ -24,9 +23,9 @@ Languages: [English](README.md) | [Italiano](README.it.md)
 
 ![VanillaDesk Banner](vanillaDesk.png)
 
-VanillaDesk is not just a simple notepad. It’s a hybrid workspace that combines an **advanced WYSIWYG word processor** with a powerful **in-memory Relational Database Engine (RDBMS)**.
+VanillaDesk is not just a simple notepad. It’s a hybrid workspace that combines an **advanced WYSIWYG word processor** with a powerful **in-memory Relational Database Engine (RDBMS)**, visual graph studios, and programmable automations.
 
-Everything runs at lightning speed, entirely in your browser. No servers, no clouds, no subscriptions, no dependencies (Zero NPM, No React/Vue/Angular). Just pure, solid, and blazingly fast **Vanilla JavaScript**.
+Everything runs at lightning speed, entirely in your browser. No servers, no clouds, no subscriptions, no build steps, no dependencies (Zero NPM, No React/Vue/Angular). Just pure, solid, and blazingly fast **Vanilla JavaScript**.
 
 ![Diario e Timeline](vanillaDesk2.png)
 ![Code & Kamban](vanillaDesk3.png)
@@ -36,19 +35,30 @@ Working as an IT professional in **AMS (Application Management Services)**, I co
 
 ## Key Features
 
-* **100% Privacy & Local-First:** Your data never leaves your computer. The app saves everything into a local folder (Workspace) on your hard drive using the native *File System Access API*.
-* **Native Relational Databases:** Turn raw data into Kanban Boards, Calendars, or Gantt Charts (Timelines) with a few clicks. Supports inter-table Relations, Rollups, and Formulas.
-* **Automation Engine & Macros:** Create Triggers and Actions. Fire chain updates, trigger sound alerts, or modify hundreds of records in batch via custom programmable buttons.
-* **Sandboxed JS Formulas:** A computation engine that allows you to write pure JavaScript code inside cells for complex math, string manipulation, and dynamic styling.
-* **Transclusion (Live Citations):** Dynamically embed a text block or a table from another note. Edit the original, and all citations across your entire workspace update in real-time.
-* **Military-Grade Encryption:** Protect your data with native WebCrypto API AES-GCM 256-bit encryption. Set a password, and the JSON saved on your disk becomes completely unreadable.
-* **Crash Recovery System:** With every keystroke, the app performs a silent backup in IndexedDB. If your browser crashes or the tab is accidentally closed, your session is restored instantly.
+* **100% Privacy & Dual Local-First Storage:** Your data never leaves your computer. Choose between:
+  * **Local Disk Folder (*File System Access API*):** Saves fragmented JSON files (`notes/`, `databases/`, `assets/`) directly to a folder on your PC with atomic writes and 3-way conflict resolution.
+  * **Browser Storage (*IndexedDB*):** Multi-workspace management directly inside the browser with offline JSON backup reminders—ideal for instant use, restricted corporate environments, or non-Chromium browsers.
+* **Native Relational Databases (RDBMS):** Turn tables into **Kanban Boards**, **Calendars** (Day/Workweek/Week/Month/Year), **Gantt Charts (Timelines)** with drag-to-connect dependencies, or **Hierarchical WBS Trees**. Supports Relations, Backlinks, Rollups, Conditional Formatting (row & cell level), and **Pivot Tables / Charts** with continuous time-series.
+* **Graph View & Workflow Studio:**
+  * **Integrated Graph View:** Explore your entire knowledge base (Global or Local 3-hop network) with force-directed physics, tag/folder coloring, and instant navigation.
+  * **Workflow & Node Graph Studio:** A dedicated 2D interactive node canvas for self-referencing databases with orthogonal obstacle-avoidance routing (R12), dynamic clustering, radar minimap, and SVG export.
+* **Automation Engine & Macros:** Create Event/Cron Triggers and batch Actions (`UPDATE`, `INSERT`, `INSERT_SELECT`, `mailto:`). Fire chain updates, sound alerts, or modify hundreds of records in one click via programmable buttons.
+* **Sandboxed JS Formulas:** Write pure JavaScript inside cells (`riga`, `righe`, `tabella`) for complex math, cross-database lookups, date math, and dynamic styling, complete with AI Prompt Generator and topological dependency resolution.
+* **Rich WYSIWYG Editor & Built-in Media Tools:**
+  * **Text & Layout:** Multi-cursor editing (`Ctrl+D`), drag & drop multi-column layouts, copyable & masked (password) snippets, operational **Daily Logs (Journals)**, **Code Blocks** with auto-syntax detection, and **Bookmarks** with background timers/alarms.
+  * **Built-in Image Editor (Canvas):** Crop, draw boxes/arrows, add draggable text, highlight, blur sensitive data, and compress to WebP directly inside the app.
+  * **Transclusion (Live Citations):** Dynamically embed a note, chapter, code block, or database anywhere. Edit the source, and all citations update in real time.
+* **Global Search, Page Properties & Interoperability:**
+  * Full-text & `#tag` search across notes, databases, footnotes, code, and journals with interactive hover previews.
+  * **Import & Export:** Full **Obsidian Vault** import/export (folders, `[[Wikilinks]]`, YAML frontmatter, physical assets), Markdown, standalone HTML, CSV + JSON Schema, and self-installing **Modpacks** to share note+database modules safely.
+* **Military-Grade Encryption & Crash Recovery:** Protect your entire workspace (both on disk and in IndexedDB) with native WebCrypto **AES-GCM 256-bit** encryption, backed by silent IndexedDB crash recovery and multi-note Undo/Redo history.
+* **Customizable & Multilingual:** Native UI in **English, Italian, Spanish, and German**, 5 built-in color themes, custom CSS support (`custom-theme-builder.html`), and reading minimap.
 
 ## Architecture & Tech Stack
 The engineering goal behind VanillaDesk is absolute longevity and zero technical debt from third-party frameworks.
-* **Core:** HTML5, CSS3, ES6+ Vanilla JavaScript. Custom Virtual DOM and Caret Engine for Widgets.
-* **Storage:** File System Access API (Disk Persistence) + IndexedDB (RAM Cache & Crash Recovery).
-* **External Libraries:** The only external dependency is `Chart.js` (bundled locally in the repo) used to generate Analytic Dashboards and Pivot Charts.
+* **Core:** HTML5, CSS3, ES6+ Vanilla JavaScript. Custom Caret Engine, DOM Sanitizer, and modular Widget architecture.
+* **Storage:** File System Access API (Fragmented Disk Persistence + 3-Way Merge) + IndexedDB (Multi-Workspace, Asset Blob Store, Cache & Crash Recovery).
+* **External Libraries:** The only bundled external dependency is `Chart.js` (with `chartjs-plugin-datalabels`, stored locally in `lib/`) for Pivot Dashboards.
 
 ## AI-Assisted Development (Pair-Programming)
 To build this project, I adopted a modern AI-assisted development approach. The software architecture, business logic, in-memory database design, and overall UX are the result of my own vision and AMS background. LLM models acted as my "Co-Pilots" to accelerate boilerplate coding, optimize sorting/filtering algorithms, and refine the Vanilla CSS UI, always operating under strict, pre-defined architectural rules.
@@ -57,9 +67,11 @@ To build this project, I adopted a modern AI-assisted development approach. The 
 The application is a true serverless Single Page Application (SPA).
 1. Clone or download the source code from this repository.
 2. Double-click on `index.html` to open it in your browser.
-3. Click on **"Create New Workspace"** to initialize your working folder on your PC.
+3. Choose **"Local Disk Folder"** (to save files directly on your PC) or **"Browser Storage"** (to start immediately inside your browser).
 
-⚠️ **Browser Compatibility:** Since VanillaDesk heavily relies on the modern *File System Access API* to physically write files to your hard drive, a Chromium-based browser is required (**Google Chrome, Microsoft Edge, Opera**). Browsers like Safari or Firefox do not yet fully support these APIs natively.
+ℹ️ **Browser Compatibility:**
+* **Browser Storage (IndexedDB):** Works on all modern browsers (**Chrome, Edge, Brave, Opera, Firefox, Safari**).
+* **Local Disk Folder (*File System Access API*):** Requires a Chromium-based browser (**Google Chrome, Microsoft Edge, Opera**) to read/write physical folders directly on your hard drive.
 
 📧 **Email:** [dragoneblu@gmail.com](mailto:dragoneblu@gmail.com)
 

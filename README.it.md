@@ -12,6 +12,8 @@
   </a>
 </p>
 
+Lingue: [English](README.md) | [Italiano](README.it.md)
+
 ![Vanilla JS](https://img.shields.io/badge/Vanilla_JS-1572B6?style=for-the-badge&logo=javascript&logoColor=white)
 ![HTML5](https://img.shields.io/badge/HTML5-1572B6?style=for-the-badge&logo=html5&logoColor=white)
 ![CSS3](https://img.shields.io/badge/CSS3-1572B6?style=for-the-badge&logo=css3&logoColor=white)
@@ -21,9 +23,9 @@
 
 ![VanillaDesk Banner](vanillaDesk.png)
 
-VanillaDesk non è un semplice blocco note. È un ambiente di lavoro ibrido che unisce un **elaboratore di testi WYSIWYG avanzato** a un potente **motore di database relazionale (RDBMS) in-memory**. 
+VanillaDesk non è un semplice blocco note. È un ambiente di lavoro ibrido che unisce un **elaboratore di testi WYSIWYG avanzato** a un potente **motore di database relazionale (RDBMS) in-memory**, viste a grafo interattive e automazioni programmabili.
 
-Tutto gira alla velocità della luce, direttamente nel tuo browser. Nessun server, nessun cloud, nessun abbonamento, nessuna dipendenza (Zero NPM, No React/Vue/Angular). Solo puro, solido e performante **Vanilla JavaScript**.
+Tutto gira alla velocità della luce, direttamente nel tuo browser. Nessun server, nessun cloud, nessun abbonamento, nessuno step di build, nessuna dipendenza (Zero NPM, No React/Vue/Angular). Solo puro, solido e performante **Vanilla JavaScript**.
 
 ![Diario e Timeline](vanillaDesk2.png)
 ![Code & Kamban](vanillaDesk3.png)
@@ -33,19 +35,30 @@ Lavorando come professionista IT nel settore **AMS (Application Management Servi
 
 ## Caratteristiche Principali
 
-* **100% Privacy & Local-First:** I dati non lasciano mai il tuo computer. L'app salva tutto in una cartella sul tuo disco locale (Workspace) usando la *File System Access API*.
-* **Database Relazionali Nativi:** Trasforma le tabelle in Kanban (Bacheche), Calendari o Diagrammi di Gantt (Timeline) con pochi click. Supporta Relazioni tra tabelle, Rollup e Formule.
-* **Motore di Automazione & Macro:** Crea Trigger e Azioni. Fai scattare aggiornamenti a catena, invia alert sonori o modifica centinaia di record in batch tramite pulsanti personalizzati.
-* **Formule JS in Sandbox:** Un motore di calcolo che ti permette di scrivere puro codice Javascript all'interno delle celle per calcoli complessi e manipolazioni di stringhe/date.
-* **Transclusion (Citazioni Vive):** Cita dinamicamente un blocco di testo o una tabella da un'altra nota. Se modifichi l'originale, tutte le citazioni nell'app si aggiornano in tempo reale.
-* **Crittografia Militare:** Proteggi i tuoi dati con crittografia AES-GCM a 256 bit nativa (WebCrypto API). Se imposti una password, il JSON salvato su disco diventa totalmente illeggibile.
-* **Crash Recovery System:** Ad ogni digitazione, l'app salva un backup silente in IndexedDB. Se il browser crasha o si chiude la finestra accidentalmente, la sessione viene ripristinata istantaneamente.
+* **100% Privacy & Doppia Archiviazione Local-First:** I dati non lasciano mai il tuo computer. Puoi scegliere tra:
+  * **Cartella su Disco Locale (*File System Access API*):** Salva i dati in file JSON frammentati (`notes/`, `databases/`, `assets/`) direttamente sul tuo PC con scritture atomiche e risoluzione dei conflitti a 3 vie.
+  * **Memoria del Browser (*IndexedDB*):** Gestione multi-workspace direttamente nel browser con promemoria di backup JSON offline—ideale per iniziare subito, per postazioni aziendali con restrizioni IT o su browser non-Chromium.
+* **Database Relazionali Nativi (RDBMS):** Trasforma le tabelle in **Bacheche Kanban**, **Calendari** (Giorno/Sett. Lavorativa/Settimana/Mese/Anno), **Diagrammi di Gantt (Timeline)** con dipendenze collegabili col mouse, o **Alberi Gerarchici WBS**. Supporta Relazioni, Backlink, Rollup, Formattazione Condizionale (su riga e singola cella) e **Tabelle Pivot / Grafici** con serie temporali continue.
+* **Graph View & Workflow Studio:**
+  * **Mappa delle Connessioni (Graph View):** Esplora l'intero Workspace (vista Globale o Locale a 3 livelli) con fisica interattiva, colorazione per tag/cartelle e navigazione diretta.
+  * **Workflow & Node Graph Studio:** Un canvas nodale 2D dedicato ai database auto-relazionati con routing ortogonale R12 ad evitamento ostacoli, cluster dinamici, minimappa radar ed esportazione SVG.
+* **Motore di Automazione & Macro:** Crea Trigger su eventi o orari programmati (Cron) e Azioni massive (`UPDATE`, `INSERT`, `INSERT_SELECT`, `mailto:`). Fai scattare aggiornamenti a catena, allarmi sonori o modifica centinaia di record con un click tramite pulsanti personalizzabili.
+* **Formule JS in Sandbox:** Scrivi puro codice JavaScript all'interno delle celle (`riga`, `righe`, `tabella`) per calcoli complessi, lookup cross-database, manipolazioni di date e opacità dinamica, con Generatore di Prompt AI integrato e risoluzione topologica delle dipendenze.
+* **Editor WYSIWYG Ricco & Strumenti Media Integrati:**
+  * **Testo & Layout:** Multi-cursore (`Ctrl+D`), layout a colonne con drag & drop laterale, snippet copiabili e **Snippet Riservati/Password**, **Diari / Log Operativi**, **Blocchi di Codice** con auto-rilevamento del linguaggio, e **Segnalibri** con appunti e timer in background.
+  * **Editor Immagini Integrato (Canvas):** Ritaglia, disegna riquadri/frecce, aggiungi testo spostabile, evidenzia, oscura dati sensibili (Blur) e comprimi in WebP direttamente dentro l'app.
+  * **Transclusion (Citazioni Vive):** Cita dinamicamente una nota, un capitolo, un blocco codice o una tabella. Se modifichi l'originale, tutte le citazioni nel Workspace si aggiornano in tempo reale.
+* **Ricerca Globale, Proprietà di Pagina & Interoperabilità:**
+  * Ricerca full-text multi-termine e per `#tag` su note, database, appunti inline, codice e diari con anteprima interattiva in sidebar.
+  * **Import & Export:** Importazione ed esportazione completa di **Vault Obsidian** (cartelle, `[[Wikilinks]]`, Frontmatter YAML, allegati), Markdown, HTML autonomo, CSV + Schema JSON, e **Modpack** autoinstallanti per condividere moduli completi (nota + database + macro).
+* **Crittografia Militare & Crash Recovery:** Proteggi l'intero Workspace (sia su disco che in IndexedDB) con crittografia nativa WebCrypto **AES-GCM a 256 bit**, affiancata da backup silente in IndexedDB e cronologia Undo/Redo multi-nota.
+* **Personalizzabile & Multilingua:** Interfaccia nativa in **Italiano, Inglese, Spagnolo e Tedesco**, 5 temi colore integrati, supporto CSS personalizzato (`custom-theme-builder.html`) e minimappa di lettura.
 
 ## Architettura & Tech Stack
 L'obiettivo ingegneristico di VanillaDesk è la longevità assoluta e l'assenza di debito tecnico derivato da framework terzi.
-* **Core:** HTML5, CSS3, ES6+ Vanilla JavaScript. Custom Virtual DOM e Caret Engine per i Widget.
-* **Storage:** File System Access API (Persistenza su disco) + IndexedDB (RAM Cache & Recovery).
-* **Librerie esterne:** Unica libreria esterna utilizzata è `Chart.js` (inclusa localmente nel repository) per la generazione di Dashboard Analitiche (Tabelle Pivot).
+* **Core:** HTML5, CSS3, ES6+ Vanilla JavaScript. Caret Engine, DOM Sanitizer e architettura modulare a Widget.
+* **Storage:** File System Access API (Persistenza frammentata su disco + 3-Way Merge) + IndexedDB (Multi-Workspace, Asset Blob Store, RAM Cache & Crash Recovery).
+* **Librerie esterne:** Unica libreria esterna inclusa localmente è `Chart.js` (con `chartjs-plugin-datalabels` nella cartella `lib/`) per le Dashboard Analitiche (Tabelle Pivot).
 
 ## Sviluppo AI-Assisted (Pair-Programming)
 Per la stesura di questo progetto ho adottato un approccio di sviluppo moderno basato sull'Intelligenza Artificiale. L'architettura software, le regole di business, il design del database in-memory e la UX sono frutto della mia visione e della mia esperienza in ambito AMS. I modelli LLM sono stati utilizzati come "Co-Pilot" per accelerare la stesura del codice boilerplate, ottimizzare gli algoritmi di sorting/filtering e rifinire l'interfaccia utente in CSS Vanilla, operando sempre sotto rigide direttive architetturali preimpostate.
@@ -54,9 +67,11 @@ Per la stesura di questo progetto ho adottato un approccio di sviluppo moderno b
 L'applicazione è una vera Single Page Application (SPA) serverless.
 1. Clona o scarica il codice sorgente da questo repository.
 2. Fai doppio click su `index.html` per aprirlo nel tuo browser.
-3. Clicca su **"Crea Nuovo Workspace"** per inizializzare la cartella di lavoro sul tuo PC.
+3. Scegli **"Cartella su Disco Locale"** (per salvare i file direttamente sul tuo PC) oppure **"Memoria del Browser"** (per iniziare subito senza scegliere cartelle).
 
-⚠️ **Compatibilità Browser:** Poiché VanillaDesk sfrutta la moderna *File System Access API* per scrivere fisicamente i file sul tuo hard disk, è necessario utilizzare un browser basato su Chromium (**Google Chrome, Microsoft Edge, Brave, Opera**). Browser come Safari o Firefox non supportano ancora pienamente queste API in modo nativo.
+ℹ️ **Compatibilità Browser:**
+* **Memoria del Browser (IndexedDB):** Funziona su tutti i browser moderni (**Chrome, Edge, Brave, Opera, Firefox, Safari**).
+* **Cartella su Disco Locale (*File System Access API*):** Richiede un browser basato su Chromium (**Google Chrome, Microsoft Edge, Opera**) per leggere e scrivere fisicamente i file sul tuo hard disk.
 
 ## Lavoriamo Insieme / Consulenza
 Ho pubblicato questo progetto open-source per condividere uno strumento utile con altri colleghi del settore IT e per dimostrare le mie competenze architetturali e di sviluppo.
