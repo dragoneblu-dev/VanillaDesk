@@ -8,7 +8,8 @@
  * RETURNING RECORD ANCHOR: Evidenziazione visiva temporanea (pulse di 1.2s) confinata alla riga/card di partenza
  * con scroll condizionale solo se il record risultasse fuori dall'area visibile (stili in css/advanced-table.css).
  * HISTORY & HIERARCHY CONTEXT MENU: Pressione prolungata (con drag-and-release) e tasto destro su Indietro,
- * Avanti e Livello Superiore per saltare direttamente a qualsiasi nota nella cronologia o nella gerarchia.
+ * Avanti e Livello Superiore per saltare direttamente a qualsiasi nota nella cronologia o nella gerarchia,
+ * con riquadro di anteprima 200x200px fedele all'editor (font, layout, media e widget montati) dell'ultima schermata visualizzata.
  * Preservazione dello storico Undo/Redo della nota corrente in LRU al ritorno alla Dashboard (goHome).
  * FEAT LOCAL NOTE SEARCH: Ripristino automatico di AppState.searchCurrentNoteOnly = false e aggiornamento pillole ricerca su goHome() quando nessuna nota resta aperta.
  */
@@ -18,6 +19,7 @@ Object.assign(UI, {
     _navHistory: [],
     _navHistoryIndex: -1,
     _lastLeavingRecord: null,
+    _navPreviewTimer: null,
 
     _getNavHistoryId: (entry) => (entry && typeof entry === 'object') ? entry.id : entry,
     _getNavHistoryChapter: (entry) => (entry && typeof entry === 'object') ? (entry.chapter || null) : null,
@@ -134,6 +136,125 @@ Object.assign(UI, {
         else UI.selectNote(targetId, null, null, false, true);
     },
 
+    hideNavHistoryPreview: () => {
+        clearTimeout(UI._navPreviewTimer);
+        UI._navPreviewTimer = null;
+        const box = document.getElementById('navHistoryPreviewBox');
+        if (box) {
+            if (typeof AdvancedTableCharts !== 'undefined' && typeof AdvancedTableCharts._clearInstances === 'function') {
+                box.querySelectorAll('[id*="_cited_"]').forEach(el => AdvancedTableCharts._clearInstances(el.id));
+            }
+            box.style.display = 'none';
+            box.innerHTML = '';
+        }
+    },
+
+    showNavHistoryPreview: (noteId, chapter, anchorEl) => {
+        clearTimeout(UI._navPreviewTimer);
+        if (noteId === null || !anchorEl) {
+            UI.hideNavHistoryPreview();
+            return;
+        }
+        UI._navPreviewTimer = setTimeout(() => {
+            UI._navPreviewTimer = null;
+            if (!document.body.contains(anchorEl)) return;
+            const note = Store.getNote(noteId);
+            if (!note || note.deletedAt) {
+                UI.hideNavHistoryPreview();
+                return;
+            }
+
+            let box = document.getElementById('navHistoryPreviewBox');
+            if (!box) {
+                box = document.createElement('div');
+                box.id = 'navHistoryPreviewBox';
+                box.style.cssText = 'position:fixed; width:200px; height:200px; overflow:hidden; pointer-events:none; z-index:10010; background:var(--bg-color); color:var(--text-primary); border:1px solid var(--border-color); border-radius:8px; box-shadow:0 8px 24px rgba(0,0,0,0.28); box-sizing:border-box;';
+                document.body.appendChild(box);
+            } else if (typeof AdvancedTableCharts !== 'undefined' && typeof AdvancedTableCharts._clearInstances === 'function') {
+                box.querySelectorAll('[id*="_cited_"]').forEach(el => AdvancedTableCharts._clearInstances(el.id));
+            }
+
+            const realScroll = document.getElementById('editorScrollContent');
+            const realContent = document.getElementById('noteContent');
+            const realWidth = (realScroll && realScroll.clientWidth > 0) ? realScroll.clientWidth : 900;
+            const scale = 200 / realWidth;
+
+            const inner = document.createElement('div');
+            inner.style.cssText = `width:${realWidth}px; display:flex; flex-direction:column; box-sizing:border-box; transform-origin:top left; pointer-events:none;`;
+            if (realScroll) inner.style.padding = window.getComputedStyle(realScroll).padding;
+
+            const titleDiv = document.createElement('div');
+            titleDiv.className = 'title-input';
+            titleDiv.style.pointerEvents = 'none';
+            titleDiv.textContent = note.title || I18n.t('editor.untitled');
+
+            const bodyDiv = document.createElement('div');
+            bodyDiv.className = realContent ? realContent.className : 'editor-content monospace';
+            bodyDiv.style.pointerEvents = 'none';
+            bodyDiv.innerHTML = note.content || '<p><br></p>';
+
+            bodyDiv.querySelectorAll('script, style').forEach(el => el.remove());
+            bodyDiv.querySelectorAll('[contenteditable="true"]').forEach(el => el.setAttribute('contenteditable', 'false'));
+
+            const widgetSel = typeof WidgetManager !== 'undefined' ? WidgetManager.blockSelector : '.adv-widget-shell';
+            bodyDiv.querySelectorAll('[id]').forEach(el => {
+                if (el.matches(widgetSel)) {
+                    const trueId = el.id;
+                    if (trueId && !trueId.includes('_cited_')) {
+                        el.id = trueId + '_cited_' + Store.generateId();
+                    }
+                } else {
+                    el.removeAttribute('id');
+                }
+            });
+
+            inner.appendChild(titleDiv);
+            inner.appendChild(bodyDiv);
+
+            box.innerHTML = '';
+            box.style.visibility = 'hidden';
+            box.style.display = 'block';
+            box.appendChild(inner);
+
+            if (typeof Editor !== 'undefined' && typeof Editor.hydrateMedia === 'function') {
+                Editor.hydrateMedia(bodyDiv);
+            }
+            if (typeof WidgetManager !== 'undefined') {
+                const tempEdit = AppState.isEditMode;
+                try {
+                    AppState.isEditMode = false;
+                    WidgetManager.mountAll(bodyDiv);
+                } finally {
+                    AppState.isEditMode = tempEdit;
+                }
+            }
+            if (typeof CitationManager !== 'undefined' && typeof CitationManager.renderLiveCitations === 'function') {
+                CitationManager.renderLiveCitations(bodyDiv);
+            }
+
+            let scrollY = typeof note._lastScroll === 'number' ? note._lastScroll : 0;
+            if (!scrollY && chapter) {
+                const h = Array.from(bodyDiv.querySelectorAll('h1, h2, h3')).find(x => x.textContent.trim() === chapter);
+                if (h) scrollY = Math.max(0, h.offsetTop - 24);
+            }
+            const maxScroll = Math.max(0, inner.scrollHeight - (200 / scale));
+            scrollY = Math.max(0, Math.min(scrollY, maxScroll));
+            inner.style.transform = `scale(${scale}) translateY(${-scrollY}px)`;
+
+            const itemRect = anchorEl.getBoundingClientRect();
+            const menuEl = anchorEl.closest('.adv-dropdown');
+            const menuRect = menuEl ? menuEl.getBoundingClientRect() : itemRect;
+            let left = menuRect.left - 208;
+            if (left < 10) left = menuRect.right + 8;
+            left = Math.max(10, Math.min(window.innerWidth - 210, left));
+            const top = Math.max(10, Math.min(window.innerHeight - 210, itemRect.top));
+
+            box.style.left = Math.round(left) + 'px';
+            box.style.top = Math.round(top) + 'px';
+            box.style.visibility = 'visible';
+        }, 120);
+    },
+
     openNavHistoryMenu: (anchorId, direction) => {
         const items = [];
         let idx = UI._navHistoryIndex + direction;
@@ -154,7 +275,17 @@ Object.assign(UI, {
                     labelHtml = `<div style="display:flex; flex-direction:column; line-height:1.25; overflow:hidden;"><span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${UI.escapeHTML(label)}</span><span style="font-size:0.74em; color:var(--text-secondary); opacity:0.85; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"># ${UI.escapeHTML(chLabel)}</span></div>`;
                 }
 
-                items.push({ icon, label: labelHtml, onClick: () => UI.jumpToNavHistoryIndex(targetIdx) });
+                items.push({
+                    icon,
+                    label: labelHtml,
+                    onHover: (ev, el) => UI.showNavHistoryPreview(id, chapter, el),
+                    onLeave: (ev) => {
+                        if (!ev.relatedTarget || !ev.relatedTarget.closest || !ev.relatedTarget.closest('.adv-dropdown')) {
+                            UI.hideNavHistoryPreview();
+                        }
+                    },
+                    onClick: () => UI.jumpToNavHistoryIndex(targetIdx)
+                });
             }
             idx += direction;
         }

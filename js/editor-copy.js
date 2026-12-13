@@ -2,7 +2,7 @@
  * editor-copy.js
  * Modulo isolato per la gestione degli eventi di Copia (Copy) e Taglio (Cut).
  * Sottomodulo di Editor.
- * - Algoritmo lineare a blocchi leaf per estrazione plainText con corrispondenza 1:1 delle righe vuote.
+ * - Algoritmo lineare a blocchi leaf per estrazione plainText con corrispondenza 1:1 delle righe vuote e incapsulamento inline nei contenitori misti (liste annidate / testi diretti).
  * - Ricostruzione deterministica degli stili antenati (b, i, u, s, code, link e classi VanillaDesk) per selezioni parziali.
  * - Serializzazione tabulare TSV pulita per fogli di calcolo (inclusi frammenti con <tbody>/<tr> orfani).
  * - Riconoscimento blocchi di codice per esportazione pulita senza tag parassiti e ripristino esatto del cursore su taglio.
@@ -10,7 +10,8 @@
  * - Blocco coerente del taglio (cut) anche da menu contestuale sui widget complessi protetti per prevenire perdite di dati in AppState.databases.
  * - Supporto a Copia/Taglio diretto su immagine singola (via ImageManager.activeImage o selezione di sola immagine) con scrittura dual-MIME (image/png + text/html con Data URI e data-image-ref) nella clipboard di sistema e fallback sincrono su file://.
  * - Conversione sincrona degli <img src="blob:..."> in Data URI PNG per selezioni miste testo + immagine, garantendo la portabilità verso app esterne e preservando data-image-ref in VanillaDesk.
- * - Protezione snippet riservati (.snippet-masked): impedisce la copia del contenuto segreto tramite Ctrl+C / Ctrl+X sia su selezione interna che su selezioni estese.
+ * - Protezione snippet riservati (.snippet-masked): impedisce la copia del contenuto segreto tramite Ctrl+C / Ctrl+X sia su selezione interamente interna che su selezioni miste estese.
+ * - Numerazione locale per ciascun elenco ordinato (<ol>), preservazione di start nelle selezioni interne a <ol>, indentazione gerarchica (basata sugli antenati UL/OL), gestione <li> con <p> iniziale e supporto <pre> esterno in plainText.
  */
 
 Object.assign(Editor, {
@@ -109,6 +110,7 @@ Object.assign(Editor, {
 
             const range = sel.getRangeAt(0);
             const anchorNode = sel.anchorNode.nodeType === 3 ? sel.anchorNode.parentNode : sel.anchorNode;
+            const commonNode = range.commonAncestorContainer.nodeType === 3 ? range.commonAncestorContainer.parentNode : range.commonAncestorContainer;
             const codeBlock = anchorNode.closest('.code-content');
 
             // Protezione coerente del taglio (anche da menu contestuale) su widget complessi non-simple-table
@@ -130,7 +132,7 @@ Object.assign(Editor, {
             e.preventDefault();
 
             // Protezione snippet riservati: se la selezione è interamente dentro uno snippet mascherato, non copiare il contenuto
-            if (anchorNode.closest && anchorNode.closest('.snippet-masked')) {
+            if (commonNode.closest && commonNode.closest('.snippet-masked')) {
                 e.clipboardData.setData('text/html', '');
                 e.clipboardData.setData('text/plain', '');
                 if (e.type === 'cut' && (typeof AppState === 'undefined' || AppState.isEditMode)) {
@@ -271,6 +273,33 @@ Object.assign(Editor, {
                 if (directLis.length > 0) {
                     const wrapList = document.createElement(originalList.tagName);
                     if (originalList.className) wrapList.className = originalList.className;
+                    if (originalList.tagName === 'OL') {
+                        let topOrigLi = range.startContainer.nodeType === 3
+                            ? range.startContainer.parentNode.closest('li')
+                            : (range.startContainer.closest ? range.startContainer.closest('li') : null);
+                        if (!topOrigLi && range.startContainer === originalList) {
+                            for (let i = range.startOffset; i < originalList.childNodes.length; i++) {
+                                if (originalList.childNodes[i].tagName === 'LI') {
+                                    topOrigLi = originalList.childNodes[i];
+                                    break;
+                                }
+                            }
+                        }
+                        while (topOrigLi && topOrigLi.parentElement !== originalList) {
+                            topOrigLi = topOrigLi.parentElement ? topOrigLi.parentElement.closest('li') : null;
+                        }
+                        if (topOrigLi) {
+                            const origLis = Array.from(originalList.children).filter(el => el.tagName === 'LI');
+                            const firstIdx = origLis.indexOf(topOrigLi);
+                            if (firstIdx !== -1) {
+                                const origStart = parseInt(originalList.getAttribute('start'), 10) || 1;
+                                const effectiveStart = origStart + firstIdx;
+                                if (effectiveStart > 1) {
+                                    wrapList.setAttribute('start', effectiveStart);
+                                }
+                            }
+                        }
+                    }
                     while (tempCheck.firstChild) wrapList.appendChild(tempCheck.firstChild);
                     formattedFragment = wrapList;
                 }
@@ -372,32 +401,98 @@ Object.assign(Editor, {
                 table.parentNode.replaceChild(document.createTextNode('\n' + tsv + '\n'), table);
             });
 
-            // Checklist: aggiunge il marcatore testuale [x] o [ ]
+            const getListNestingDepth = (liEl) => {
+                let listCount = 0;
+                let curr = liEl.parentElement;
+                while (curr && curr !== tempDiv) {
+                    if (curr.tagName === 'UL' || curr.tagName === 'OL') listCount++;
+                    curr = curr.parentElement;
+                }
+                return Math.max(0, listCount - 1);
+            };
+
+            const prependListPrefix = (liEl, prefixText) => {
+                let firstSig = liEl.firstChild;
+                while (firstSig && firstSig.nodeType === 3 && firstSig.nodeValue.replace(/[\u200B\uFEFF\s]/g, '') === '') {
+                    firstSig = firstSig.nextSibling;
+                }
+                if (firstSig && firstSig.nodeType === 1 && firstSig.tagName === 'P') {
+                    firstSig.prepend(document.createTextNode(prefixText));
+                } else {
+                    liEl.prepend(document.createTextNode(prefixText));
+                }
+            };
+
+            // Checklist: aggiunge il marcatore testuale [x] o [ ] con indentazione gerarchica
             tempDiv.querySelectorAll('.adv-checklist-item').forEach(li => {
                 const cb = li.querySelector('.adv-checklist-cb, input[type="checkbox"]');
                 const isChecked = cb && (cb.checked || cb.hasAttribute('checked'));
-                const prefix = isChecked ? '[x] ' : '[ ] ';
+                const indentStr = '  '.repeat(getListNestingDepth(li));
+                const prefix = indentStr + (isChecked ? '[x] ' : '[ ] ');
                 if (cb) cb.remove();
-                li.prepend(document.createTextNode(prefix));
+                prependListPrefix(li, prefix);
             });
 
-            // Liste puntate standard
+            // Liste puntate standard con indentazione gerarchica
             tempDiv.querySelectorAll('ul:not(.adv-checklist) > li').forEach(li => {
-                li.prepend(document.createTextNode('- '));
+                const indentStr = '  '.repeat(getListNestingDepth(li));
+                prependListPrefix(li, `${indentStr}- `);
             });
 
-            // Liste numerate standard
-            tempDiv.querySelectorAll('ol > li').forEach((li, idx) => {
-                const start = parseInt(li.parentElement.getAttribute('start'), 10) || 1;
-                li.prepend(document.createTextNode(`${start + idx}. `));
+            // Liste numerate standard (indice locale per singolo <ol> e indentazione gerarchica)
+            tempDiv.querySelectorAll('ol').forEach(ol => {
+                const start = parseInt(ol.getAttribute('start'), 10) || 1;
+                let localIdx = 0;
+                Array.from(ol.children).forEach(li => {
+                    if (li.tagName === 'LI') {
+                        const indentStr = '  '.repeat(getListNestingDepth(li));
+                        prependListPrefix(li, `${indentStr}${start + localIdx}. `);
+                        localIdx++;
+                    }
+                });
             });
 
             // =========================================================================
             // ESTRAZIONE PULITA A BLOCCHI DEL PLAIN TEXT (Zero duplicazione righe vuote)
             // Ciascun blocco di riga foglia corrisponde a un elemento dell'array di righe.
             // =========================================================================
-            const allBlocks = Array.from(tempDiv.querySelectorAll('p, div, h1, h2, h3, h4, h5, h6, li, blockquote'));
-            const leafBlocks = allBlocks.filter(b => !b.querySelector('p, div, h1, h2, h3, h4, h5, h6, li, blockquote'));
+            const blockQuery = 'p, div, h1, h2, h3, h4, h5, h6, li, blockquote, pre';
+            const childBlockSelector = 'p, div, h1, h2, h3, h4, h5, h6, li, blockquote, pre, ul, ol';
+
+            // Avvolge in <p> i nodi inline diretti nei contenitori misti (es. <li> con sotto-liste o nodi liberi accanto a blocchi)
+            const wrapMixedInline = (container) => {
+                if (!container.querySelector(childBlockSelector)) return;
+                let inlineBuf = [];
+                const flushBuf = (refNode) => {
+                    if (inlineBuf.length === 0) return;
+                    const hasContent = inlineBuf.some(n =>
+                        (n.nodeType === 3 && n.nodeValue.replace(/[\u200B\uFEFF\r\n\t\s]/g, '') !== '') ||
+                        (n.nodeType === 1 && (n.tagName === 'BR' || n.textContent.replace(/[\u200B\uFEFF\r\n\t\s]/g, '') !== '' || n.querySelector('img, audio, input, svg')))
+                    );
+                    if (hasContent) {
+                        const p = document.createElement('p');
+                        container.insertBefore(p, refNode);
+                        inlineBuf.forEach(n => p.appendChild(n));
+                    }
+                    inlineBuf = [];
+                };
+                Array.from(container.childNodes).forEach(node => {
+                    if (node.nodeType === 1 && node.matches(childBlockSelector)) {
+                        flushBuf(node);
+                    } else {
+                        inlineBuf.push(node);
+                    }
+                });
+                flushBuf(null);
+            };
+
+            tempDiv.querySelectorAll('li, blockquote, div').forEach(el => {
+                if (el.querySelector(childBlockSelector)) wrapMixedInline(el);
+            });
+            wrapMixedInline(tempDiv);
+
+            const allBlocks = Array.from(tempDiv.querySelectorAll(blockQuery));
+            const leafBlocks = allBlocks.filter(b => !b.querySelector(blockQuery));
 
             let plainText = '';
 

@@ -24,6 +24,7 @@
  * Persistenza immediata su saveToIndexedDB() alla chiusura della scheda se in modalità Browser.
  * FIX CTRL+X SIMPLE TABLES: Esclusione coerente di .simple-table-wrapper dal blocco su Ctrl+X (allineato a editor-copy.js).
  * FEAT LOCAL SEARCH ESC CARET: In Edit Mode, ESC su ricerca locale dall'editor conserva la selezione sull'occorrenza attiva.
+ * FIX HISTORY PREVIEW SCROLL: Esclusi #navHistoryPreviewBox e #docPreviewTooltip dal listener globale di scroll per evitare la chiusura automatica del menu storico durante il montaggio di widget con auto-scroll (es. Timeline, Calendario).
  */
 
 window.EventsGlobal = window.EventsGlobal || {};
@@ -217,7 +218,7 @@ Object.assign(EventsGlobal, {
 
             if (!target || !target.closest) return;
 
-            if (target.closest('.adv-dropdown') || target.closest('.link-modal-list') || target.closest('.adv-floating-popover')) {
+            if (target.closest('.adv-dropdown') || target.closest('.link-modal-list') || target.closest('.adv-floating-popover') || target.closest('#navHistoryPreviewBox') || target.closest('#docPreviewTooltip')) {
                 return;
             }
 

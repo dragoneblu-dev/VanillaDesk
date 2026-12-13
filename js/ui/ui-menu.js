@@ -13,6 +13,8 @@
  * all'interno dell'overlay galleggiante di anteprima (#advRelationPeekModalOverlay).
  * FIX SPREAD & FLIP VERTICALE SOTTOMENU SELECT: Calcolo dinamico dello spazio verticale per adv-select-edit-menu:
  * se lo spazio in basso è insufficiente, il sottomenu risale verso l'alto per mostrarsi integralmente nello schermo.
+ * FEAT POINT ANCHORING: Supporto al posizionamento diretto su coordinate mouse { x, y } per menu contestuali.
+ * FEAT HOVER CALLBACKS: Supporto alle proprietà opzionali onHover / onLeave sulle voci di menu e pulizia dell'anteprima cronologia in closeAll.
  */
 
 Object.assign(UI, {
@@ -29,6 +31,10 @@ Object.assign(UI, {
 
             if (!force && hoveredDropdown) return;
 
+            if (typeof UI.hideNavHistoryPreview === 'function') {
+                UI.hideNavHistoryPreview();
+            }
+
             // FIX: Escludiamo esplicitamente l'ID del popup della barra di ricerca per impedirne 
             // la distruzione quando la digitazione forza il ricaricamento degli evidenziatori nella nota corrente.
             document.querySelectorAll('.adv-dropdown, .adv-filter-autocomplete:not(#sidebar-filter-autocomplete-portal), .adv-submenu-portal').forEach(el => {
@@ -37,15 +43,20 @@ Object.assign(UI, {
         },
 
         positionAt: (dropdown, anchorId) => {
+            const isPoint = anchorId && typeof anchorId === 'object' && typeof anchorId.x === 'number' && typeof anchorId.y === 'number';
             const peekOverlay = document.getElementById('advRelationPeekModalOverlay');
-            const anchor = (peekOverlay && typeof anchorId === 'string')
-                ? (Array.from(peekOverlay.querySelectorAll('.adv-select-container, [id]')).find(el => el.id === anchorId) || document.getElementById(anchorId))
-                : (typeof anchorId === 'string' ? document.getElementById(anchorId) : anchorId);
+            const anchor = isPoint
+                ? null
+                : ((peekOverlay && typeof anchorId === 'string')
+                    ? (Array.from(peekOverlay.querySelectorAll('.adv-select-container, [id]')).find(el => el.id === anchorId) || document.getElementById(anchorId))
+                    : (typeof anchorId === 'string' ? document.getElementById(anchorId) : anchorId));
 
-            if (!anchor) return;
-            const rect = anchor.getBoundingClientRect();
+            if (!isPoint && !anchor) return;
+            const rect = isPoint
+                ? { left: anchorId.x, right: anchorId.x, top: anchorId.y, bottom: anchorId.y }
+                : anchor.getBoundingClientRect();
 
-            if (peekOverlay || (anchor && anchor.closest && anchor.closest('#advRelationPeekModalOverlay'))) {
+            if (!isPoint && (peekOverlay || (anchor && anchor.closest && anchor.closest('#advRelationPeekModalOverlay')))) {
                 dropdown.style.zIndex = '100005';
             }
 
@@ -62,13 +73,13 @@ Object.assign(UI, {
                 const spaceBelow = window.innerHeight - rect.bottom - margin;
                 const spaceAbove = rect.top - margin;
 
-                let finalTop = rect.bottom + window.scrollY + 5;
-                let finalLeft = rect.left + window.scrollX;
+                let finalTop = rect.bottom + window.scrollY + (isPoint ? 2 : 5);
+                let finalLeft = rect.left + window.scrollX + (isPoint ? 2 : 0);
                 let finalMaxHeight = spaceBelow;
 
                 if (dropRect.height > spaceBelow && spaceAbove > spaceBelow) {
                     finalMaxHeight = spaceAbove;
-                    finalTop = rect.top + window.scrollY - Math.min(dropRect.height, spaceAbove) - 5;
+                    finalTop = rect.top + window.scrollY - Math.min(dropRect.height, spaceAbove) - (isPoint ? 2 : 5);
                 }
 
                 if (dropdown.classList.contains('adv-select-edit-menu')) {
@@ -114,8 +125,9 @@ Object.assign(UI, {
 
         buildContextMenu: (anchorId, items) => {
             UI.Menu.closeAll(true);
-            const anchor = document.getElementById(anchorId);
-            if (!anchor) return;
+            const isPoint = anchorId && typeof anchorId === 'object' && typeof anchorId.x === 'number' && typeof anchorId.y === 'number';
+            const anchor = isPoint ? null : (typeof anchorId === 'string' ? document.getElementById(anchorId) : anchorId);
+            if (!isPoint && !anchor) return;
 
             const menu = document.createElement('div');
             menu.className = 'adv-dropdown adv-context-menu';
@@ -268,13 +280,17 @@ Object.assign(UI, {
                             el.innerHTML = innerHTML;
 
                             // Chiude eventuali sottomenu fratelli aperti se il mouse si sposta su una voce standard
-                            el.addEventListener('mouseenter', () => {
+                            el.addEventListener('mouseenter', (ev) => {
                                 container.querySelectorAll('.has-submenu').forEach(siblingEl => {
                                     if (siblingEl !== el && siblingEl._childSubmenu) {
                                         siblingEl._childSubmenu.style.display = 'none';
                                     }
                                 });
+                                if (item.onHover) item.onHover(ev, el);
                             });
+                            if (item.onLeave) {
+                                el.addEventListener('mouseleave', (ev) => item.onLeave(ev, el));
+                            }
 
                             if (!item.disabled && item.onClick) {
                                 el.addEventListener('mousedown', (ev) => {

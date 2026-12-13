@@ -1,7 +1,7 @@
 /**
  * events-drag-layout.js
  * Sottomodulo di EventsGlobal estratto da events-drag.js per separare la logica geometrica e DOM di rilascio:
- * - Rilevamento selezione blocchi interi su dragstart (_getSelectedWholeBlocks, incluso supporto a tag IMG diretti e colonne continue).
+ * - Rilevamento selezione blocchi interi su dragstart (_getSelectedWholeBlocks, delegando lo scope a _getRangeEditableScope).
  * - Risoluzione bersagli laterali per auto-colonne (2 colonne ed espansione 2 -> 3) con protezione anti-duplicazione
  *   quando la sorgente è contenuta nel blocco bersaglio (es. immagine spostata da dentro un elenco o checklist accanto allo stesso elenco),
  *   risalita al contenitore radice (ul/ol/blockquote) e preservazione dei tag <a> attorno a immagini linkate.
@@ -86,19 +86,8 @@ Object.assign(EventsGlobal, {
         if (!range || !sel || sel.isCollapsed || !editorEl) return null;
 
         const getScope = (node) => {
-            const el = node.nodeType === 3 ? node.parentNode : node;
-            if (!el || !el.closest) return null;
-            if (el.closest('pre.code-content, .simple-table-wrapper, td, th, .adv-inline-shell')) return null;
-            const protectedAncestor = el.closest(WidgetManager.blockSelector);
-            if (protectedAncestor) {
-                if (protectedAncestor.classList.contains('widget-type-columns')) {
-                    const colState = typeof ColumnManager !== 'undefined' ? ColumnManager.getState(protectedAncestor.id) : null;
-                    if (colState && colState.mode === 'independent') return el.closest('.col-box') || null;
-                    if (colState && colState.mode === 'continuous') return el.closest('.adv-columns-continuous') || null;
-                }
-                return null;
-            }
-            return editorEl.contains(el) ? editorEl : null;
+            const sc = EventsGlobal._getRangeEditableScope(node, editorEl);
+            return (sc && sc.tagName !== 'TD' && sc.tagName !== 'TH') ? sc : null;
         };
 
         const startScope = getScope(range.startContainer);

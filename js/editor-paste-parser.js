@@ -4,9 +4,9 @@
  * Parser, convertitori di formato e acquisizione binari/RTF per la gestione dell'Incolla:
  * - Riconoscimento tabelle Excel / Google Sheets isolate (_isExcelOrSpreadsheetPaste).
  * - Generazione tabella nativa VanillaDesk da dati tabulari (_createSimpleTableFromExcel).
- * - Formattazione e strutturazione a blocchi/elenchi di Plain Text (_formatPlainTextForHTML, _formatTextToInlineHTML).
- * - Conversione semantica elenchi Word MsoList in <ol>/<ul> (_convertWordListsToHTML).
- * - Acquisizione, resize/compressione WebP e salvataggio immagini su disco o IndexedDB (saveImageSource).
+ * - Formattazione e strutturazione a blocchi ed elenchi annidati (con supporto a start su <ol> e preservazione dell'indentazione) di Plain Text (_formatPlainTextForHTML, _formatTextToInlineHTML).
+ * - Conversione semantica elenchi Word MsoList e paragrafi lista in <ol>/<ul> gerarchici con rimozione multi-nodo del marcatore e preservazione di start su <ol> (_convertWordListsToHTML).
+ * - Acquisizione, resize/compressione WebP e salvataggio immagini su disco o IndexedDB (saveImageSource, restituendo anche width e height).
  * - Estrazione immagini esadecimali da payload RTF di Word desktop (_extractImagesFromWordRTF).
  */
 
@@ -91,7 +91,7 @@ Object.assign(Editor, {
                                 Editor.imageCache[fileName] = blobUrl;
                             }
 
-                            resolve({ fileName, blobUrl });
+                            resolve({ fileName, blobUrl, width, height });
                         }, 'image/webp', 0.85);
                     };
                     img.onerror = () => resolve(null);
@@ -321,153 +321,258 @@ Object.assign(Editor, {
         return rowsParsed ? tableHTML : null;
     },
 
-    // Helper per convertire testo puro in HTML valido preservando spaziature, tab, caratteri speciali ed elenchi
+    // Helper per convertire testo puro in HTML valido preservando spaziature, tab, caratteri speciali ed elenchi (anche annidati)
     _formatPlainTextForHTML: (text) => {
         if (!text) return "";
-        let str = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+        const normalized = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
 
-        // 1. Escape entità HTML per evitare che stringhe come <noteId> vengano inghiottite come tag
-        str = str.replace(/&/g, '&amp;')
-                 .replace(/</g, '&lt;')
-                 .replace(/>/g, '&gt;');
+        const formatInlineSpaces = (rawSegment, preserveLeadingSpaces = false) => {
+            let s = rawSegment
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;');
+            if (preserveLeadingSpaces) {
+                s = s.replace(/^ +/, (m) => '&nbsp;'.repeat(m.length));
+            }
+            s = s.replace(/\t/g, '&nbsp;&nbsp;&nbsp;&nbsp;')
+                 .replace(/ {2,}/g, (m) => '&nbsp;'.repeat(m.length));
+            return s;
+        };
 
-        // 2. Conversione tabulazioni in 4 spazi non comprimibili
-        str = str.replace(/\t/g, '&nbsp;&nbsp;&nbsp;&nbsp;');
-
-        // 3. Preservazione sequenze di spazi multipli intenzionali
-        str = str.replace(/ {2,}/g, (match) => '&nbsp;'.repeat(match.length));
-
-        // 4. Se è testo a riga singola (senza a capo), restituisce la stringa inline senza creare blocchi
-        if (!str.includes('\n')) {
-            return str;
+        // Se è testo a riga singola (senza a capo), restituisce la stringa inline senza creare blocchi
+        if (!normalized.includes('\n')) {
+            return formatInlineSpaces(normalized, false);
         }
 
-        // 5. Preservazione dello spazio iniziale di ogni riga
-        str = str.replace(/(^|\n) +/g, (match) => {
-            const hasNewline = match.startsWith('\n');
-            const spacesCount = hasNewline ? match.length - 1 : match.length;
-            return (hasNewline ? '\n' : '') + '&nbsp;'.repeat(spacesCount);
-        });
+        const getLineIndent = (rawLine) => {
+            const m = rawLine.match(/^[ \t]*/);
+            if (!m) return 0;
+            let count = 0;
+            for (const ch of m[0]) {
+                count += (ch === '\t' ? 4 : 1);
+            }
+            return count;
+        };
 
-        // 6. Composizione blocchi paragrafo conformi per testi su più righe ed elenchi
-        const lines = str.split('\n');
+        const lines = normalized.split('\n');
         let htmlResult = '';
-        let inListType = null; // 'ol' | 'ul' | null
+        const listStack = []; // Array di { type: 'ol'|'ul', indent: number, hasOpenLi: boolean }
 
-        const olRegex = /^(\d+)[\.\)](\t|\s+)(.*)$/;
-        const ulRegex = /^[-*•·](\t|\s+)(.*)$/;
+        const closeTopList = () => {
+            const closed = listStack.pop();
+            if (!closed) return;
+            if (closed.hasOpenLi) htmlResult += '</li>';
+            htmlResult += closed.type === 'ol' ? '</ol>' : '</ul>';
+        };
+        const closeAllLists = () => {
+            while (listStack.length > 0) closeTopList();
+        };
+
+        const olRegex = /^(\d+)[\.\)](?:\t| +)(.*)$/;
+        const ulRegex = /^[-*•·](?:\t| +)(.*)$/;
 
         for (let i = 0; i < lines.length; i++) {
-            let line = lines[i];
+            const rawLine = lines[i];
+            const indent = getLineIndent(rawLine);
+            const trimmedLine = rawLine.replace(/^[ \t]+/, '');
 
-            // Riconoscimento elenchi ordinati (1. Testo o 1) Testo)
-            const olMatch = line.match(olRegex);
-            // Riconoscimento elenchi puntati (- Testo, * Testo, • Testo)
-            const ulMatch = line.match(ulRegex);
+            const olMatch = trimmedLine.match(olRegex);
+            const ulMatch = !olMatch ? trimmedLine.match(ulRegex) : null;
 
-            if (olMatch) {
-                if (inListType !== 'ol') {
-                    if (inListType === 'ul') htmlResult += '</ul>';
-                    htmlResult += '<ol>';
-                    inListType = 'ol';
+            if (olMatch || ulMatch) {
+                const type = olMatch ? 'ol' : 'ul';
+                const startNum = olMatch ? (parseInt(olMatch[1], 10) || 1) : 1;
+                const rawContent = olMatch ? olMatch[2] : ulMatch[1];
+                const contentHtml = formatInlineSpaces(rawContent.trim(), false) || '<br>';
+
+                while (listStack.length > 0 && listStack[listStack.length - 1].indent > indent) {
+                    closeTopList();
                 }
-                const content = olMatch[3].trim() || '<br>';
-                htmlResult += `<li>${content}</li>`;
-            } else if (ulMatch) {
-                if (inListType !== 'ul') {
-                    if (inListType === 'ol') htmlResult += '</ol>';
-                    htmlResult += '<ul>';
-                    inListType = 'ul';
+
+                const top = listStack[listStack.length - 1];
+                if (top && top.indent === indent && top.type === type) {
+                    if (top.hasOpenLi) htmlResult += '</li>';
+                    htmlResult += `<li>${contentHtml}`;
+                    top.hasOpenLi = true;
+                } else {
+                    if (top && top.indent >= indent) {
+                        closeTopList();
+                    }
+                    const startAttr = (type === 'ol' && startNum > 1) ? ` start="${startNum}"` : '';
+                    htmlResult += `<${type}${startAttr}><li>${contentHtml}`;
+                    listStack.push({ type, indent, hasOpenLi: true });
                 }
-                const content = ulMatch[2].trim() || '<br>';
-                htmlResult += `<li>${content}</li>`;
             } else {
-                if (inListType) {
-                    htmlResult += inListType === 'ol' ? '</ol>' : '</ul>';
-                    inListType = null;
-                }
+                closeAllLists();
 
-                if (!line || line.trim() === '') {
+                const formattedLine = formatInlineSpaces(rawLine, true);
+                if (!formattedLine || rawLine.trim() === '') {
                     htmlResult += '<p><br></p>';
                 } else {
-                    htmlResult += `<p>${line}</p>`;
+                    htmlResult += `<p>${formattedLine}</p>`;
                 }
             }
         }
 
-        if (inListType) {
-            htmlResult += inListType === 'ol' ? '</ol>' : '</ul>';
-        }
+        closeAllLists();
 
         return htmlResult;
     },
 
-    // Parser semantico per convertire la struttura MsoList di Microsoft Word in veri elenchi <ol> e <ul>
+    // Parser semantico per convertire strutture MsoList (Word/Office 365) e paragrafi lista in <ol>/<ul> gerarchici
     _convertWordListsToHTML: (docBody) => {
-        // Seleziona esclusivamente i blocchi foglia (escludendo contenitori che racchiudono altri blocchi)
+        const doc = docBody.ownerDocument;
         const allBlocks = Array.from(docBody.querySelectorAll('p, div'));
         const paragraphs = allBlocks.filter(el => !el.querySelector('p, div, ul, ol, table, h1, h2, h3, h4, h5, h6'));
 
-        let currentListEl = null;
-        let currentListType = null; // 'ol' | 'ul'
+        const parseCssLengthPx = (valStr) => {
+            if (!valStr) return 0;
+            const m = String(valStr).match(/([\d.]+)\s*(pt|px|em|rem|cm|mm|in)?/i);
+            if (!m) return 0;
+            const num = parseFloat(m[1]);
+            if (isNaN(num)) return 0;
+            const unit = (m[2] || 'px').toLowerCase();
+            if (unit === 'pt') return num * 1.333;
+            if (unit === 'em' || unit === 'rem') return num * 16;
+            if (unit === 'cm') return num * 37.8;
+            if (unit === 'mm') return num * 3.78;
+            if (unit === 'in') return num * 96;
+            return num;
+        };
+
+        const stripLeadingCharsFromElement = (el, charCount) => {
+            let remaining = charCount;
+            const walker = doc.createTreeWalker(el, NodeFilter.SHOW_TEXT, null, false);
+            const textNodes = [];
+            let tn;
+            while ((tn = walker.nextNode())) textNodes.push(tn);
+
+            for (const node of textNodes) {
+                if (remaining <= 0) break;
+                const len = node.nodeValue.length;
+                if (len <= remaining) {
+                    remaining -= len;
+                    node.nodeValue = '';
+                } else {
+                    node.nodeValue = node.nodeValue.slice(remaining);
+                    remaining = 0;
+                }
+            }
+
+            // Rimuove eventuali span/b/i rimasti vuoti dopo aver consumato il marcatore
+            el.querySelectorAll('span, b, i, u, s, font').forEach(inl => {
+                if (!inl.textContent && !inl.querySelector('img, audio, svg, br')) {
+                    inl.remove();
+                }
+            });
+        };
+
+        const listStack = []; // { el, type, indent }
+
+        const closeAllLists = () => {
+            listStack.length = 0;
+        };
 
         paragraphs.forEach(p => {
             const rawClass = p.className || '';
             const rawStyle = p.getAttribute('style') || '';
-            const isMsoList = rawClass.includes('MsoList') || 
-                              rawStyle.includes('mso-list') || 
-                              !!p.querySelector('[style*="mso-list"]');
+            const msoIgnoreEl = p.querySelector('[style*="mso-list:Ignore"], [style*="mso-list: Ignore"]');
+            const isMsoList = rawClass.includes('MsoList') ||
+                              rawStyle.includes('mso-list') ||
+                              !!rawStyle.match(/mso-list/i) ||
+                              !!msoIgnoreEl;
 
-            const textContent = p.textContent || '';
-            const trimmedText = textContent.trim();
+            let fullText = p.textContent || '';
+            const leadingMatch = fullText.match(/^[\s\u00A0]*/);
+            const leadingLen = leadingMatch ? leadingMatch[0].length : 0;
+            const trimmedText = fullText.slice(leadingLen);
 
-            const isNumberedPattern = /^(\d+|[a-zA-Z])[\.\)](\t|\s+)/.test(trimmedText);
-            const isBulletPattern = /^[•·\uF0B7\u2022\u25E6\u25AA\u2043\u2219\-](\t|\s+)/.test(trimmedText);
+            const numMatch = trimmedText.match(isMsoList ? /^(\d+|[a-zA-Z])[\.\)](?:[\t \u00A0]+)/ : /^(\d+)[\.\)](?:[\t \u00A0]+)/);
+            const bulletMatch = !numMatch
+                ? trimmedText.match(isMsoList ? /^[•·\uF0B7\u2022\u25E6\u25AA\u2043\u2219o§*\-](?:[\t \u00A0]+)/ : /^[-*•·\uF0B7\u2022\u25E6\u25AA\u2043\u2219](?:[\t \u00A0]+)/)
+                : null;
 
-            if (isMsoList || isNumberedPattern || isBulletPattern) {
-                const listType = isNumberedPattern ? 'ol' : 'ul';
+            if (isMsoList || numMatch || bulletMatch) {
+                const listType = numMatch ? 'ol' : 'ul';
 
-                // Rimuove il marcatore MSO iniziale (es. "1.   " o "•   ") per evitare numeri o pallini doppi nel tag <li>
-                const msoIgnoreSpan = p.querySelector('[style*="mso-list:Ignore"], [style*="mso-list: Ignore"]');
-                if (msoIgnoreSpan) {
-                    msoIgnoreSpan.remove();
+                // Calcolo del livello di indentazione (Word mso-list levelN -> margin-left/padding-left -> spazi iniziali)
+                let indent = 0;
+                const levelMatch = rawStyle.match(/level(\d+)/i);
+                if (levelMatch) {
+                    indent = Math.max(0, (parseInt(levelMatch[1], 10) - 1) * 40);
+                } else {
+                    const mlPx = parseCssLengthPx(p.style ? p.style.marginLeft : '') + parseCssLengthPx(p.style ? p.style.paddingLeft : '');
+                    if (mlPx > 0) {
+                        indent = Math.round(mlPx);
+                    } else if (leadingLen > 0) {
+                        indent = leadingLen * 8;
+                    }
                 }
 
-                // Rimuove eventuali marcatori letterali residui rimasti nel primo nodo di testo del paragrafo
-                const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT, null, false);
-                const firstTextNode = walker.nextNode();
-                if (firstTextNode) {
-                    firstTextNode.nodeValue = firstTextNode.nodeValue.replace(/^(\d+[\.\)]|[•·\uF0B7\u2022\u25E6\u25AA\u2043\u2219\-]|\s|\t)+/, '');
+                let startNum = 1;
+                if (numMatch) {
+                    const parsed = parseInt(numMatch[1], 10);
+                    if (!isNaN(parsed) && parsed > 1) startNum = parsed;
                 }
 
-                // Se la lista precedente è di tipo diverso, la chiude
-                if (currentListEl && currentListType !== listType) {
-                    currentListEl = null;
+                if (msoIgnoreEl) {
+                    msoIgnoreEl.remove();
+                    // Rimuove eventuali spazi residui subito dopo mso-list:Ignore
+                    fullText = p.textContent || '';
+                    const postIgnoreLead = fullText.match(/^[\s\u00A0]+/);
+                    if (postIgnoreLead) {
+                        stripLeadingCharsFromElement(p, postIgnoreLead[0].length);
+                    }
+                } else {
+                    const activeMatch = numMatch || bulletMatch;
+                    const charsToStrip = leadingLen + (activeMatch ? activeMatch[0].length : 0);
+                    if (charsToStrip > 0) {
+                        stripLeadingCharsFromElement(p, charsToStrip);
+                    }
                 }
 
-                // Crea il contenitore di lista se necessario
-                if (!currentListEl) {
-                    currentListEl = docBody.ownerDocument.createElement(listType);
-                    currentListType = listType;
-                    p.parentNode.insertBefore(currentListEl, p);
+                while (listStack.length > 0 && listStack[listStack.length - 1].indent > indent + 2) {
+                    listStack.pop();
                 }
 
-                const li = docBody.ownerDocument.createElement('li');
+                let top = listStack[listStack.length - 1];
+                let targetListEl = null;
+
+                if (top && Math.abs(top.indent - indent) <= 2 && top.type === listType) {
+                    targetListEl = top.el;
+                } else {
+                    if (top && Math.abs(top.indent - indent) <= 2) {
+                        listStack.pop();
+                        top = listStack[listStack.length - 1];
+                    }
+
+                    targetListEl = doc.createElement(listType);
+                    if (listType === 'ol' && startNum > 1) {
+                        targetListEl.setAttribute('start', startNum);
+                    }
+
+                    if (top && top.el.lastElementChild && top.el.lastElementChild.tagName === 'LI') {
+                        // Annida la sotto-lista dentro il <li> padre aperto
+                        top.el.lastElementChild.appendChild(targetListEl);
+                    } else {
+                        p.parentNode.insertBefore(targetListEl, p);
+                    }
+                    listStack.push({ el: targetListEl, type: listType, indent });
+                }
+
+                const li = doc.createElement('li');
                 while (p.firstChild) {
                     li.appendChild(p.firstChild);
                 }
-                
-                // Pulisce l'interno se rimasto vuoto
-                if (li.textContent.trim() === '' && !li.querySelector('img, audio, input, svg')) {
+
+                if (li.textContent.replace(/[\u200B\uFEFF\u00A0\s]/g, '') === '' && !li.querySelector('img, audio, input, svg')) {
                     li.innerHTML = '<br>';
                 }
 
-                currentListEl.appendChild(li);
+                targetListEl.appendChild(li);
                 p.remove();
             } else {
-                // Interruzione della sequenza di lista
-                currentListEl = null;
-                currentListType = null;
+                closeAllLists();
             }
         });
     }

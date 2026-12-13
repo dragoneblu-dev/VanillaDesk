@@ -866,20 +866,20 @@ aside.collapsed {
 }
 
 .toc-h1 {
-    padding-left: 28px;
+    padding-left: 18px;
     font-size: 0.8rem;
     font-weight: 600;
 }
 
 .toc-h2 {
-    padding-left: 40px;
+    padding-left: 30px;
     font-size: 0.75rem;
     font-weight: 500;
     opacity: 0.85;
 }
 
 .toc-h3 {
-    padding-left: 52px;
+    padding-left: 42px;
     font-size: 0.72rem;
     font-weight: normal;
     opacity: 0.75;

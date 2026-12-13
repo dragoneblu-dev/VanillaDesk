@@ -2,6 +2,7 @@
  * editor-paste-html.js
  * Sottomodulo di Editor.
  * Sanificazione profonda Rich Text HTML e inserimento DOM con fusione continua dei paragrafi:
+ * - Normalizzazione whitespace/newline del sorgente HTML fuori da <pre> e widget protetti (preservando &nbsp;) e annidamento canonico dei sotto-elenchi fratelli (Google Docs / Chrome).
  * - Riuso immediato delle immagini interne di VanillaDesk (via data-image-ref esistente o blob presente in Editor.imageCache)
  *   preservando dimensioni, allineamento, alt e onerror anche dopo cleanDOMTree.
  * - Acquisizione e salvataggio fisico immagini incorporate da HTML/RTF/Web (_sanitizePastedHTML).
@@ -9,7 +10,7 @@
  *   con fallback sul DOM clonato per i blocchi di codice e rigenerazione ID univoci per segnalibri.
  * - Pulizia tag proprietari Office/Google Docs, rimozione decorazioni nascoste (svg[aria-hidden], .visually-hidden), srotolamento link a file immagine su gallery web, conversione semantica stili combinati (inclusi strong, em, del, strike, ins, mark,
  *   text-decoration-line, inversione tag inline attorno a blocchi, checklist esterne) e incapsulamento tabelle.
- * - Motore di inserimento DOM con fusione continua di testa/coda, preservazione di intestazioni/citazioni vuote e ripristino esatto del cursore (_insertCleanedHTML).
+ * - Motore di inserimento DOM con fusione continua di testa/coda, preservazione di intestazioni/citazioni vuote, supporto a colonne (.col-box / .adv-columns-continuous) con sincronizzazione ColumnManager e ripristino esatto del cursore (_insertCleanedHTML).
  */
 
 Object.assign(Editor, {
@@ -34,6 +35,59 @@ Object.assign(Editor, {
                     node.remove();
                 }
             }
+        });
+    },
+
+    // Collassa \r, \n, \t e sequenze di spazi ASCII di formattazione del sorgente HTML in singolo spazio ' '
+    // (preservando \u00A0 / &nbsp; e tutto ciò che risiede in <pre> o nei widget protetti di VanillaDesk).
+    _normalizeHtmlSourceWhitespace: (rootEl) => {
+        if (!rootEl) return;
+
+        const isExcluded = (node) => {
+            const el = node.nodeType === 3 ? node.parentNode : node;
+            return !!(el && el.closest && el.closest('pre, .adv-widget-shell, .adv-inline-shell'));
+        };
+
+        // 1. Rimuove newline/indentazioni HTML attaccati ai margini interni dei blocchi
+        rootEl.querySelectorAll('p, div, li, h1, h2, h3, h4, h5, h6, blockquote, td, th').forEach(blk => {
+            if (isExcluded(blk)) return;
+            if (blk.firstChild && blk.firstChild.nodeType === Node.TEXT_NODE) {
+                blk.firstChild.nodeValue = blk.firstChild.nodeValue.replace(/^[ \t]*[\r\n][ \t\r\n]*/, '');
+                if (blk.firstChild.nodeValue === '') blk.firstChild.remove();
+            }
+            if (blk.lastChild && blk.lastChild.nodeType === Node.TEXT_NODE) {
+                blk.lastChild.nodeValue = blk.lastChild.nodeValue.replace(/[ \t\r\n]*[\r\n][ \t]*$/, '');
+                if (blk.lastChild.nodeValue === '') blk.lastChild.remove();
+            }
+        });
+
+        // 2. Collassa i whitespace ASCII multipli o contenenti \r/\n/\t in un singolo spazio ' '
+        const walker = rootEl.ownerDocument.createTreeWalker(rootEl, NodeFilter.SHOW_TEXT, null, false);
+        let tNode;
+        while ((tNode = walker.nextNode())) {
+            if (isExcluded(tNode)) continue;
+            if (/[\r\n\t]| {2,}/.test(tNode.nodeValue)) {
+                tNode.nodeValue = tNode.nodeValue.replace(/[ \r\n\t]+/g, ' ');
+            }
+        }
+    },
+
+    // Sposta eventuali <ul>/<ol> figli diretti di un altro <ul>/<ol> dentro il <li> precedente (Google Docs / Chrome indent)
+    _nestSiblingSublists: (rootEl) => {
+        if (!rootEl) return;
+        rootEl.querySelectorAll('ul, ol').forEach(list => {
+            if (list.closest('.adv-widget-shell')) return;
+            Array.from(list.children).forEach(child => {
+                if (child.tagName === 'UL' || child.tagName === 'OL') {
+                    let prev = child.previousElementSibling;
+                    while (prev && prev.tagName !== 'LI') {
+                        prev = prev.previousElementSibling;
+                    }
+                    if (prev) {
+                        prev.appendChild(child);
+                    }
+                }
+            });
         });
     },
 
@@ -183,6 +237,9 @@ Object.assign(Editor, {
         while ((commentNode = iter.nextNode())) commentsToRemove.push(commentNode);
         commentsToRemove.forEach(c => c.remove());
 
+        // Normalizza \r/\n/\t di formattazione HTML in singoli spazi fuori da <pre> e widget VanillaDesk
+        Editor._normalizeHtmlSourceWhitespace(doc.body);
+
         // Normalizzazione b/strong di Google Docs
         doc.querySelectorAll('b, strong').forEach(bEl => {
             const styleStr = (bEl.getAttribute('style') || '').toLowerCase();
@@ -242,8 +299,9 @@ Object.assign(Editor, {
             orphanLis.forEach(li => wrapUl.appendChild(li));
         }
 
-        // FASE 0.8: Conversione elenchi Word in <ol> e <ul>
+        // FASE 0.8: Conversione elenchi Word / paragrafi lista in <ol> e <ul> gerarchici + annidamento sotto-liste fratelli
         Editor._convertWordListsToHTML(doc.body);
+        Editor._nestSiblingSublists(doc.body);
 
         // FASE 0.9: Normalizzazione Checklist esterne (GitHub / Notion / Markdown) in formato VanillaDesk
         doc.querySelectorAll('ul').forEach(ul => {
@@ -705,16 +763,27 @@ Object.assign(Editor, {
         let caretTargetOffset = 0;
         let caretPositionMode = null; // 'after' | 'start' | 'end'
 
+        const colShellTarget = (preAsyncAnchorMarker && preAsyncAnchorMarker.parentNode && preAsyncAnchorMarker.parentNode.closest)
+            ? preAsyncAnchorMarker.parentNode.closest('.widget-type-columns')
+            : null;
+
         // Determinazione del blocco contenitore (targetBlock) usando l'ancora o la selezione
         let targetBlock = null;
         if (preAsyncAnchorMarker && preAsyncAnchorMarker.parentNode) {
             targetBlock = preAsyncAnchorMarker.closest('p, div, li, h1, h2, h3, h4, h5, h6, blockquote');
-            if (targetBlock && targetBlock.id === 'noteContent') targetBlock = null;
+            if (targetBlock && (targetBlock.id === 'noteContent' || targetBlock.classList.contains('col-box') || targetBlock.classList.contains('adv-columns-continuous'))) {
+                targetBlock = null;
+            }
         }
 
-        // Se il cursore si trova su testo nudo direttamente figlio di #noteContent (senza <p> attorno),
+        // Se il cursore si trova su testo nudo direttamente figlio di #noteContent o di una colonna,
         // avvolgiamo i nodi inline contigui in un <p> ospite così da applicare la fusione continua anche in quel caso
-        if (!targetBlock && hasAnyBlocks && preAsyncAnchorMarker && preAsyncAnchorMarker.parentNode === editorRootEl) {
+        const markerScopeParent = preAsyncAnchorMarker ? preAsyncAnchorMarker.parentNode : null;
+        const isRootOrColScope = markerScopeParent && (
+            markerScopeParent === editorRootEl ||
+            (markerScopeParent.classList && (markerScopeParent.classList.contains('col-box') || markerScopeParent.classList.contains('adv-columns-continuous')))
+        );
+        if (!targetBlock && hasAnyBlocks && isRootOrColScope) {
             const isInlineSibling = (n) => {
                 if (!n) return false;
                 if (n.nodeType === Node.TEXT_NODE) return true;
@@ -739,7 +808,7 @@ Object.assign(Editor, {
             }
 
             const wrapperP = document.createElement('p');
-            editorRootEl.insertBefore(wrapperP, preAsyncAnchorMarker);
+            markerScopeParent.insertBefore(wrapperP, preAsyncAnchorMarker);
             leftNodes.forEach(n => wrapperP.appendChild(n));
             wrapperP.appendChild(preAsyncAnchorMarker);
             rightNodes.forEach(n => wrapperP.appendChild(n));
@@ -1151,6 +1220,10 @@ Object.assign(Editor, {
         }
         if (liveEditor && typeof Editor.ensureInlineWidgetBuffers === 'function') {
             Editor.ensureInlineWidgetBuffers(liveEditor);
+        }
+
+        if (colShellTarget && document.body.contains(colShellTarget) && typeof ColumnManager !== 'undefined') {
+            ColumnManager.syncStateFromDOM(colShellTarget.id);
         }
 
         // Sincronizzazione immediata della nota in RAM

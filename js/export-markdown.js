@@ -7,6 +7,7 @@
  *   * Commenti inline Obsidian (%% testo %%).
  *   * Preservazione integrale multi-riga per blockquote, callout e citazioni live (> line).
  *   * Esportazione fedele dell'allineamento colonne nelle tabelle (:---, :---:, ---:).
+ *   * Decodifica singola e tokenizzazione protetta per liste, tabelle e blockquote per evitare double-escaping (&gt;, &lt;, &amp;) e preservare <tag> letterali nel testo.
  * - Esporta la singola nota o il documento cumulativo (generateMarkdownDocument).
  * - Esporta l'intero Workspace come Vault fisico nativo su disco tramite File System Access API (exportObsidianVault),
  *   omettendo la creazione di file .md ridondanti per le note utilizzate unicamente come cartelle e supportando l'estrazione asset da FSAA e IndexedDB.
@@ -399,6 +400,13 @@ Object.assign(ExportManager, {
         const temp = document.createElement('div');
         temp.innerHTML = html;
 
+        const entityDecoder = document.createElement('textarea');
+        const decodeEntities = (str) => {
+            if (!str) return '';
+            entityDecoder.innerHTML = str;
+            return entityDecoder.value;
+        };
+
         ExportManager._hydrateCitationsForExport(temp);
 
         temp.querySelectorAll('.adv-bookmark-marker').forEach(marker => marker.remove());
@@ -406,13 +414,13 @@ Object.assign(ExportManager, {
         temp.querySelectorAll('.adv-copy-snippet').forEach(snippet => {
             const textNode = snippet.querySelector('.snippet-text');
             const text = textNode ? textNode.innerText : '';
-            snippet.outerHTML = `\`${text}\``;
+            snippet.replaceWith(document.createTextNode(`\`${text}\``));
         });
 
         // Conversione semantica delle pillole hashtag in markdown hashtag naturale (#tag)
         temp.querySelectorAll('.tag-hash').forEach(span => {
             const raw = span.textContent.trim();
-            span.outerHTML = raw;
+            span.replaceWith(document.createTextNode(raw));
         });
 
         // 1. CONVERSIONE LINK INTERNI E FILE LINK (Supporto nativo Wikilink per Obsidian)
@@ -437,37 +445,39 @@ Object.assign(ExportManager, {
                     wiki = `[[${targetTitle}]]`;
                 }
             }
-            link.outerHTML = wiki;
+            link.replaceWith(document.createTextNode(wiki));
         });
 
         temp.querySelectorAll('a.file-link').forEach(link => {
             const path = link.getAttribute('data-file-path') || '';
             const label = link.textContent.replace(/^📄\s*/, '').trim();
-            link.outerHTML = `[${label}](${path})`;
+            link.replaceWith(document.createTextNode(`[${label}](${path})`));
         });
 
         // 2. CONVERSIONE NOTE INLINE (%% commento %% per Obsidian, ^[nota] per markdown generico)
         temp.querySelectorAll('.inline-note-wrapper').forEach(wrapper => {
             const dataSpan = wrapper.querySelector('.inline-note-data');
-            let text = dataSpan ? dataSpan.innerHTML.replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '') : '';
+            let text = dataSpan ? decodeEntities(dataSpan.innerHTML.replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '')) : '';
             
             if (!text) {
                 const marker = wrapper.querySelector('.inline-note-marker');
-                text = marker ? (marker.getAttribute('data-tooltip') || '').replace(/<br\s*\/?>/gi, '\n') : '';
+                text = marker ? decodeEntities((marker.getAttribute('data-tooltip') || '').replace(/<br\s*\/?>/gi, '\n')) : '';
             }
             const cleanText = text.trim();
-            wrapper.outerHTML = forObsidian ? `%% ${cleanText} %%` : `^[${cleanText}]`;
+            wrapper.replaceWith(document.createTextNode(forObsidian ? `%% ${cleanText} %%` : `^[${cleanText}]`));
         });
 
         temp.querySelectorAll('.inline-note-marker[data-tooltip]').forEach(marker => {
             const text = marker.getAttribute('data-tooltip') || '';
-            const cleanText = text.replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '').trim();
-            marker.outerHTML = forObsidian ? `%% ${cleanText} %%` : `^[${cleanText}]`;
+            const cleanText = decodeEntities(text.replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '')).trim();
+            marker.replaceWith(document.createTextNode(forObsidian ? `%% ${cleanText} %%` : `^[${cleanText}]`));
         });
 
-        // TOKENIZZAZIONE PROTETTA DEI BLOCCHI DI CODICE
+        // TOKENIZZAZIONE PROTETTA DEI BLOCCHI DI CODICE E BLOCCHI MARKDOWN GIA' CONVERTITI
         const protectedCodeTokens = new Map();
+        const protectedMdTokens = new Map();
         let codeTokenCounter = 0;
+        let mdTokenCounter = 0;
 
         if (typeof WidgetManager !== 'undefined') {
             const widgets = Array.from(temp.querySelectorAll(WidgetManager.blockSelector)).reverse();
@@ -536,7 +546,9 @@ Object.assign(ExportManager, {
                             });
                             mdTable += `| ${rowData.join(' | ')} |\n`;
                         });
-                        wrapper.outerHTML = mdTable + '\n';
+                        const tokenKey = `%%VD_PROTECTED_MD_${mdTokenCounter++}%%`;
+                        protectedMdTokens.set(tokenKey, mdTable.trim());
+                        wrapper.replaceWith(document.createTextNode(`\n\n${tokenKey}\n\n`));
                     } catch(e) { wrapper.outerHTML = `\n*[${I18n.t('export_doc.db_not_exportable')}]*\n`; }
                 } else if (type === 'journal') {
                     try {
@@ -552,10 +564,12 @@ Object.assign(ExportManager, {
                                 currentDate = entry.dateStr;
                             }
                             const check = entry.endTime ? '[x]' : '[ ]';
-                            let text = entry.content.replace(/<[^>]*>?/gm, '').trim(); 
+                            let text = decodeEntities(entry.content.replace(/<[^>]*>?/gm, '')).trim(); 
                             mdJournal += `- ${check} \`${entry.timeStr}\` ${text}\n`;
                         });
-                        wrapper.outerHTML = mdJournal + '\n';
+                        const tokenKey = `%%VD_PROTECTED_MD_${mdTokenCounter++}%%`;
+                        protectedMdTokens.set(tokenKey, mdJournal.trim());
+                        wrapper.replaceWith(document.createTextNode(`\n\n${tokenKey}\n\n`));
                     } catch(e) { wrapper.outerHTML = `\n*[${I18n.t('export_doc.journal_not_exportable')}]*\n`; }
                 } else if (type === 'code') {
                     try {
@@ -588,8 +602,11 @@ Object.assign(ExportManager, {
         }
 
         // Tabelle HTML semplici (fuori dai blockquote)
-        temp.querySelectorAll('table:not(.adv-table)').forEach(table => {
-            table.outerHTML = ExportManager._tableToMarkdown(table);
+        Array.from(temp.querySelectorAll('table:not(.adv-table)')).filter(t => !t.closest('blockquote')).forEach(table => {
+            const mdTable = ExportManager._tableToMarkdown(table).trim();
+            const tokenKey = `%%VD_PROTECTED_MD_${mdTokenCounter++}%%`;
+            protectedMdTokens.set(tokenKey, mdTable);
+            table.replaceWith(document.createTextNode(`\n\n${tokenKey}\n\n`));
         });
 
         // CONVERSIONE RICORSIVA DELLE LISTE E DELLE CHECKLIST NEL DOM
@@ -630,8 +647,8 @@ Object.assign(ExportManager, {
                 itemHtml = itemHtml.replace(/<(s|strike)[^>]*>(.*?)<\/\1>/gi, '~~$2~~');
                 itemHtml = itemHtml.replace(/`([^`]+)`/g, '`$1`');
                 itemHtml = itemHtml.replace(/<code[^>]*>(.*?)<\/code>/gi, '`$1`');
-                itemHtml = itemHtml.replace(/<a[^>]*href="([^"]+)"[^>]*>(.*?)<\/a>/gi, '[$2]($1)');
-                itemHtml = itemHtml.replace(/<[^>]+>/g, '').trim();
+                itemHtml = itemHtml.replace(/<a[^>]*href=["']([^"']+)["'][^>]*>(.*?)<\/a>/gi, '[$2]($1)');
+                itemHtml = decodeEntities(itemHtml.replace(/<[^>]+>/g, '')).trim();
 
                 mdOutput += `${indent}${prefix}${itemHtml}\n`;
 
@@ -644,13 +661,15 @@ Object.assign(ExportManager, {
             return mdOutput;
         };
 
-        // Liste radice fuori dai blockquote
+        // Liste radice fuori dai blockquote (salvate in token protetti per prevenire double-escaping o stripping di <...>)
         const rootLists = Array.from(temp.querySelectorAll('ul, ol')).filter(l => !l.parentElement.closest('ul, ol, blockquote'));
         rootLists.forEach(rootList => {
-            const listMd = convertListElementToMarkdown(rootList, 0);
+            const listMd = convertListElementToMarkdown(rootList, 0).trimEnd();
+            const tokenKey = `%%VD_PROTECTED_MD_${mdTokenCounter++}%%`;
+            protectedMdTokens.set(tokenKey, listMd);
             const placeholder = document.createElement('div');
             placeholder.className = '__vd_list_md_placeholder__';
-            placeholder.textContent = '\n' + listMd.trimEnd() + '\n\n';
+            placeholder.textContent = '\n' + tokenKey + '\n\n';
             rootList.parentNode.replaceChild(placeholder, rootList);
         });
 
@@ -664,7 +683,9 @@ Object.assign(ExportManager, {
 
             // Risolvi tabelle interne al blockquote
             clone.querySelectorAll('table:not(.adv-table)').forEach(table => {
-                table.outerHTML = ExportManager._tableToMarkdown(table);
+                const tablePlaceholder = document.createElement('div');
+                tablePlaceholder.textContent = ExportManager._tableToMarkdown(table);
+                table.parentNode.replaceChild(tablePlaceholder, table);
             });
 
             // Risolvi liste interne al blockquote
@@ -678,27 +699,27 @@ Object.assign(ExportManager, {
 
             // Risolvi tag di codice inline
             clone.querySelectorAll('code').forEach(c => {
-                c.outerHTML = '`' + c.textContent + '`';
+                c.replaceWith(document.createTextNode('`' + c.textContent + '`'));
             });
 
             // Risolvi formattazione inline all'interno della citazione
-            clone.querySelectorAll('.hl-c5, mark').forEach(m => { m.outerHTML = `==${m.textContent}==`; });
-            clone.querySelectorAll('b, strong').forEach(b => { b.outerHTML = `**${b.textContent}**`; });
-            clone.querySelectorAll('i, em').forEach(i => { i.outerHTML = `*${i.textContent}*`; });
-            clone.querySelectorAll('s, strike, del').forEach(s => { s.outerHTML = `~~${s.textContent}~~`; });
+            clone.querySelectorAll('.hl-c5, mark').forEach(m => { m.replaceWith(document.createTextNode(`==${m.textContent}==`)); });
+            clone.querySelectorAll('b, strong').forEach(b => { b.replaceWith(document.createTextNode(`**${b.textContent}**`)); });
+            clone.querySelectorAll('i, em').forEach(i => { i.replaceWith(document.createTextNode(`*${i.textContent}*`)); });
+            clone.querySelectorAll('s, strike, del').forEach(s => { s.replaceWith(document.createTextNode(`~~${s.textContent}~~`)); });
 
             // Risolvi link esterni residui nel blockquote
             clone.querySelectorAll('a').forEach(a => {
                 const href = a.getAttribute('href') || '';
                 const txt = a.textContent.trim();
-                a.outerHTML = `[${txt}](${href})`;
+                a.replaceWith(document.createTextNode(`[${txt}](${href})`));
             });
 
             // Risolvi immagini nel blockquote
             clone.querySelectorAll('img').forEach(img => {
                 const ref = img.getAttribute('data-image-ref');
                 const src = ref ? ('assets/' + ref) : (img.getAttribute('src') || '');
-                img.outerHTML = `![${img.getAttribute('alt') || I18n.t('editor_core.image_label')}](${src})`;
+                img.replaceWith(document.createTextNode(`![${img.getAttribute('alt') || I18n.t('editor_core.image_label')}](${src})`));
             });
 
             // Risolvi paragrafi e a capo
@@ -750,12 +771,14 @@ Object.assign(ExportManager, {
                 return `> ${line}`;
             });
 
-            return '\n' + quotedLines.join('\n') + '\n\n';
+            return quotedLines.join('\n');
         };
 
-        temp.querySelectorAll('blockquote').forEach(bq => {
-            const mdQuote = convertBlockquoteToMarkdown(bq);
-            bq.outerHTML = mdQuote;
+        Array.from(temp.querySelectorAll('blockquote')).filter(b => !b.parentElement.closest('blockquote')).forEach(bq => {
+            const mdQuote = convertBlockquoteToMarkdown(bq).trim();
+            const tokenKey = `%%VD_PROTECTED_MD_${mdTokenCounter++}%%`;
+            protectedMdTokens.set(tokenKey, mdQuote);
+            bq.replaceWith(document.createTextNode(`\n${tokenKey}\n\n`));
         });
 
         let htmlStr = temp.innerHTML;
@@ -771,7 +794,7 @@ Object.assign(ExportManager, {
         htmlStr = htmlStr.replace(/<code[^>]*>(.*?)<\/code>/gi, '`$1`');
         
         // Link web esterni residui
-        htmlStr = htmlStr.replace(/<a[^>]*href="([^"]+)"[^>]*>(.*?)<\/a>/gi, '[$2]($1)');
+        htmlStr = htmlStr.replace(/<a[^>]*href=["']([^"']+)["'][^>]*>(.*?)<\/a>/gi, '[$2]($1)');
 
         if (includeImages) {
             htmlStr = htmlStr.replace(/<img[^>]*data-image-ref=["']([^"']+)["'][^>]*>/gi, `![${I18n.t('editor_core.image_label')}](assets/$1)`);
@@ -795,13 +818,14 @@ Object.assign(ExportManager, {
         htmlStr = htmlStr.replace(/<[^>]+>/g, '');
 
         // Decodifica entità HTML del testo
-        const decoder = document.createElement('textarea');
-        decoder.innerHTML = htmlStr;
-        let finalMarkdown = decoder.value.trim();
+        let finalMarkdown = decodeEntities(htmlStr).trim();
 
-        // Re-iniezione blocchi codice protetti
+        // Re-iniezione blocchi codice e Markdown protetti (con callback per evitare interpretazioni di '$')
+        protectedMdTokens.forEach((mdText, tokenKey) => {
+            finalMarkdown = finalMarkdown.replace(tokenKey, () => mdText);
+        });
         protectedCodeTokens.forEach((codeBlockText, tokenKey) => {
-            finalMarkdown = finalMarkdown.replace(tokenKey, codeBlockText.trim());
+            finalMarkdown = finalMarkdown.replace(tokenKey, () => codeBlockText.trim());
         });
 
         finalMarkdown = finalMarkdown.replace(/\u00A0/g, ' ').replace(/\u200B/g, '');

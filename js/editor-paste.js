@@ -5,6 +5,8 @@
  * - Smistamento per input nativi, tabelle Excel/Google Sheets, screenshot/immagini pure (singole o multiple), URL web/YouTube e widget protetti.
  * - Smart Link Wrap su selezione testuale prima dell'ancoraggio asincrono.
  * - Riuso diretto delle immagini interne di VanillaDesk (via data-image-ref o blob presente in Editor.imageCache) senza duplicare file su disco.
+ * - Supporto completo incolla immagini e HTML dentro blocchi Colonne (.col-box e .adv-columns-continuous) e singole immagini in celle di tabella semplice.
+ * - Posizionamento intelligente delle immagini incollate: inline se altezza <= 150px, in blocco <p> o separato da <br> se > 150px (coerente con lo spostamento via mouse).
  * - Incolla testo piano con preservazione dello spazio finale precedente al cursore (senza collasso Blink su execCommand).
  * - Intercettore diretto in fase di cattura su #inlineNoteInput e #bookmarkCommentInput con preservazione dell'Undo nativo.
  */
@@ -40,6 +42,215 @@ Object.assign(Editor, {
         }
     },
 
+    _getEffectiveImageHeight: async (imgEl) => {
+        if (!imgEl) return 0;
+        const explicitH = parseFloat(imgEl.style && imgEl.style.height);
+        if (explicitH > 0) return explicitH;
+
+        let natW = imgEl.naturalWidth || 0;
+        let natH = imgEl.naturalHeight || 0;
+
+        if (!natH && imgEl.src) {
+            const dims = await new Promise((resolve) => {
+                const probe = new Image();
+                probe.onload = () => resolve({ w: probe.naturalWidth || 0, h: probe.naturalHeight || 0 });
+                probe.onerror = () => resolve({ w: 0, h: 0 });
+                probe.src = imgEl.src;
+            });
+            natW = dims.w;
+            natH = dims.h;
+        }
+
+        if (!natH) return 0;
+        const maxW = parseFloat(imgEl.style && imgEl.style.maxWidth);
+        if (maxW > 0 && natW > 0 && maxW < natW) {
+            return Math.round(natH * (maxW / natW));
+        }
+        return natH;
+    },
+
+    _hasVisibleInRange: (r) => {
+        if (!r) return false;
+        if (r.toString().replace(/[\u200B\uFEFF\u00A0\s]/g, '').length > 0) return true;
+        const frag = r.cloneContents();
+        return !!(frag && frag.querySelector && frag.querySelector('img, audio, video, iframe, svg, .adv-inline-shell'));
+    },
+
+    _hasVisibleInlineSide: (imgNode, dir, host) => {
+        let curr = imgNode;
+        while (curr && curr !== host) {
+            let sib = dir === 'prev' ? curr.previousSibling : curr.nextSibling;
+            while (sib) {
+                if (sib.nodeType === 1 && (sib.tagName === 'BR' || ['P', 'DIV', 'UL', 'OL', 'TABLE', 'BLOCKQUOTE', 'PRE'].includes(sib.tagName))) {
+                    return false;
+                }
+                if (sib.nodeType === 3 && sib.nodeValue.replace(/[\u200B\uFEFF\u00A0\s]/g, '').length > 0) return true;
+                if (sib.nodeType === 1) {
+                    if (sib.matches('img, audio, video, iframe, svg, .adv-inline-shell')) return true;
+                    if (sib.textContent.replace(/[\u200B\uFEFF\u00A0\s]/g, '').length > 0) return true;
+                    if (sib.querySelector('img, audio, video, iframe, svg, .adv-inline-shell')) return true;
+                }
+                sib = dir === 'prev' ? sib.previousSibling : sib.nextSibling;
+            }
+            curr = curr.parentNode;
+        }
+        return false;
+    },
+
+    // Inserisce una singola immagine: inline se <= 150px di altezza, come blocco <p> o separata da <br> se > 150px
+    _insertPastedImageNode: (imgNode, insertRange, imageHeight, editorRootEl) => {
+        if (!imgNode || !insertRange) return null;
+
+        const isTall = imageHeight > 150;
+        let startEl = insertRange.startContainer.nodeType === 3
+            ? insertRange.startContainer.parentNode
+            : insertRange.startContainer;
+        if (!startEl) return null;
+
+        const colArea = startEl.closest ? startEl.closest('.col-box, .adv-columns-continuous') : null;
+        if (colArea && typeof EventsGlobal !== 'undefined' && typeof EventsGlobal._cleanFloatStylesForColumn === 'function') {
+            EventsGlobal._cleanFloatStylesForColumn(imgNode);
+        }
+
+        const blockHost = startEl.closest ? startEl.closest('p, h1, h2, h3, h4, h5, h6') : null;
+        const inlineHost = startEl.closest ? startEl.closest('td, th, li, blockquote') : null;
+        const hasNestedBlock = !!(blockHost && (!inlineHost || inlineHost.contains(blockHost)));
+        const isInlineContainer = !hasNestedBlock && !!(inlineHost || (colArea && colArea.classList.contains('adv-columns-continuous')));
+
+        const nextRange = document.createRange();
+
+        // A. Contenitori a singola linea con <br> (td, th, li, blockquote senza <p>, testo nudo in colonne continue)
+        if (isInlineContainer) {
+            let host = inlineHost || colArea;
+            if (host.classList && host.classList.contains('adv-checklist-item')) {
+                host = host.querySelector(':scope > .checklist-text') || host;
+            }
+            const hostCleanText = (host.textContent || '').replace(/[\u200B\uFEFF\u00A0\s]/g, '');
+            const hostHasMedia = !!host.querySelector('img, audio, video, iframe, svg, .adv-inline-shell');
+            if (!hostCleanText && !hostHasMedia) {
+                Array.from(host.children).forEach(ch => { if (ch.tagName === 'BR') ch.remove(); });
+            }
+
+            if (isTall && colArea && colArea.classList.contains('adv-columns-continuous') && !inlineHost && !hostCleanText && !hostHasMedia) {
+                const imgP = document.createElement('p');
+                imgP.appendChild(imgNode);
+                host.innerHTML = '';
+                host.appendChild(imgP);
+                const pAfter = document.createElement('p');
+                pAfter.innerHTML = '<br>';
+                host.appendChild(pAfter);
+                nextRange.setStart(pAfter, 0);
+                nextRange.collapse(true);
+                return nextRange;
+            }
+
+            insertRange.insertNode(imgNode);
+            if (isTall) {
+                if (Editor._hasVisibleInlineSide(imgNode, 'prev', host)) {
+                    imgNode.parentNode.insertBefore(document.createElement('br'), imgNode);
+                }
+                if (Editor._hasVisibleInlineSide(imgNode, 'next', host)) {
+                    imgNode.parentNode.insertBefore(document.createElement('br'), imgNode.nextSibling);
+                }
+            }
+            nextRange.setStartAfter(imgNode);
+            nextRange.collapse(true);
+            return nextRange;
+        }
+
+        // B. Paragrafo o Intestazione (<p>, <h1>..<h6>)
+        if (blockHost && blockHost.id !== 'noteContent') {
+            if (!isTall) {
+                const hasVisible = Editor._hasVisibleInRange((() => {
+                    const r = document.createRange(); r.selectNodeContents(blockHost); return r;
+                })());
+                if (!hasVisible) {
+                    Array.from(blockHost.children).forEach(ch => { if (ch.tagName === 'BR') ch.remove(); });
+                }
+                insertRange.insertNode(imgNode);
+                nextRange.setStartAfter(imgNode);
+                nextRange.collapse(true);
+                return nextRange;
+            }
+
+            const headR = document.createRange();
+            headR.setStart(blockHost, 0);
+            headR.setEnd(insertRange.startContainer, insertRange.startOffset);
+            const hasHead = Editor._hasVisibleInRange(headR);
+
+            const tailR = document.createRange();
+            tailR.setStart(insertRange.endContainer, insertRange.endOffset);
+            tailR.setEnd(blockHost, blockHost.childNodes.length);
+            const tailFrag = tailR.extractContents();
+            const tailCheckR = document.createRange();
+            tailCheckR.selectNodeContents(tailFrag);
+            const hasTail = Editor._hasVisibleInRange(tailCheckR);
+
+            if (!hasHead && !hasTail) {
+                let imgP = blockHost;
+                if (blockHost.tagName === 'P') {
+                    blockHost.innerHTML = '';
+                    blockHost.appendChild(imgNode);
+                } else {
+                    imgP = document.createElement('p');
+                    imgP.appendChild(imgNode);
+                    blockHost.parentNode.replaceChild(imgP, blockHost);
+                }
+                if (!imgP.nextElementSibling) {
+                    const pAfter = document.createElement('p');
+                    pAfter.innerHTML = '<br>';
+                    imgP.parentNode.insertBefore(pAfter, imgP.nextSibling);
+                    nextRange.setStart(pAfter, 0);
+                } else {
+                    nextRange.setStartAfter(imgNode);
+                }
+                nextRange.collapse(true);
+                return nextRange;
+            }
+
+            const imgP = document.createElement('p');
+            imgP.appendChild(imgNode);
+            if (hasHead) {
+                blockHost.parentNode.insertBefore(imgP, blockHost.nextSibling);
+            } else {
+                blockHost.parentNode.replaceChild(imgP, blockHost);
+            }
+
+            if (hasTail) {
+                const tailTag = blockHost.tagName === 'P' ? 'p' : blockHost.tagName.toLowerCase();
+                const tailP = document.createElement(tailTag);
+                tailP.appendChild(tailFrag);
+                imgP.parentNode.insertBefore(tailP, imgP.nextSibling);
+                nextRange.setStart(tailP, 0);
+            } else if (!imgP.nextElementSibling) {
+                const pAfter = document.createElement('p');
+                pAfter.innerHTML = '<br>';
+                imgP.parentNode.insertBefore(pAfter, imgP.nextSibling);
+                nextRange.setStart(pAfter, 0);
+            } else {
+                nextRange.setStartAfter(imgNode);
+            }
+            nextRange.collapse(true);
+            return nextRange;
+        }
+
+        // C. Direttamente in #noteContent o .col-box
+        const imgWrapperP = document.createElement('p');
+        imgWrapperP.appendChild(imgNode);
+        insertRange.insertNode(imgWrapperP);
+
+        if (isTall && !imgWrapperP.nextElementSibling) {
+            const pAfter = document.createElement('p');
+            pAfter.innerHTML = '<br>';
+            imgWrapperP.parentNode.insertBefore(pAfter, imgWrapperP.nextSibling);
+            nextRange.setStart(pAfter, 0);
+        } else {
+            nextRange.setStartAfter(imgNode);
+        }
+        nextRange.collapse(true);
+        return nextRange;
+    },
+
     handlePaste: (e) => {
         const clipboardData = (e.clipboardData || window.clipboardData);
         if (!clipboardData) return;
@@ -71,6 +282,8 @@ Object.assign(Editor, {
 
         // Controllo contesti protetti ed editor dedicati (Note Inline e Commenti Segnalibri)
         const isInsideWidget = WidgetManager.isProtectedBlock(targetNode) || WidgetManager.isProtectedInline(targetNode);
+        const columnArea = targetNode.closest('.widget-type-columns .col-box, .widget-type-columns .adv-columns-continuous');
+        const isInsideProtectedWidget = isInsideWidget && !columnArea;
         const titleNode = targetNode.closest('.widget-title, .adv-table-title');
         const codePreNode = targetNode.closest('pre.code-content');
         const codeWrapper = codePreNode ? targetNode.closest('[data-widget-type="code"]') : null;
@@ -215,18 +428,20 @@ Object.assign(Editor, {
                 UI.showToast(typeof I18n !== 'undefined' && typeof I18n.t === 'function' ? I18n.t('editor_core.toast_saving_image') : "Salvataggio immagine in corso...", "info");
             }
 
-            const insertRange = sel.getRangeAt(0).cloneRange();
+            let insertRange = sel.getRangeAt(0).cloneRange();
             const noteIdAtStart = typeof AppState !== 'undefined' ? AppState.currentNoteId : null;
+            const colShell = columnArea ? columnArea.closest('.widget-type-columns') : null;
+            const editorRootEl = document.getElementById('noteContent');
 
             (async () => {
-                let lastRange = null;
+                let insertedAny = false;
 
                 for (const fileOrBlob of imageFiles) {
                     const saved = await Editor.saveImageSource(fileOrBlob);
                     if (!saved) continue;
                     if (typeof AppState !== 'undefined' && AppState.currentNoteId !== noteIdAtStart) return;
 
-                    if (!lastRange) insertRange.deleteContents();
+                    if (!insertedAny) insertRange.deleteContents();
 
                     const imgNode = document.createElement('img');
                     imgNode.src = saved.blobUrl;
@@ -234,50 +449,24 @@ Object.assign(Editor, {
                     imgNode.setAttribute('alt', fileOrBlob.name || 'Immagine');
                     imgNode.setAttribute('onerror', 'Editor.handleImageError(this)');
 
-                    const startParent = insertRange.startContainer.nodeType === 3 ? insertRange.startContainer.parentNode : insertRange.startContainer;
-                    const inlineContainer = startParent && startParent.closest ? startParent.closest('td, th, li') : null;
-
-                    if (inlineContainer) {
-                        insertRange.insertNode(imgNode);
-                        insertRange.setStartAfter(imgNode);
-                        insertRange.collapse(true);
-                    } else {
-                        const existingP = startParent && startParent.closest ? startParent.closest('p') : null;
-                        if (existingP && existingP.id !== 'noteContent') {
-                            insertRange.insertNode(imgNode);
-                            const pNode = document.createElement('p');
-                            pNode.innerHTML = '<br>';
-                            if (existingP.parentNode) {
-                                existingP.parentNode.insertBefore(pNode, existingP.nextSibling);
-                            }
-                            insertRange.setStart(pNode, 0);
-                            insertRange.collapse(true);
-                        } else {
-                            const imgWrapperP = document.createElement('p');
-                            imgWrapperP.appendChild(imgNode);
-                            insertRange.insertNode(imgWrapperP);
-                            const pNode = document.createElement('p');
-                            pNode.innerHTML = '<br>';
-                            if (imgWrapperP.parentNode) {
-                                imgWrapperP.parentNode.insertBefore(pNode, imgWrapperP.nextSibling);
-                            }
-                            insertRange.setStart(pNode, 0);
-                            insertRange.collapse(true);
-                        }
-                    }
-
-                    lastRange = insertRange.cloneRange();
+                    const updatedRange = Editor._insertPastedImageNode(imgNode, insertRange, saved.height || 0, editorRootEl);
+                    if (updatedRange) insertRange = updatedRange;
+                    insertedAny = true;
                 }
 
-                if (!lastRange) return;
+                if (!insertedAny) return;
 
                 sel.removeAllRanges();
-                sel.addRange(lastRange);
+                sel.addRange(insertRange);
                 if (typeof Editor !== 'undefined') {
-                    Editor.savedRange = lastRange.cloneRange();
+                    Editor.savedRange = insertRange.cloneRange();
                     if (typeof Editor._ensureLastLineBreak === 'function') {
-                        Editor._ensureLastLineBreak(document.getElementById('noteContent'));
+                        Editor._ensureLastLineBreak(editorRootEl);
                     }
+                }
+
+                if (colShell && document.body.contains(colShell) && typeof ColumnManager !== 'undefined') {
+                    ColumnManager.syncStateFromDOM(colShell.id);
                 }
 
                 if (typeof AppState !== 'undefined' && AppState.currentNoteId) {
@@ -323,7 +512,7 @@ Object.assign(Editor, {
         const isCodeContext = targetNode.closest && !!targetNode.closest('.code-content, [data-widget-type="code"]');
 
         // SMART LINK WRAP: Se c'è testo selezionato e si incolla un URL, avvolge direttamente il testo prima di rimuoverlo
-        if (!isInsideWidget && !isCodeContext && !snippetText && isSingleWebUrl && !sel.isCollapsed && sel.rangeCount > 0) {
+        if (!isInsideProtectedWidget && !isCodeContext && !snippetText && isSingleWebUrl && !sel.isCollapsed && sel.rangeCount > 0) {
             const wrapRange = sel.getRangeAt(0);
             const selectedText = wrapRange.toString();
             if (selectedText.trim().length > 0) {
@@ -353,7 +542,7 @@ Object.assign(Editor, {
         const editorRootEl = document.getElementById('noteContent');
         let preAsyncAnchorMarker = null;
 
-        if (!isInsideWidget && sel.rangeCount > 0 && editorRootEl && editorRootEl.contains(sel.anchorNode)) {
+        if (!isInsideProtectedWidget && sel.rangeCount > 0 && editorRootEl && editorRootEl.contains(sel.anchorNode)) {
             const rawRange = sel.getRangeAt(0);
             preAsyncAnchorMarker = document.createElement('span');
             preAsyncAnchorMarker.id = 'paste-anchor-temp-' + Date.now();
@@ -363,7 +552,9 @@ Object.assign(Editor, {
                 const getBlockHost = (n) => {
                     const el = n.nodeType === 3 ? n.parentNode : n;
                     const blk = el && el.closest ? el.closest('p, div, li, h1, h2, h3, h4, h5, h6, blockquote') : null;
-                    return (blk && blk.id !== 'noteContent' && editorRootEl.contains(blk)) ? blk : null;
+                    if (!blk || blk.id === 'noteContent' || blk.classList.contains('col-box') || blk.classList.contains('adv-columns-continuous')) return null;
+                    if (blk.closest('.adv-widget-shell, .simple-table-wrapper') && !blk.closest('.col-box, .adv-columns-continuous')) return null;
+                    return editorRootEl.contains(blk) ? blk : null;
                 };
                 const startBlock = getBlockHost(rawRange.startContainer);
                 const endBlock = getBlockHost(rawRange.endContainer);
@@ -373,9 +564,7 @@ Object.assign(Editor, {
                 // Se la selezione attraversava due blocchi distinti, deleteContents() lascia i due blocchi separati
                 // e collassa il range nell'antenato comune: li fondiamo subito in startBlock con il marker al punto di giunzione.
                 if (startBlock && endBlock && startBlock !== endBlock &&
-                    document.body.contains(startBlock) && document.body.contains(endBlock) &&
-                    !startBlock.closest('.adv-widget-shell, .simple-table-wrapper') &&
-                    !endBlock.closest('.adv-widget-shell, .simple-table-wrapper')) {
+                    document.body.contains(startBlock) && document.body.contains(endBlock)) {
 
                     if (startBlock.lastChild && startBlock.lastChild.nodeName === 'BR') {
                         startBlock.lastChild.remove();
@@ -401,7 +590,7 @@ Object.assign(Editor, {
         const processPaste = async () => {
             try {
                 // Gestione incolla link web su cursore collassato
-                if (!isInsideWidget && !isCodeContext && !snippetText && isSingleWebUrl) {
+                if (!isInsideProtectedWidget && !isCodeContext && !snippetText && isSingleWebUrl) {
                     if (preAsyncAnchorMarker && preAsyncAnchorMarker.parentNode) {
                         const restoreRange = document.createRange();
                         restoreRange.setStartBefore(preAsyncAnchorMarker);
@@ -474,7 +663,7 @@ Object.assign(Editor, {
                     return;
                 }
 
-                if (isInsideWidget) {
+                if (isInsideProtectedWidget) {
                     if (preAsyncAnchorMarker && preAsyncAnchorMarker.parentNode) {
                         preAsyncAnchorMarker.remove();
                         preAsyncAnchorMarker = null;
@@ -506,7 +695,31 @@ Object.assign(Editor, {
                         return;
                     }
 
-                    if (snippetText || targetNode.closest('.simple-table-wrapper td, .simple-table-wrapper th')) {
+                    const simpleCell = targetNode.closest('.simple-table-wrapper td, .simple-table-wrapper th');
+                    if (simpleCell && pastedHTML && hasImagesInHTML && !pastedText.trim()) {
+                        const cellHTML = await Editor._sanitizePastedHTML(pastedHTML, pastedText, items, pastedRTF);
+                        const tmp = document.createElement('div');
+                        tmp.innerHTML = cellHTML;
+                        const imgs = tmp.querySelectorAll('img');
+                        if (imgs.length === 1 && !tmp.textContent.replace(/[\u200B\uFEFF\u00A0\s]/g, '') && !tmp.querySelector('a')) {
+                            const imgEl = imgs[0];
+                            const effH = await Editor._getEffectiveImageHeight(imgEl);
+                            const freshSel = window.getSelection();
+                            if (freshSel && freshSel.rangeCount > 0) {
+                                const r = freshSel.getRangeAt(0);
+                                r.deleteContents();
+                                const nextR = Editor._insertPastedImageNode(imgEl, r, effH, editorRootEl);
+                                if (nextR) {
+                                    freshSel.removeAllRanges();
+                                    freshSel.addRange(nextR);
+                                }
+                                Store.triggerAutoSave();
+                                return;
+                            }
+                        }
+                    }
+
+                    if (snippetText || simpleCell) {
                         const inlineHtml = Editor._formatTextToInlineHTML(pastedText);
                         Editor._insertInlineHTMLAndCollapse(inlineHtml, sel.getRangeAt(0), sel);
                         Store.triggerAutoSave();
@@ -581,6 +794,10 @@ Object.assign(Editor, {
                             const inlineHtml = Editor._formatTextToInlineHTML(pastedText);
                             Editor._insertInlineHTMLAndCollapse(inlineHtml, freshSel.getRangeAt(0), freshSel);
                         }
+                        if (columnArea && typeof ColumnManager !== 'undefined') {
+                            const colShell = columnArea.closest('.widget-type-columns');
+                            if (colShell) ColumnManager.syncStateFromDOM(colShell.id);
+                        }
                         if (typeof UI !== 'undefined' && typeof UI.handleEditorInput === 'function') {
                             UI.handleEditorInput();
                         } else {
@@ -598,6 +815,42 @@ Object.assign(Editor, {
                     }
                 } else {
                     finalHTML = await Editor._sanitizePastedHTML(pastedHTML, pastedText, items, pastedRTF);
+
+                    // Singola immagine pura da HTML (es. Ctrl+C su immagine VanillaDesk o "Copia immagine"):
+                    // applica la stessa regola dimensionale (<= 150px inline, > 150px in <p> o <br>)
+                    const checkDiv = document.createElement('div');
+                    checkDiv.innerHTML = finalHTML;
+                    const imgs = checkDiv.querySelectorAll('img');
+                    const hasOnlySingleImg = imgs.length === 1 &&
+                        checkDiv.textContent.replace(/[\u200B\uFEFF\u00A0\s]/g, '') === '' &&
+                        !checkDiv.querySelector('a, table, ul, ol, audio, video, iframe, .adv-widget-shell, .adv-inline-shell');
+
+                    if (hasOnlySingleImg && preAsyncAnchorMarker && preAsyncAnchorMarker.parentNode) {
+                        const singleImgEl = imgs[0];
+                        const effHeight = await Editor._getEffectiveImageHeight(singleImgEl);
+                        const colShell = preAsyncAnchorMarker.parentNode.closest ? preAsyncAnchorMarker.parentNode.closest('.widget-type-columns') : null;
+
+                        restoreAndRemoveMarker();
+                        if (freshSel && freshSel.rangeCount > 0) {
+                            const updatedRange = Editor._insertPastedImageNode(singleImgEl, freshSel.getRangeAt(0), effHeight, editorRootEl);
+                            if (updatedRange) {
+                                freshSel.removeAllRanges();
+                                freshSel.addRange(updatedRange);
+                                Editor.savedRange = updatedRange.cloneRange();
+                            }
+                        }
+
+                        if (editorRootEl && typeof Editor._ensureLastLineBreak === 'function') {
+                            Editor._ensureLastLineBreak(editorRootEl);
+                        }
+                        if (colShell && document.body.contains(colShell) && typeof ColumnManager !== 'undefined') {
+                            ColumnManager.syncStateFromDOM(colShell.id);
+                        }
+                        Editor.syncCurrentNoteFromDOM({ useCleanHTML: true, forceDirty: true });
+                        if (typeof WidgetManager !== 'undefined') WidgetManager.mountAll();
+                        if (typeof Store !== 'undefined') Store.triggerAutoSave();
+                        return;
+                    }
                 }
 
                 Editor._insertCleanedHTML(finalHTML, sel, editorRootEl, preAsyncAnchorMarker);
