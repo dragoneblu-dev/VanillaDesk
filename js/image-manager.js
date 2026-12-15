@@ -6,6 +6,7 @@
  * - Mutua esclusione verso il popover dei link e il tooltip hover, reset della Selection al click e chiusura automatica su selezione estesa.
  * - Uscita snella da tastiera su immagine selezionata (_placeCaretNearImage) per Frecce, Home, End, Invio, Esc e digitazione.
  * - Copia negli appunti (dual-MIME image/png + text/html), download e rimozione centralizzata (deleteActiveImage).
+ * - Arrotondamento a pixel interi in handleDragMove per prevenire valori sub-pixel su display con scaling frazionario.
  * NOTA ARCHITETTURALE: Il Lightbox modale è stato isolato in 'image-lightbox.js'
  * e l'Editor Canvas / Compressione in 'image-editor.js'.
  */
@@ -386,6 +387,7 @@ const ImageManager = {
             newWidth += deltaX;
         }
 
+        newWidth = Math.round(newWidth);
         if (newWidth < 50) newWidth = 50;
 
         ImageManager.activeImage.style.maxWidth = newWidth + 'px';
@@ -396,7 +398,7 @@ const ImageManager = {
 
         const tooltip = document.getElementById('adv-image-resizer-tooltip');
         if (tooltip) {
-            tooltip.innerText = `${Math.round(newWidth)}px`;
+            tooltip.innerText = `${newWidth}px`;
         }
     },
 

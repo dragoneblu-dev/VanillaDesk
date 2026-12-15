@@ -4,6 +4,7 @@
  * Modulo testato: ui-scrollspy.js
  * Responsabilità: Rilevamento intestazioni visibili (H1, H2, H3) e
  * sincronizzazione dell'evidenziazione nel Sommario (TOC).
+ * FIX: Aggiornate le asserzioni sul colore attivo a 'var(--shell-active-text, var(--accent-color))'.
  */
 
 describe("UI ScrollSpy: Sincronizzazione Indice Laterale & Scroll (test-ui-scrollspy.js)", () => {
@@ -111,7 +112,7 @@ describe("UI ScrollSpy: Sincronizzazione Indice Laterale & Scroll (test-ui-scrol
         const toc1 = document.getElementById('toc_1');
         const toc2 = document.getElementById('toc_2');
 
-        Assert.strictEqual(toc1.style.color, 'var(--accent-color)');
+        Assert.strictEqual(toc1.style.color, 'var(--shell-active-text, var(--accent-color))');
         Assert.strictEqual(toc1.style.fontWeight, 'bold');
         Assert.strictEqual(toc2.style.color, '');
         Assert.strictEqual(toc2.style.fontWeight, '');
@@ -134,7 +135,7 @@ describe("UI ScrollSpy: Sincronizzazione Indice Laterale & Scroll (test-ui-scrol
 
         Assert.strictEqual(toc1.style.color, '');
         Assert.strictEqual(toc1.style.fontWeight, '');
-        Assert.strictEqual(toc2.style.color, 'var(--accent-color)');
+        Assert.strictEqual(toc2.style.color, 'var(--shell-active-text, var(--accent-color))');
         Assert.strictEqual(toc2.style.fontWeight, 'bold');
     });
 

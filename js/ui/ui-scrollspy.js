@@ -2,6 +2,7 @@
  * ui-scrollspy.js
  * Sottomodulo di UI.
  * Gestisce l'evidenziazione dell'Indice Laterale (TOC) sincronizzato con lo scorrimento della pagina.
+ * Aggiornato per utilizzare --shell-active-text (con fallback su --accent-color) sul capitolo attivo nella sidebar.
  */
 
 Object.assign(UI, {
@@ -45,7 +46,7 @@ Object.assign(UI, {
             for (let node of tocNodes) {
                 const titleSpan = node.querySelector('span:not(.toc-icon)');
                 if (titleSpan && titleSpan.innerText === activeText) {
-                    node.style.color = 'var(--accent-color)';
+                    node.style.color = 'var(--shell-active-text, var(--accent-color))';
                     node.style.fontWeight = 'bold';
                     
                     // Se l'albero è molto lungo, facciamo scorrere morbidamente la sidebar

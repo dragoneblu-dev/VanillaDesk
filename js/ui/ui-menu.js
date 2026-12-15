@@ -14,7 +14,7 @@
  * FIX SPREAD & FLIP VERTICALE SOTTOMENU SELECT: Calcolo dinamico dello spazio verticale per adv-select-edit-menu:
  * se lo spazio in basso è insufficiente, il sottomenu risale verso l'alto per mostrarsi integralmente nello schermo.
  * FEAT POINT ANCHORING: Supporto al posizionamento diretto su coordinate mouse { x, y } per menu contestuali.
- * FEAT HOVER CALLBACKS: Supporto alle proprietà opzionali onHover / onLeave sulle voci di menu e pulizia dell'anteprima cronologia in closeAll.
+ * FEAT HOVER CALLBACKS: Supporto alle proprietà opzionali onHover / onLeave sulle voci di menu, pulizia dell'anteprima cronologia in closeAll e chiusura automatica di tutti i menu contestuali su resize della finestra.
  */
 
 Object.assign(UI, {
@@ -321,5 +321,11 @@ Object.assign(UI, {
             document.body.appendChild(menu);
             UI.Menu.positionAt(menu, anchorId);
         }
+    }
+});
+
+window.addEventListener('resize', () => {
+    if (typeof UI !== 'undefined' && UI.Menu && typeof UI.Menu.closeAll === 'function') {
+        UI.Menu.closeAll(true);
     }
 });

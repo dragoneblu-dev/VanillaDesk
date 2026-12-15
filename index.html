@@ -26,10 +26,10 @@
     <link rel="stylesheet" href="css/custom.css">
 
     <style>
-        /* Evidenziazione azzurra del titolo Workspace in memoria del browser */
+        /* Evidenziazione del titolo Workspace in memoria del browser (con fallback su --shell-idb-*) */
         .header-workspace-idb-badge {
-            color: var(--col_memBro) !important;
-            background: rgba(2, 132, 199, 0.12);
+            color: var(--shell-idb-color, var(--col_memBro)) !important;
+            background: var(--shell-idb-bg, rgba(2, 132, 199, 0.12));
             border-radius: 6px;
             display: inline-flex;
             align-items: center;

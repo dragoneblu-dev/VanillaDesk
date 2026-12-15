@@ -5,7 +5,7 @@
  * - Riconoscimento tabelle Excel / Google Sheets isolate (_isExcelOrSpreadsheetPaste).
  * - Generazione tabella nativa VanillaDesk da dati tabulari (_createSimpleTableFromExcel).
  * - Formattazione e strutturazione a blocchi ed elenchi annidati (con supporto a start su <ol> e preservazione dell'indentazione) di Plain Text (_formatPlainTextForHTML, _formatTextToInlineHTML).
- * - Conversione semantica elenchi Word MsoList e paragrafi lista in <ol>/<ul> gerarchici con rimozione multi-nodo del marcatore e preservazione di start su <ol> (_convertWordListsToHTML).
+ * - Conversione semantica elenchi Word MsoList e paragrafi lista in <ol>/<ul> gerarchici (escludendo <pre> e widget) con rimozione multi-nodo del marcatore e preservazione di start su <ol> (_convertWordListsToHTML).
  * - Acquisizione, resize/compressione WebP e salvataggio immagini su disco o IndexedDB (saveImageSource, restituendo anche width e height).
  * - Estrazione immagini esadecimali da payload RTF di Word desktop (_extractImagesFromWordRTF).
  */
@@ -423,7 +423,10 @@ Object.assign(Editor, {
     _convertWordListsToHTML: (docBody) => {
         const doc = docBody.ownerDocument;
         const allBlocks = Array.from(docBody.querySelectorAll('p, div'));
-        const paragraphs = allBlocks.filter(el => !el.querySelector('p, div, ul, ol, table, h1, h2, h3, h4, h5, h6'));
+        const paragraphs = allBlocks.filter(el =>
+            !el.closest('pre, .adv-widget-shell, .adv-inline-shell') &&
+            !el.querySelector('p, div, ul, ol, table, h1, h2, h3, h4, h5, h6')
+        );
 
         const parseCssLengthPx = (valStr) => {
             if (!valStr) return 0;

@@ -416,6 +416,7 @@ mark.active-highlight *,
     color: var(--danger-color);
 }
 
+.ff-default { font-family: var(--font-editor) !important; }
 .ff-serif { font-family: "Georgia", "Times New Roman", serif !important; }
 .ff-mono { font-family: "Menlo", "Consolas", "Courier New", monospace !important; }
 .ff-cursive { font-family: "Comic Sans MS", "Chalkboard SE", cursive, sans-serif !important; }

@@ -15,6 +15,7 @@
  * Soppressione del tooltip custom sugli elementi già attivi con toolbar contestuale e anti-collisione con i popover fluttuanti.
  * Chiusura immediata del tooltip custom all'avvio di qualsiasi operazione di drag & drop (dragstart).
  * Sincronizzazione evidenziazioni e contatore ricerca al cambio modalità Modifica/Lettura in toggleEditMode.
+ * Aggiunta del tema "Arancio & Bianco" (orange) nel menu Tema Colori e supporto a --shell-bg nello swatch a 4 spicchi.
  */
 
 Object.assign(UI, {
@@ -23,7 +24,7 @@ Object.assign(UI, {
             <path d="M8 8 L8 0.8 A7.2 7.2 0 0 1 15.2 8 Z" fill="var(--accent-color)"></path>
             <path d="M8 8 L15.2 8 A7.2 7.2 0 0 1 8 15.2 Z" fill="var(--accent-hover)"></path>
             <path d="M8 8 L8 15.2 A7.2 7.2 0 0 1 0.8 8 Z" fill="var(--bg-color)"></path>
-            <path d="M8 8 L0.8 8 A7.2 7.2 0 0 1 8 0.8 Z" fill="var(--sidebar-bg)"></path>
+            <path d="M8 8 L0.8 8 A7.2 7.2 0 0 1 8 0.8 Z" fill="var(--shell-bg, var(--sidebar-bg))"></path>
             <circle cx="8" cy="8" r="7.2" fill="none" stroke="rgba(128,128,128,0.45)" stroke-width="0.8"></circle>
         </svg>`;
 
@@ -37,7 +38,7 @@ Object.assign(UI, {
         const ts = rootStyle.getPropertyValue('--bg-color').trim();
         const ac = rootStyle.getPropertyValue('--accent-color').trim();
         const ah = rootStyle.getPropertyValue('--accent-hover').trim();
-        const resetVars = `--sidebar-bg:${tp}; --bg-color:${ts}; --accent-color:${ac}; --accent-hover:${ah};`;
+        const resetVars = `--sidebar-bg:${tp}; --shell-bg:var(--sidebar-bg); --bg-color:${ts}; --accent-color:${ac}; --accent-hover:${ah};`;
 
         const innerAttr = themeName === 'light'
             ? `style="display:inline-flex; align-items:center;"`
@@ -180,6 +181,11 @@ Object.assign(UI, {
                                 icon: UI._getThemeSwatchesIcon('white'),
                                 label: I18n.t('menu.theme_white') + (currentTheme === 'white' ? chk : ''),
                                 onClick: () => UI.setTheme('white')
+                            },
+                            {
+                                icon: UI._getThemeSwatchesIcon('orange'),
+                                label: I18n.t('menu.theme_orange') + (currentTheme === 'orange' ? chk : ''),
+                                onClick: () => UI.setTheme('orange')
                             },
                             {
                                 icon: UI._getThemeSwatchesIcon('light'),

@@ -6,6 +6,7 @@
  * descrizione (data-tooltip) e drawer, menu contestuale, link padre, download/copia, Lightbox (zoom/caption),
  * Editor Canvas (preferenze, crop, annotazioni, undo, salvataggio) e compressione WebP.
  * FIX TEST COMPRESSIMAGE: Generato un vero Blob URL (URL.createObjectURL) per img.src/Editor.imageCache con timeout di sicurezza anti-deadlock.
+ * FIX CLEANUP DRAG: Aggiunto handleDragEnd() nel blocco finally del test di drag per evitare che userSelect='none' resti attivo su body in caso di errore.
  */
 
 describe("ImageManager: Resizing, Allineamento, Lightbox, Editor Canvas & Compressione", () => {
@@ -233,6 +234,7 @@ describe("ImageManager: Resizing, Allineamento, Lightbox, Editor Canvas & Compre
             ImageManager.handleDragEnd();
             Assert.isFalse(ImageManager.isDragging);
         } finally {
+            if (ImageManager.isDragging) ImageManager.handleDragEnd();
             ImageManager.hideResizerOverlay();
             ImageManager.hideFloatingMenu();
             editorEl.innerHTML = '';

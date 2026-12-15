@@ -13,6 +13,7 @@
  * Selettore rapido di ambito (Stesso paragrafo, Stesso capitolo, Tutta la nota) per ricerche multi-termine con ';'.
  * FEAT LOCAL NOTE SEARCH: Pillola binaria interattiva ("Solo questa nota" ↔ "Tutto il workspace") con ancoraggio verticale della nota/capitolo al cambio ambito, e disattivazione automatica del filtro locale quando si seleziona un filtro proprietà/tag.
  * FIX AUTOCOMPLETE HIDE TIMER: Cancellazione preventiva di _hideTimer in showHistory, show e hide per prevenire chiusure spurie su cambi focus rapidi.
+ * Aggiornate le pillole di ambito di ricerca in renderPills() per supportare le variabili dedicate --shell-* della sidebar.
  */
 
 const SidebarManager = {
@@ -852,8 +853,8 @@ const SidebarManager = {
                     ? (typeof Icons !== 'undefined' && Icons.file ? Icons.file : '📄')
                     : (typeof Icons !== 'undefined' && Icons.globe ? Icons.globe : '🌐');
                 const pillStyle = isLocal
-                    ? 'background:var(--item-active); color:var(--accent-color); border:1px solid var(--accent-color); font-weight:600;'
-                    : 'background:transparent; color:var(--text-secondary); border:1px solid var(--border-color); opacity:0.85;';
+                    ? 'background:var(--shell-active-bg, var(--item-active)); color:var(--shell-active-text, var(--accent-color)); border:1px solid var(--shell-active-text, var(--accent-color)); font-weight:600;'
+                    : 'background:transparent; color:var(--shell-text-secondary, var(--text-secondary)); border:1px solid var(--shell-border, var(--border-color)); opacity:0.85;';
                 const safeTip = (typeof UI !== 'undefined' && UI.escapeHTML)
                     ? UI.escapeHTML(tip)
                     : String(tip).replace(/"/g, '&quot;');
@@ -882,8 +883,8 @@ const SidebarManager = {
                 scopes.forEach(sc => {
                     const isActive = curScope === sc.id;
                     const activeStyle = isActive
-                        ? 'background:var(--item-active); color:var(--accent-color); border:1px solid var(--accent-color); font-weight:600;'
-                        : 'background:transparent; color:var(--text-secondary); border:1px solid var(--border-color); opacity:0.8;';
+                        ? 'background:var(--shell-active-bg, var(--item-active)); color:var(--shell-active-text, var(--accent-color)); border:1px solid var(--shell-active-text, var(--accent-color)); font-weight:600;'
+                        : 'background:transparent; color:var(--shell-text-secondary, var(--text-secondary)); border:1px solid var(--shell-border, var(--border-color)); opacity:0.85;';
                     const safeTooltip = (typeof UI !== 'undefined' && UI.escapeHTML)
                         ? UI.escapeHTML(sc.title)
                         : String(sc.title).replace(/"/g, '&quot;');

@@ -1,5 +1,8 @@
 /* Stili principali VanillaDesk.
  * Aggiunto stato .search-preview-anchor per evidenziare la riga sidebar (nota/TOC) e invertire i colori della pillola conteggio durante l'anteprima risultati.
+ * Supporto alle variabili dedicate --shell-* (con fallback alle variabili standard) per personalizzare indipendentemente barra superiore e barra laterale.
+ * Rimossa l'opacità forzata 0.7 da .node-title svg e .tree-title-pill-portal svg per preservare il pieno contrasto dei colori caratteristici in sidebar.
+ * Ripristinata opacity: 1 su .toc-node:hover (e .toc-icon) per garantire piena leggibilità anche sui sottotitoli H2/H3 non troncati.
  */
 
 /* --- INTEGRAZIONE FONT CUSTOM LOCALE --- */
@@ -44,6 +47,12 @@ header {
     transition: background-color 0.3s ease, border-color 0.3s ease;
 }
 
+body > header {
+    background: var(--shell-bg, var(--sidebar-bg));
+    border-bottom-color: var(--shell-border, var(--border-color));
+    color: var(--shell-text, var(--text-primary));
+}
+
 /* Unifica visivamente l'header sopra la sidebar aperta mantenendo il divisore sull'area editor */
 @media (min-width: 901px) {
     body:has(#sidebar:not(.collapsed)) header:not(.header-unsaved) {
@@ -57,7 +66,7 @@ header {
         right: 0;
         bottom: -1px;
         height: 1px;
-        background: var(--border-color);
+        background: var(--shell-border, var(--border-color));
         pointer-events: none;
     }
 }
@@ -161,7 +170,7 @@ header.header-unsaved .btn:not(.btn-primary):hover {
 
 .brand {
     font-weight: 700;
-    color: var(--text-primary);
+    color: var(--shell-text, var(--text-primary));
     display: flex;
     align-items: center;
     gap: 10px;
@@ -180,7 +189,7 @@ header.header-unsaved .btn:not(.btn-primary):hover {
 }
 
 .brand-header-titles:hover .header-note-name {
-    color: var(--accent-color);
+    color: var(--shell-active-text, var(--accent-color));
 }
 
 .header-workspace-name {
@@ -188,7 +197,7 @@ header.header-unsaved .btn:not(.btn-primary):hover {
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.5px;
-    color: var(--text-secondary);
+    color: var(--shell-text-secondary, var(--text-secondary));
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -197,7 +206,7 @@ header.header-unsaved .btn:not(.btn-primary):hover {
 .header-note-name {
     font-size: 0.88rem;
     font-weight: 700;
-    color: var(--text-primary);
+    color: var(--shell-text, var(--text-primary));
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -259,6 +268,10 @@ header.header-unsaved .btn:not(.btn-primary):hover {
     margin: 0 5px;
 }
 
+body > header .separator {
+    background: var(--shell-border, var(--border-color));
+}
+
 /* Buttons */
 .icon-btn {
     background: transparent;
@@ -289,6 +302,23 @@ header.header-unsaved .btn:not(.btn-primary):hover {
     color: var(--danger-color);
 }
 
+body > header .icon-btn,
+#sidebar .icon-btn {
+    color: var(--shell-text-secondary, var(--text-secondary));
+}
+
+body > header .icon-btn:hover,
+#sidebar .icon-btn:hover {
+    background: var(--shell-hover, var(--item-hover));
+    color: var(--shell-text, var(--text-primary));
+}
+
+body > header .icon-btn.active,
+#sidebar .icon-btn.active {
+    background: var(--shell-active-bg, var(--item-active));
+    color: var(--shell-active-text, var(--accent-color));
+}
+
 .adv-icon-btn.danger {
     color: var(--danger-color);
 }
@@ -301,9 +331,9 @@ header.header-unsaved .btn:not(.btn-primary):hover {
     padding: 2px 5px;
     border-radius: 10px;
     margin-left: 4px;
-    background-color: var(--item-active);
-    color: var(--accent-color);
-    border: 1px solid var(--border-color);
+    background-color: var(--shell-active-bg, var(--item-active));
+    color: var(--shell-active-text, var(--accent-color));
+    border: 1px solid var(--shell-border, var(--border-color));
     pointer-events: none;
     user-select: none;
     display: inline-flex;
@@ -328,6 +358,18 @@ header.header-unsaved .btn:not(.btn-primary):hover {
     background: var(--item-hover);
 }
 
+body > header .btn:not(.btn-primary),
+#sidebar .btn:not(.btn-primary) {
+    background: var(--shell-btn-bg, var(--sidebar-bg));
+    color: var(--shell-text, var(--text-primary));
+    border-color: var(--shell-border, var(--border-color));
+}
+
+body > header .btn:not(.btn-primary):hover,
+#sidebar .btn:not(.btn-primary):hover {
+    background: var(--shell-btn-hover, var(--item-hover));
+}
+
 .btn-primary {
     background: var(--accent-color);
     color: var(--accent-color-tx);
@@ -343,6 +385,17 @@ header.header-unsaved .btn:not(.btn-primary):hover {
     border-color: var(--accent-color);
     color: var(--accent-color);
     font-weight: bold;
+}
+
+body > header .btn-editing {
+    background-color: var(--shell-btn-editing-bg, color-mix(in srgb, var(--accent-color) 12%, transparent));
+    border-color: var(--shell-btn-editing-border, var(--accent-color));
+    color: var(--shell-btn-editing-text, var(--accent-color));
+}
+
+body > header .btn-editing:hover {
+    background-color: var(--shell-btn-editing-bg, color-mix(in srgb, var(--accent-color) 18%, transparent));
+    filter: brightness(0.95);
 }
 
 /* Hamburger Menu Button */
@@ -367,8 +420,9 @@ header.header-unsaved .btn:not(.btn-primary):hover {
 /* Sidebar */
 aside {
     width: var(--sidebar-width);
-    background: var(--sidebar-bg);
-    border-right: 1px solid var(--border-color);
+    background: var(--shell-bg, var(--sidebar-bg));
+    color: var(--shell-text, var(--text-primary));
+    border-right: 1px solid var(--shell-border, var(--border-color));
     display: flex;
     flex-direction: column;
     transition: margin-left 0.3s;
@@ -408,22 +462,26 @@ aside.collapsed {
 
 /* Evidenziazione identica ai campi di ricerca rapida dei database */
 .search-wrapper:focus-within {
-    border-color: var(--accent-color) !important;
+    border-color: var(--shell-active-text, var(--accent-color)) !important;
 }
 
 .search-input {
     width: 100%;
     padding: 6px 76px 6px 10px;
     border-radius: 6px;
-    border: 1px solid var(--border-color);
-    background: var(--bg-color);
-    color: var(--text-primary);
+    border: 1px solid var(--shell-border, var(--border-color));
+    background: var(--shell-input-bg, var(--bg-color));
+    color: var(--shell-input-text, var(--text-primary));
     transition: border-color 0.2s ease;
     outline: none !important;
 }
 
+.search-input::placeholder {
+    color: var(--shell-input-secondary, var(--text-secondary));
+}
+
 .search-wrapper:focus-within .search-input {
-    border-bottom: 1px solid var(--accent-color) !important;
+    border-bottom: 1px solid var(--shell-active-text, var(--accent-color)) !important;
 }
 
 .search-controls {
@@ -438,7 +496,7 @@ aside.collapsed {
 
 .search-counter {
     font-size: 0.7rem;
-    color: var(--text-secondary);
+    color: var(--shell-input-secondary, var(--text-secondary));
     margin-right: 4px;
     pointer-events: none;
 }
@@ -446,7 +504,7 @@ aside.collapsed {
 .search-nav-btn, .search-clear-btn {
     background: transparent;
     border: none;
-    color: var(--text-secondary);
+    color: var(--shell-input-secondary, var(--text-secondary));
     cursor: pointer;
     padding: 2px;
     border-radius: 3px;
@@ -471,8 +529,8 @@ aside.collapsed {
 }
 
 .search-nav-btn:hover {
-    background: var(--border-color);
-    color: var(--text-primary);
+    background: var(--shell-hover, var(--border-color));
+    color: var(--shell-input-text, var(--text-primary));
 }
 
 .search-clear-btn {
@@ -484,8 +542,8 @@ aside.collapsed {
 }
 
 .search-clear-btn:hover {
-    background: rgba(239, 68, 68, 0.1);
-    color: var(--danger-color);
+    background: rgba(239, 68, 68, 0.18);
+    color: var(--shell-danger-color, var(--danger-color));
 }
 
 /* --- PILLOLA CONTEGGIO OCCORRENZE RICERCA NELL'ALBERO (DINAMICA PER OGNI TEMA) --- */
@@ -494,9 +552,9 @@ aside.collapsed {
     font-weight: 700;
     padding: 1px 6px;
     border-radius: 10px;
-    background: var(--item-active);
-    color: var(--accent-color);
-    border: 1px solid var(--border-color);
+    background: var(--shell-active-bg, var(--item-active));
+    color: var(--shell-active-text, var(--accent-color));
+    border: 1px solid var(--shell-border, var(--border-color));
     margin-left: auto;
     margin-right: 4px;
     line-height: 1.3;
@@ -513,9 +571,9 @@ aside.collapsed {
     min-width: 15px;
     height: 15px;
     border-radius: 999px;
-    background: var(--item-active);
-    color: var(--accent-color);
-    border: 1px solid var(--border-color);
+    background: var(--shell-active-bg, var(--item-active));
+    color: var(--shell-active-text, var(--accent-color));
+    border: 1px solid var(--shell-border, var(--border-color));
     margin-left: auto;
     margin-right: 2px;
     line-height: 1;
@@ -530,9 +588,9 @@ aside.collapsed {
 
 .node-content.search-preview-anchor .search-match-count,
 .toc-node.search-preview-anchor .toc-match-pill {
-    background: var(--accent-color);
-    color: var(--accent-color-tx);
-    border-color: var(--accent-color);
+    background: var(--shell-active-text, var(--accent-color));
+    color: var(--shell-bg, var(--accent-color-tx));
+    border-color: var(--shell-active-text, var(--accent-color));
 }
 
 /* --- NUOVE TABS SIDEBAR (NOTION STYLE) --- */
@@ -561,7 +619,7 @@ aside.collapsed {
     gap: 6px;
     background: transparent;
     border: none;
-    color: var(--text-secondary);
+    color: var(--shell-text-secondary, var(--text-secondary));
     height: 28px;
     padding: 0 10px;
     border-radius: 6px;
@@ -574,13 +632,13 @@ aside.collapsed {
 }
 
 .sidebar-tab:hover {
-    background: var(--item-hover);
-    color: var(--text-primary);
+    background: var(--shell-hover, var(--item-hover));
+    color: var(--shell-text, var(--text-primary));
 }
 
 .sidebar-tab.active {
-    background: var(--item-active);
-    color: var(--accent-color);
+    background: var(--shell-active-bg, var(--item-active));
+    color: var(--shell-active-text, var(--accent-color));
 }
 
 /* Nasconde le etichette testuali di default */
@@ -620,12 +678,12 @@ aside.collapsed {
 }
 
 .tree-scroll::-webkit-scrollbar-thumb {
-    background: rgba(150, 150, 150, 0.3);
+    background: var(--shell-scrollbar-thumb, rgba(150, 150, 150, 0.3));
     border-radius: 4px;
 }
 
 .tree-scroll::-webkit-scrollbar-thumb:hover {
-    background: var(--text-secondary);
+    background: var(--shell-text-secondary, var(--text-secondary));
 }
 
 [data-theme="dark"] .tree-scroll::-webkit-scrollbar-thumb,
@@ -634,8 +692,22 @@ aside.collapsed {
 }
 
 .tree-scroll.drag-over-root {
-    background: color-mix(in srgb, var(--accent-color) 8%, transparent);
-    box-shadow: inset 0 0 0 2px var(--accent-color);
+    background: var(--shell-hover, color-mix(in srgb, var(--accent-color) 8%, transparent));
+    box-shadow: inset 0 0 0 2px var(--shell-active-text, var(--accent-color));
+}
+
+#sidebar .tree-empty-search-state {
+    color: var(--shell-text-secondary, var(--text-secondary)) !important;
+}
+
+#sidebar .tree-empty-search-state .btn {
+    background: var(--shell-btn-bg, var(--sidebar-bg));
+    color: var(--shell-text, var(--text-primary)) !important;
+    border-color: var(--shell-border, var(--border-color)) !important;
+}
+
+#sidebar .tree-empty-search-state .btn:hover {
+    background: var(--shell-btn-hover, var(--item-hover));
 }
 
 /* Tree Nodes */
@@ -652,21 +724,22 @@ aside.collapsed {
     user-select: none;
     border: 1px solid transparent;
     position: relative;
+    color: var(--shell-text, var(--text-primary));
 }
 
 .node-content:hover,
 .node-content.search-preview-anchor {
-    background: var(--item-hover);
+    background: var(--shell-hover, var(--item-hover));
 }
 
 .node-content.active {
-    background: var(--item-active);
-    color: var(--accent-color);
+    background: var(--shell-active-bg, var(--item-active));
+    color: var(--shell-active-text, var(--accent-color));
     font-weight: 500;
 }
 
 .node-content.marked {
-    border-left: 3px solid var(--marked-border);
+    border-left: 3px solid var(--shell-marked-color, var(--marked-border));
 }
 
 .tree-ghost-node {
@@ -677,7 +750,7 @@ aside.collapsed {
 .node-add-btn {
     opacity: 0;
     visibility: hidden;
-    color: var(--text-secondary);
+    color: var(--shell-text-secondary, var(--text-secondary));
     padding: 2px 4px;
     border-radius: 4px;
     margin-left: auto;
@@ -695,22 +768,22 @@ aside.collapsed {
 }
 
 .node-add-btn:hover {
-    background: rgba(0, 0, 0, 0.1);
+    background: var(--shell-hover, rgba(0, 0, 0, 0.1));
     opacity: 1 !important;
-    color: var(--accent-color);
+    color: var(--shell-active-text, var(--accent-color));
 }
 
 .node-content.drag-middle {
-    background: var(--item-hover);
-    border: 1px dashed var(--accent-color);
+    background: var(--shell-hover, var(--item-hover));
+    border: 1px dashed var(--shell-active-text, var(--accent-color));
 }
 
 .node-content.drag-top {
-    border-top: 2px solid var(--accent-color);
+    border-top: 2px solid var(--shell-active-text, var(--accent-color));
 }
 
 .node-content.drag-bottom {
-    border-bottom: 2px solid var(--accent-color);
+    border-bottom: 2px solid var(--shell-active-text, var(--accent-color));
 }
 
 .toggle-btn {
@@ -719,13 +792,13 @@ aside.collapsed {
     justify-content: center;
     align-items: center;
     margin-right: 4px;
-    color: var(--text-secondary);
+    color: var(--shell-text-secondary, var(--text-secondary));
     cursor: pointer;
     transition: transform 0.2s;
 }
 
 .toggle-btn:hover {
-    background: rgba(0, 0, 0, 0.05);
+    background: var(--shell-hover, rgba(0, 0, 0, 0.05));
     border-radius: 2px;
 }
 
@@ -753,12 +826,7 @@ aside.collapsed {
 }
 
 .node-title svg {
-    opacity: 0.7;
     flex-shrink: 0;
-}
-
-.node-content.active .node-title svg {
-    opacity: 1;
 }
 
 /* --- PILLOLA ESTESA PER TITOLI E CAPITOLI TRONCATI NELLA SIDEBAR --- */
@@ -770,9 +838,9 @@ aside.collapsed {
     padding: 0 10px 0 0;
     border-radius: 0 4px 4px 0;
     font-size: 0.9rem;
-    color: var(--text-primary);
-    background-color: var(--sidebar-bg);
-    background-image: linear-gradient(var(--item-hover), var(--item-hover));
+    color: var(--shell-text, var(--text-primary));
+    background-color: var(--shell-bg, var(--sidebar-bg));
+    background-image: linear-gradient(var(--shell-hover, var(--item-hover)), var(--shell-hover, var(--item-hover)));
     pointer-events: none;
     white-space: nowrap;
     overflow: hidden;
@@ -782,8 +850,8 @@ aside.collapsed {
 }
 
 .tree-title-pill-portal.active {
-    background-image: linear-gradient(var(--item-active), var(--item-active));
-    color: var(--accent-color);
+    background-image: linear-gradient(var(--shell-active-bg, var(--item-active)), var(--shell-active-bg, var(--item-active)));
+    color: var(--shell-active-text, var(--accent-color));
     font-weight: 500;
 }
 
@@ -803,17 +871,12 @@ aside.collapsed {
 }
 
 .tree-title-pill-portal svg {
-    opacity: 0.7;
     flex-shrink: 0;
-}
-
-.tree-title-pill-portal.active svg {
-    opacity: 1;
 }
 
 .tree-title-pill-portal.toc-pill {
     gap: 0;
-    color: var(--accent-color);
+    color: var(--shell-active-text, var(--accent-color));
 }
 
 /* ANIMAZIONE ESPANSIONE ALBERO */
@@ -830,7 +893,7 @@ aside.collapsed {
 .children-block-inner {
     overflow: hidden;
     padding-left: 4px;
-    border-left: 1px solid var(--border-color);
+    border-left: 1px solid var(--shell-border, var(--border-color));
     margin-left: 18px;
 }
 
@@ -853,7 +916,7 @@ aside.collapsed {
     align-items: center;
     padding: 3px 8px;
     cursor: pointer;
-    color: var(--text-secondary);
+    color: var(--shell-text-secondary, var(--text-secondary));
     border-left: 1px solid transparent;
     transition: all 0.1s;
     gap: 4px;
@@ -861,8 +924,14 @@ aside.collapsed {
 
 .toc-node:hover,
 .toc-node.search-preview-anchor {
-    background: var(--item-hover);
-    color: var(--accent-color);
+    background: var(--shell-hover, var(--item-hover));
+    color: var(--shell-active-text, var(--accent-color));
+    opacity: 1;
+}
+
+.toc-node:hover .toc-icon,
+.toc-node.search-preview-anchor .toc-icon {
+    opacity: 1;
 }
 
 .toc-h1 {
@@ -888,7 +957,7 @@ aside.collapsed {
 .toc-icon {
     margin-right: 2px;
     font-size: 0.7rem;
-    color: var(--accent-color);
+    color: var(--shell-active-text, var(--accent-color));
     opacity: 0.5;
     font-family: monospace;
     flex-shrink: 0;
@@ -952,13 +1021,13 @@ details > summary { list-style: none; }
 }
 
 .node-content.record-note-node { 
-    color: var(--record-color); 
-    border-left: 2px solid var(--record-color) !important; 
-    background: var(--record-bg) !important; 
+    color: var(--shell-record-color, var(--record-color)); 
+    border-left: 2px solid var(--shell-record-color, var(--record-color)) !important; 
+    background: var(--shell-record-bg, var(--record-bg)) !important; 
 }
 .node-content.record-note-node .node-add-btn { display: none !important; }
-.node-content.db-view-node { color: var(--text-primary); }
-.node-content.db-view-node:hover { background: rgba(245, 158, 11, 0.1); }
+.node-content.db-view-node { color: var(--shell-text, var(--text-primary)); }
+.node-content.db-view-node:hover { background: var(--shell-hover, rgba(245, 158, 11, 0.1)); }
 
 
 /* =========================================================================

@@ -13,7 +13,7 @@
  * Scavalcamento automatico dello \u200B anche quando ci si muove dall'esterno verso qualsiasi .adv-inline-shell (snippet, note inline, segnalibri).
  * Escape con ArrowRight vincolato alla reale fine corsa del testo all'interno dell'intero blocco contenitore.
  * Gestione deterministica di Home, End, Shift+Home e Shift+End sulle righe visive con soft-wrap.
- * Selezione verticale riga per riga tramite raycast geometrico.
+ * Selezione verticale riga per riga tramite raycast geometrico con scroll automatico dell'editor alla fine della selezione.
  * Rimozione di 4 spazi con Shift+Tab anche quando gli spazi iniziali si trovano dentro tag inline di formattazione.
  * Esclusione delle tabelle Database (.adv-table) dalla navigazione matriciale delle Tabelle Semplici.
  * FIX COLUMNS FORMAT ESCAPE: Verifica anche media/blocchi successivi in handleFormatEscape prima di uscire, gestisce ArrowDown dall'ultima riga (incluse immagini a offset 0) e sposta tra .col-box in ordine di lettura entrando nel primo nodo editabile (incluse liste).
@@ -112,16 +112,22 @@ Object.assign(Editor, {
         const deltaY = (lineHeight * 0.75);
         const targetY = e.key === 'ArrowUp' ? rect.top - deltaY : rect.bottom + deltaY;
 
-        // 3. Risoluzione della posizione di testo tramite raycast nel documento
+        const scrollArea = document.getElementById('editorScrollContent');
+        const sRect = scrollArea ? scrollArea.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
+        const isTargetInViewport = targetY > sRect.top + 2 && targetY < sRect.bottom - 2;
+
+        // 3. Risoluzione della posizione di testo tramite raycast nel documento (solo se dentro l'area visibile)
         let targetPoint = null;
-        if (document.caretRangeFromPoint) {
-            targetPoint = document.caretRangeFromPoint(targetX, targetY);
-        } else if (document.caretPositionFromPoint) {
-            const pos = document.caretPositionFromPoint(targetX, targetY);
-            if (pos) {
-                targetPoint = document.createRange();
-                targetPoint.setStart(pos.offsetNode, pos.offset);
-                targetPoint.collapse(true);
+        if (isTargetInViewport) {
+            if (document.caretRangeFromPoint) {
+                targetPoint = document.caretRangeFromPoint(targetX, targetY);
+            } else if (document.caretPositionFromPoint) {
+                const pos = document.caretPositionFromPoint(targetX, targetY);
+                if (pos) {
+                    targetPoint = document.createRange();
+                    targetPoint.setStart(pos.offsetNode, pos.offset);
+                    targetPoint.collapse(true);
+                }
             }
         }
 
@@ -134,15 +140,17 @@ Object.assign(Editor, {
             if (!destEl.closest('.adv-widget-shell:not(.adv-inline-shell)')) {
                 e.preventDefault();
                 sel.setBaseAndExtent(sel.anchorNode, sel.anchorOffset, targetPoint.startContainer, targetPoint.startOffset);
+                if (typeof Editor.ensureCaretVisible === 'function') Editor.ensureCaretVisible();
                 return true;
             }
         }
 
-        // 4. Fallback nativo controllato se ci si trova ai limiti assoluti del documento
+        // 4. Fallback nativo controllato se fuori viewport o ai limiti del documento
         if (typeof sel.modify === 'function') {
             e.preventDefault();
             const direction = e.key === 'ArrowUp' ? "backward" : "forward";
             sel.modify("extend", direction, "line");
+            if (typeof Editor.ensureCaretVisible === 'function') Editor.ensureCaretVisible();
             return true;
         }
 

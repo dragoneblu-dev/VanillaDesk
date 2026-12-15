@@ -7,6 +7,7 @@
 
     <!-- Sandbox di Isolamento per localStorage nel Test Runner: Previene la contaminazione di index.html -->
     <!-- FIX IMAGE MODULES: Inclusi ../js/image-lightbox.js e ../js/image-editor.js per il collaudo completo di ImageManager. -->
+    <!-- FIX UI COPY/PASTE: Forzata la selezione testo su .test-list per consentire sempre il copia-incolla dei risultati e degli errori. -->
     <script>
         (function() {
             const memoryStorage = {};
@@ -161,6 +162,10 @@
         .suite-header:hover { background: rgba(255,255,255,0.04); }
 
         .test-list { list-style: none; }
+        .test-list, .test-list * {
+            user-select: text !important;
+            -webkit-user-select: text !important;
+        }
         
         .test-item {
             padding: 8px 18px;

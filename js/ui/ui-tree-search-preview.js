@@ -10,8 +10,9 @@
  * - Portale interattivo dedicato (#searchPreviewPortal) con Hover Bridge (tolleranza traiettoria diagonale),
  *   sfondo traslucido sfocato su token di superficie (--sidebar-bg / --bg-color / --text-primary per pieno contrasto su tutti i temi),
  *   card direttamente cliccabili per il salto immediato all'occorrenza, paginazione dinamica con rotella diretta su pagina/card
- *   e ancoraggio verticale sul puntatore al cambio pagina, supporto continuo a ALT + Rotella dalla sidebar,
- *   e disattivazione immediata su click destro / apertura menu contestuale sul nodo o capitolo attivo.
+ *   (pre-calcolando l'ingombro reale del footer per evitare troncamenti verticali) e ancoraggio verticale sul puntatore al cambio pagina,
+ *   supporto continuo a ALT + Rotella dalla sidebar e disattivazione immediata su click destro / apertura menu contestuale sul nodo o capitolo attivo.
+ * - Soppressione basata su corridoio geometrico dal punto di click nella sidebar e ancoraggio sull'elemento su cui atterra il cursore post-render (_searchPreviewDismissPos).
  * - Evidenziazione persistente (.search-preview-anchor) dell'elemento anchorEl (riga nota o capitolo TOC)
  *   e inversione cromatica della relativa pillola per tutto il tempo in cui l'anteprima resta aperta.
  * - Esposizione helper condivisi _getNodeSearchText e _collectChapterSections per parità tra ricerca globale/anteprima ed editor.
@@ -247,11 +248,11 @@ Object.assign(UI, {
 
     _focusPendingSearchTarget: () => {
         const target = UI._pendingSearchTarget;
-        if (!target || target.noteId !== AppState.currentNoteId) return;
+        if (!target || target.noteId !== AppState.currentNoteId) return null;
         UI._pendingSearchTarget = null;
 
         const editor = document.getElementById('noteContent');
-        if (!editor) return;
+        if (!editor) return null;
 
         let el = null;
         if (target.kind === 'bookmark') {
@@ -277,6 +278,7 @@ Object.assign(UI, {
         if (el && typeof UI.focusAndPulseElement === 'function') {
             UI.focusAndPulseElement(el, { duration: 1200, spread: 24 });
         }
+        return el;
     },
 
     _getNodeSearchText: (el) => {
@@ -957,6 +959,14 @@ Object.assign(UI, {
         if (UI._searchPreviewDismissedEl && UI._searchPreviewDismissedEl === anchorEl) return;
         UI._searchPreviewDismissedEl = null;
 
+        if (UI._searchPreviewDismissPos) {
+            const dPos = UI._searchPreviewDismissPos;
+            if (!dPos.settledEl || dPos.settledEl === anchorEl) {
+                dPos.settledEl = anchorEl;
+                return;
+            }
+        }
+
         if (UI._searchPreviewState && UI._searchPreviewState.anchorEl && UI._searchPreviewState.anchorEl !== anchorEl) {
             UI._searchPreviewState.anchorEl.classList.remove('search-preview-anchor');
         }
@@ -974,6 +984,7 @@ Object.assign(UI, {
         if (UI._searchPreviewLastQueryKey !== queryKey) {
             UI._searchPreviewLastQueryKey = queryKey;
             UI._searchPreviewLastIndexByNote.clear();
+            UI._searchPreviewDismissPos = null;
         }
 
         const isChapterPreview = !!(chapterOpts && typeof chapterOpts.headerIndex === 'number');
@@ -1117,10 +1128,12 @@ Object.assign(UI, {
             const footerCountSpan = tooltip.querySelector('#searchTooltipCount');
             const footerPageSpan = tooltip.querySelector('#searchTooltipPage');
 
-            // Mostra header e footer prima del calcolo pagine quando sono presenti più risultati
+            // Mostra header e footer (con segnaposto per includerne l'altezza esatta nel calcolo impaginazione)
             if (matchEntries.length > 1) {
                 if (headerEl) headerEl.style.display = 'flex';
                 if (footerEl) footerEl.style.display = 'flex';
+                if (footerCountSpan) footerCountSpan.textContent = `1 / ${matchEntries.length}`;
+                if (footerPageSpan) footerPageSpan.textContent = 'Pag. 1/1';
             }
 
             const cardElements = matchEntries.map((entry, globalIdx) => {
@@ -1134,7 +1147,7 @@ Object.assign(UI, {
                     e.preventDefault();
                     e.stopPropagation();
                     if (UI._searchPreviewState) {
-                        UI._activatePreviewEntry(UI._searchPreviewState, entry, e.clientX, e.clientY);
+                        UI._activatePreviewEntry(UI._searchPreviewState, entry);
                     }
                 });
                 return cardEl;
@@ -1149,7 +1162,7 @@ Object.assign(UI, {
                     cardsContainer.appendChild(cardEl);
 
                     const curPageIdx = pagesList.length - 1;
-                    if (pagesList[curPageIdx].length > 0 && tooltip.scrollHeight > maxHeightPx) {
+                    if (pagesList[curPageIdx].length > 0 && tooltip.scrollHeight > (maxHeightPx - 4)) {
                         cardsContainer.innerHTML = '';
                         cardsContainer.appendChild(cardEl);
                         pagesList.push([cardEl]);
@@ -1222,7 +1235,7 @@ Object.assign(UI, {
                 e.preventDefault();
                 e.stopPropagation();
                 if (UI._searchPreviewState) {
-                    UI._activatePreviewEntry(UI._searchPreviewState, null, e.clientX, e.clientY);
+                    UI._activatePreviewEntry(UI._searchPreviewState, null);
                 }
             };
 
@@ -1253,21 +1266,34 @@ Object.assign(UI, {
     },
 
     _dismissSearchPreviewOnClick: (clientX, clientY) => {
-        UI._searchPreviewDismissPos = { x: clientX, y: clientY };
+        UI._searchPreviewDismissPos = { x: clientX, y: clientY, ts: Date.now(), settledEl: null };
         UI._hideSearchPreviewTooltip();
     },
 
-    _isSearchPreviewDismissed: (clientX, clientY) => {
+    _isSearchPreviewDismissed: (clientX, clientY, currentEl = null) => {
         if (document.querySelector('.adv-dropdown, .adv-submenu-portal')) return true;
         const pos = UI._searchPreviewDismissPos;
         if (!pos) return false;
-        if (typeof clientX === 'number' && typeof clientY === 'number') {
-            if (Math.abs(clientX - pos.x) > 2 || Math.abs(clientY - pos.y) > 2) {
-                UI._searchPreviewDismissPos = null;
-                return false;
-            }
+
+        // Rimane bloccato se il puntatore è rimasto sulla voce su cui è atterrato dopo il click
+        if (currentEl && pos.settledEl === currentEl) {
+            return true;
         }
-        return true;
+
+        const withinCorridor = typeof clientX === 'number' && typeof clientY === 'number' &&
+            Math.abs(clientX - pos.x) <= 18 && Math.abs(clientY - pos.y) <= 12;
+        const sameRowAfterPassiveShift = !pos.settledEl && typeof clientY === 'number' &&
+            Math.abs(clientY - pos.y) <= 12;
+
+        // Se il mouse non si è spostato dal corridoio di click (o si muove solo orizzontalmente sulla riga di atterraggio),
+        // aggiorna l'elemento di atterraggio e continua a bloccare la riapertura
+        if (withinCorridor || sameRowAfterPassiveShift || (Date.now() - pos.ts < 450 && !pos.settledEl)) {
+            if (currentEl) pos.settledEl = currentEl;
+            return true;
+        }
+
+        UI._searchPreviewDismissPos = null;
+        return false;
     },
 
     extractSearchableText: (htmlContent) => {

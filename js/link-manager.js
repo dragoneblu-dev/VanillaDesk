@@ -19,6 +19,8 @@
  * In modifica di un link esistente con URL/percorso valorizzato, il focus viene posizionato sul campo "Testo da visualizzare".
  * PROTEZIONE MEDIA SU LINK: Se la selezione o il link in modifica contiene immagini o media inline,
  * disabilita il campo "Testo da visualizzare" e preserva intatti i nodi multimediali anziché sovrascriverli con testo semplice.
+ * FIX PRESERVAZIONE TESTO DA VISUALIZZARE: Quando "Testo da visualizzare" è già valorizzato dal testo normale selezionato
+ * (o in Link a File), l'inserimento dell'URL o la scelta del file non sovrascrivono la descrizione esistente.
  */
 
 const LinkManager = {
@@ -440,6 +442,9 @@ const LinkManager = {
                 if (textInput && decodedText) {
                     const isUrlLike = /^(https?:\/\/|[a-zA-Z0-9\-\.]+\.[a-zA-Z]{2,})/i.test(decodedText);
                     textInput.value = isUrlLike ? LinkManager._truncateUrl(decodedText, 60) : decodedText;
+                    if (!isUrlLike && textInput.value.trim() !== '') {
+                        textInput.dataset.userEdited = 'true';
+                    }
                 }
             }
 
@@ -597,7 +602,7 @@ const LinkManager = {
             if(e.target.files.length > 0) {
                 const file = e.target.files[0];
                 const nameEl = document.getElementById('fileLinkName');
-                if (nameEl && !nameEl.disabled) nameEl.value = file.name;
+                if (nameEl && !nameEl.disabled && !nameEl.value.trim()) nameEl.value = file.name;
                 document.getElementById('fileLinkPath').value = "C:\\...\\" + file.name;
                 UI.showToast(I18n.t('link_manager.toast_browse_security_warning'), "warning");
             }

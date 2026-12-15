@@ -9,7 +9,7 @@
  * - Motore di coordinate lineare per codice e testo con tag BR (_getCodeOffset, _setCodeOffset, _getRawText).
  * - Espulsione dalla zona morta del cuscinetto \u200B (adjustCaretAwayFromZwsDeadZone).
  * - Posizionamento O(1) post-widget inline (setCaretAfterInlineElement).
- * - Accompagnamento visivo automatico dello scorrimento verticale durante la digitazione (ensureCaretVisible).
+ * - Accompagnamento visivo automatico dello scorrimento verticale durante la digitazione e la selezione estesa (ensureCaretVisible).
  */
 
 Object.assign(Editor, {
@@ -40,8 +40,8 @@ Object.assign(Editor, {
         ))
     ),
 
-    // Mantiene la riga corrente del cursore sempre visibile dentro #editorScrollContent
-    // anche durante il word-wrap automatico di frasi molto lunghe.
+    // Mantiene la riga corrente del cursore (o la fine della selezione) sempre visibile dentro #editorScrollContent
+    // anche durante il word-wrap automatico o la selezione estesa con Shift+Frecce.
     ensureCaretVisible: () => {
         if (typeof AppState === 'undefined' || !AppState.isEditMode) return;
         const activeEl = document.activeElement;
@@ -72,6 +72,15 @@ Object.assign(Editor, {
                 probe.setEnd(focusNode, focusOffset);
                 const pRect = probe.getBoundingClientRect();
                 if (pRect.height > 0) rect = pRect;
+            } else if (focusNode.nodeType === 3 && focusNode.nodeValue.length > 0) {
+                const probe = document.createRange();
+                probe.setStart(focusNode, 0);
+                probe.setEnd(focusNode, 1);
+                const pRect = probe.getBoundingClientRect();
+                if (pRect.height > 0) rect = pRect;
+            } else if (focusNode.nodeType === 3 && focusNode.parentElement && focusNode.parentElement !== editorEl) {
+                const elRect = focusNode.parentElement.getBoundingClientRect();
+                if (elRect.height > 0 && elRect.height < scrollArea.clientHeight) rect = elRect;
             } else if (focusNode.nodeType === 1 && focusNode !== editorEl) {
                 const elRect = focusNode.getBoundingClientRect();
                 if (elRect.height > 0 && elRect.height < scrollArea.clientHeight) rect = elRect;

@@ -36,6 +36,7 @@ common: {
     occurrences_found: "{count} occorrenze trovate"
 },
 menu: {
+    theme_orange: "Scorza d'arancia",
     default_font: "Carattere Predefinito",
     import: "Importa...",
     import_obsidian: "Importa Vault Obsidian...",
@@ -2121,6 +2122,7 @@ common: {
     occurrences_found: "{count} occurrences found"
 },
 menu: {
+    theme_orange: "Orange Peel",
     default_font: "Default Font",
     import: "Import...",
     import_obsidian: "Import Obsidian Vault...",
@@ -4201,6 +4203,7 @@ common: {
     occurrences_found: "{count} apariciones encontradas"
 },
 menu: {
+    theme_orange: "Piel de naranja",
     default_font: "Fuente Predeterminada",
     import: "Importar...",
     import_obsidian: "Importar Vault de Obsidian...",
@@ -6280,6 +6283,7 @@ common: {
     occurrences_found: "{count} Treffer gefunden"
 },
 menu: {
+    theme_orange: "Orangenschale",
     default_font: "Standardschriftart",
     import: "Importieren...",
     import_obsidian: "Obsidian-Vault importieren...",

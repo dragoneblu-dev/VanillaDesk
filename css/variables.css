@@ -1,3 +1,4 @@
+/* Variabili globali dei temi colore. Aggiunto tema [data-theme="orange"] con variabili --shell-* dedicate per header e sidebar, input di ricerca chiaro ad alto contrasto e superficie chiara per editor, modali e popover. */
 :root {
     /* Layout Colors (Tema Default - Crema) */
     --bg-color: #f3f6f5;
@@ -90,6 +91,54 @@
     --tooltip-bg: #f7f5d2; /*f6f3e6*/
     --tooltip-text: #000000;
     --tooltip-text-secondary: #595545;
+}
+
+[data-theme="orange"] {
+    /* Editor, Modali, Drawer e Popover (Bianco Puro) */
+    --bg-color: #f9fafb; /*f9fafb*/
+    --sidebar-bg: #f9f2ef; /*f8f8f8*/
+    --box-bg: #00000005;
+    --editor-bg: #f9f8f3;
+    --text-primary: #000000;
+    --text-secondary: #59606d;
+    --accent-color: #c2410c;
+    --accent-color-tx: #ffffff;
+    --accent-hover: #dc5300;
+    --border-color: #ecdbc7;
+    --item-hover: #f1f3f5;
+    --item-active: #fff7ed;
+    --code-bg: #f4f4f5;
+    --code-text: #1f2937;
+    --block-citations-bg: rgba(194, 65, 12, 0.05);
+
+    --tooltip-bg: #f7e8d2;
+    --tooltip-text: #000000;
+    --tooltip-text-secondary: #595545;
+
+    /* Colori dedicati a Barra Superiore e Barra Laterale */
+    --shell-bg: #b64619;
+    --shell-text: #ffffff;
+    --shell-text-secondary: rgba(255, 255, 255, 0.80);
+    --shell-border: rgba(255, 255, 255, 0.22);
+    --shell-hover: rgba(255, 255, 255, 0.14);
+    --shell-active-bg: rgba(255, 255, 255, 0.24);
+    --shell-active-text: #ffffff;
+    --shell-input-bg: rgba(255, 255, 255, 0.95);
+    --shell-input-text: #1f2937;
+    --shell-input-secondary: #6b7280;
+    --shell-btn-bg: rgba(255, 255, 255, 0.14);
+    --shell-btn-hover: rgba(255, 255, 255, 0.24);
+    --shell-btn-editing-bg: #ffffff;
+    --shell-btn-editing-border: #ffffff;
+    --shell-btn-editing-text: #b43b0a;
+    --shell-scrollbar-thumb: rgba(255, 255, 255, 0.30);
+    --shell-record-color: #a7f3d0;
+    --shell-record-bg: rgba(167, 243, 208, 0.16);
+    --shell-marked-color: #fdfd47;
+    --shell-bookmark-color: #ffb800;
+    --shell-danger-color: #fee2e2;
+    --shell-idb-color: #e0f2fe;
+    --shell-idb-bg: rgba(255, 255, 255, 0.18);
 }
 
 [data-theme="dark"] {

@@ -31,6 +31,7 @@
  * sui livelli profondi (H3..H6) con toggle-off naturale a paragrafo e zero layout shift orizzontale.
  * Preservazione degli attributi ID con prefisso 'blk_' in cleanDOMTree e riassegnazione automatica in toggleHeader.
  * Conversione in cleanDOMTree di strong/em/del/strike/ins/mark, preservazione 'checked' su input e gestione blocchi HTML5 (figure/figcaption, dl/dt/dd, details/summary).
+ * FIX APPLY TEXT FORMAT ANTI-MATRIOSCA & GLOBAL FONT AWARE: Isolamento del canale font/dimensione in tag <font> temporanei prima di execCommand (try-finally) con rimozione di matriosche oscurate, correzione di fs-standard sulla sola selezione, e gestione di .ff-default e del font predefinito globale (evitando <span> ridondanti se coincide col font di base dell'editor).
  */
 
 Object.assign(Editor, {
@@ -55,11 +56,19 @@ Object.assign(Editor, {
 
         if (hasSelectedCells) {
             const firstCell = TableManager.Selection.selectedCells[0];
-            const spanFF = firstCell.querySelector('.ff-serif, .ff-cursive, .ff-easyreading');
+            const spanFF = firstCell.querySelector('.ff-default, .ff-serif, .ff-cursive, .ff-easyreading');
             if (spanFF) {
-                if (spanFF.classList.contains('ff-serif')) activeFF = 'ff-serif';
+                if (spanFF.classList.contains('ff-default')) activeFF = 'ff-default';
+                else if (spanFF.classList.contains('ff-serif')) activeFF = 'ff-serif';
                 else if (spanFF.classList.contains('ff-cursive')) activeFF = 'ff-cursive';
                 else if (spanFF.classList.contains('ff-easyreading')) activeFF = 'ff-easyreading';
+            } else {
+                const mainEd = document.getElementById('noteContent');
+                if (mainEd) {
+                    if (mainEd.classList.contains('ff-serif')) activeFF = 'ff-serif';
+                    else if (mainEd.classList.contains('ff-cursive')) activeFF = 'ff-cursive';
+                    else if (mainEd.classList.contains('ff-easyreading')) activeFF = 'ff-easyreading';
+                }
             }
             const spanFS = firstCell.querySelector('.fs-small, .fs-large');
             if (spanFS) {
@@ -83,9 +92,10 @@ Object.assign(Editor, {
             if (startNode) {
                 const startEl = startNode.nodeType === Node.TEXT_NODE ? startNode.parentNode : startNode;
                 if (startEl && startEl.closest) {
-                    const ffEl = startEl.closest('.ff-serif, .ff-cursive, .ff-easyreading');
+                    const ffEl = startEl.closest('.ff-default, .ff-serif, .ff-cursive, .ff-easyreading');
                     if (ffEl) {
-                        if (ffEl.classList.contains('ff-serif')) activeFF = 'ff-serif';
+                        if (ffEl.classList.contains('ff-default')) activeFF = 'ff-default';
+                        else if (ffEl.classList.contains('ff-serif')) activeFF = 'ff-serif';
                         else if (ffEl.classList.contains('ff-cursive')) activeFF = 'ff-cursive';
                         else if (ffEl.classList.contains('ff-easyreading')) activeFF = 'ff-easyreading';
                     }
@@ -877,6 +887,15 @@ Object.assign(Editor, {
     },
 
     applyTextFormat: (prefix, className) => {
+        const getContainerBaseFont = (el) => {
+            if (!el || !el.classList) return null;
+            if (el.classList.contains('ff-serif')) return 'ff-serif';
+            if (el.classList.contains('ff-cursive')) return 'ff-cursive';
+            if (el.classList.contains('ff-easyreading')) return 'ff-easyreading';
+            if (el.classList.contains('monospace') || el.classList.contains('ff-default')) return 'ff-default';
+            return null;
+        };
+
         // GESTIONE FORMATTAZIONE MULTICELLA TABELLA (Font Family & Font Size con snapshot forzato)
         const hasSelectedCells = typeof TableManager !== 'undefined' && 
                                  TableManager.Selection && 
@@ -887,6 +906,8 @@ Object.assign(Editor, {
         if (hasSelectedCells) {
             Editor.saveSnapshot(true);
             const cells = TableManager.Selection.selectedCells;
+            const mainEd = document.getElementById('noteContent');
+            const baseFont = getContainerBaseFont(mainEd) || 'ff-default';
 
             cells.forEach(cell => {
                 if (prefix === 'ff') {
@@ -895,8 +916,8 @@ Object.assign(Editor, {
                         Array.from(el.classList).filter(c => c.startsWith('ff-')).forEach(c => el.classList.remove(c));
                     });
 
-                    // Se non è il font di default, applica la classe specifica
-                    if (className !== 'ff-default') {
+                    // Se non coincide con il font predefinito globale del contenitore, applica la classe specifica
+                    if (className && className !== baseFont) {
                         const textOnly = cell.textContent.replace(/[\u200B\uFEFF\u00A0\n\r]/g, '').trim();
                         if (textOnly || cell.querySelector('img, audio, input, svg')) {
                             const span = document.createElement('span');
@@ -979,159 +1000,217 @@ Object.assign(Editor, {
         const editor = document.getElementById('noteContent') || document.getElementById('inlineNoteInput');
         if (!editor) return;
 
-        // Assicura che il browser utilizzi markup standard (span con stili CSS)
+        const baseFont = getContainerBaseFont(editor);
+
+        // Assicura che il browser utilizzi markup standard (<font> con face/size) per poter tagliare e fondere i nodi nativamente
         document.execCommand('styleWithCSS', false, false);
 
         // Alias magici usati per ingannare document.execCommand e fargli fondere i nodi nativamente
-        const magicFF = { 'ff-serif': 'MagicSerif', 'ff-cursive': 'MagicCursive', 'ff-easyreading': 'MagicEasy' };
+        const magicFF = { 'ff-default': 'MagicDefault', 'ff-serif': 'MagicSerif', 'ff-cursive': 'MagicCursive', 'ff-easyreading': 'MagicEasy' };
         const magicFS = { 'fs-small': '1', 'fs-large': '5' };
+        const targetClassMap = prefix === 'ff' ? magicFF : magicFS;
+        const targetClasses = Object.keys(targetClassMap);
 
-        editor.querySelectorAll('*').forEach(el => {
-            if (typeof ColorManager !== 'undefined' && !ColorManager._isSafeToColor(el)) return;
+        const activeRange = selection.getRangeAt(0);
+        const savedStartC = activeRange.startContainer;
+        const savedStartO = activeRange.startOffset;
+        const savedEndC = activeRange.endContainer;
+        const savedEndO = activeRange.endOffset;
+        const reshapedMap = new Map();
 
-            if (prefix === 'ff') {
-                for (let cls in magicFF) {
-                    if (el.classList.contains(cls)) {
-                        el.setAttribute('face', magicFF[cls]);
-                        el.classList.remove(cls);
-                    }
-                }
-            } else if (prefix === 'fs') {
-                for (let cls in magicFS) {
-                    if (el.classList.contains(cls)) {
-                        el.setAttribute('size', magicFS[cls]);
-                        el.classList.remove(cls);
-                    }
-                }
-            }
-        });
-
-        let command = prefix === 'ff' ? 'fontName' : 'fontSize';
-        let targetValue = '';
-        
-        if (prefix === 'ff') {
-            targetValue = magicFF[className] || 'MagicRemoveFF';
-        } else {
-            targetValue = magicFS[className] || '3'; 
-        }
-
-        document.execCommand(command, false, targetValue);
-
-        // PRESERVAZIONE DELLA SELEZIONE MULTI-PARAGRAFO TRAMITE MARKER TEMPORANEI
         let startMarker = null;
         let endMarker = null;
 
-        if (selection.rangeCount > 0) {
-            const postExecRange = selection.getRangeAt(0);
-            if (!postExecRange.collapsed) {
-                startMarker = document.createElement('span');
-                startMarker.id = 'adv-font-sel-start';
-                startMarker.style.display = 'none';
+        try {
+            Array.from(editor.querySelectorAll('*')).forEach(el => {
+                if (typeof ColorManager !== 'undefined' && !ColorManager._isSafeToColor(el)) return;
 
-                endMarker = document.createElement('span');
-                endMarker.id = 'adv-font-sel-end';
-                endMarker.style.display = 'none';
-
-                const endR = postExecRange.cloneRange();
-                endR.collapse(false);
-                endR.insertNode(endMarker);
-
-                const startR = postExecRange.cloneRange();
-                startR.collapse(true);
-                startR.insertNode(startMarker);
-            }
-        }
-
-        // Conversione post-taglio dai magic tags alle classi pulite dell'applicazione
-        editor.querySelectorAll('*').forEach(el => {
-            if (typeof ColorManager !== 'undefined' && !ColorManager._isSafeToColor(el)) return;
-
-            if (prefix === 'ff') {
-                const faceAttr = el.getAttribute('face') || '';
-                const ffStyle = (el.style.fontFamily || '').replace(/['"]/g, '').trim(); 
-                
-                if (faceAttr === 'MagicRemoveFF' || ffStyle === 'MagicRemoveFF') {
-                    el.removeAttribute('face');
-                    el.style.fontFamily = '';
-                    el.classList.remove('ff-serif', 'ff-cursive', 'ff-easyreading');
-                } else {
-                    for (let cls in magicFF) {
-                        if (faceAttr === magicFF[cls] || ffStyle === magicFF[cls]) {
-                            el.classList.add(cls);
-                            el.removeAttribute('face');
-                            el.style.fontFamily = '';
-                            break;
-                        }
+                let matchedMagic = null;
+                for (const cls of targetClasses) {
+                    if (el.classList.contains(cls)) {
+                        matchedMagic = targetClassMap[cls];
+                        el.classList.remove(cls);
                     }
                 }
-            } else if (prefix === 'fs') {
-                const sizeAttr = el.getAttribute('size');
-                const fsStyle = el.style.fontSize; 
-
-                const isSmall = sizeAttr === '1' || fsStyle === 'x-small' || fsStyle === '10px';
-                const isLarge = sizeAttr === '5' || fsStyle === 'x-large' || fsStyle === '24px';
-                const isDefault = sizeAttr === '3' || fsStyle === 'medium' || fsStyle === '16px' || className === 'fs-standard';
-
-                if (isDefault) {
-                    el.removeAttribute('size');
-                    el.style.fontSize = '';
-                    el.classList.remove('fs-small', 'fs-large');
-                } else if (isSmall) {
-                    el.classList.add('fs-small');
-                    el.classList.remove('fs-large');
-                    el.removeAttribute('size');
-                    el.style.fontSize = '';
-                } else if (isLarge) {
-                    el.classList.add('fs-large');
-                    el.classList.remove('fs-small');
-                    el.removeAttribute('size');
-                    el.style.fontSize = '';
-                }
-            }
-        });
-
-        // ZERO-FONT CONVERSION: Trasforma qualsiasi tag FONT residuo generato da execCommand in un elemento SPAN standard
-        editor.querySelectorAll('font').forEach(fontEl => {
-            const span = document.createElement('span');
-            while (fontEl.attributes.length > 0) {
-                span.setAttribute(fontEl.attributes[0].name, fontEl.attributes[0].value);
-                fontEl.removeAttribute(fontEl.attributes[0].name);
-            }
-            while (fontEl.firstChild) span.appendChild(fontEl.firstChild);
-            fontEl.parentNode.replaceChild(span, fontEl);
-        });
-
-        // Garbage collection dei nodi vuoti lasciati indietro (preservando i marker di selezione)
-        let changed = true;
-        while (changed) {
-            changed = false;
-            editor.querySelectorAll('*').forEach(el => {
-                if (typeof ColorManager !== 'undefined' && !ColorManager._isSafeToColor(el)) return;
-                if (el === startMarker || el === endMarker) return;
+                if (!matchedMagic) return;
 
                 if (el.getAttribute('class') === '') el.removeAttribute('class');
-                if (el.getAttribute('style') === '') el.removeAttribute('style');
-                if (el.getAttribute('face') === '') el.removeAttribute('face');
-                if (el.getAttribute('size') === '') el.removeAttribute('size');
-                if (el.getAttribute('color') === '') el.removeAttribute('color');
 
-                if (el.tagName === 'SPAN' || el.tagName === 'FONT') {
-                    const hasNoClass = !el.hasAttribute('class') || el.getAttribute('class').trim() === '';
-                    const hasNoStyle = !el.hasAttribute('style') || el.getAttribute('style').trim() === '';
-                    const hasNoFace = !el.hasAttribute('face');
-                    const hasNoSize = !el.hasAttribute('size');
-                    const hasNoColor = !el.hasAttribute('color');
+                // Isola o sostituisce in un tag <font> puro così che execCommand riconosca, fonda e tagli il canale senza matriosche
+                const isPureSpan = el.tagName === 'SPAN' && el.attributes.length === 0;
+                const fontNode = document.createElement('font');
+                if (prefix === 'ff') fontNode.setAttribute('face', matchedMagic);
+                else fontNode.setAttribute('size', matchedMagic);
 
-                    if (el.attributes.length === 0 || (hasNoClass && hasNoStyle && hasNoFace && hasNoSize && hasNoColor)) {
-                        const parent = el.parentNode;
-                        if (parent) {
-                            while (el.firstChild) parent.insertBefore(el.firstChild, el);
-                            parent.removeChild(el);
-                            changed = true;
+                while (el.firstChild) fontNode.appendChild(el.firstChild);
+
+                if (isPureSpan && el.parentNode) {
+                    el.parentNode.replaceChild(fontNode, el);
+                } else {
+                    el.appendChild(fontNode);
+                }
+                reshapedMap.set(el, fontNode);
+            });
+
+            if (reshapedMap.size > 0) {
+                try {
+                    const r = document.createRange();
+                    const sc = reshapedMap.has(savedStartC) ? reshapedMap.get(savedStartC) : savedStartC;
+                    const so = reshapedMap.has(savedStartC) ? Math.min(savedStartO, sc.childNodes.length) : savedStartO;
+                    const ec = reshapedMap.has(savedEndC) ? reshapedMap.get(savedEndC) : savedEndC;
+                    const eo = reshapedMap.has(savedEndC) ? Math.min(savedEndO, ec.childNodes.length) : savedEndO;
+                    r.setStart(sc, so);
+                    r.setEnd(ec, eo);
+                    selection.removeAllRanges();
+                    selection.addRange(r);
+                } catch (_) {}
+            }
+
+            let command = prefix === 'ff' ? 'fontName' : 'fontSize';
+            let targetValue = '';
+            
+            if (prefix === 'ff') {
+                targetValue = (className && className !== baseFont && magicFF[className]) ? magicFF[className] : 'MagicRemoveFF';
+            } else {
+                targetValue = magicFS[className] || '3'; 
+            }
+
+            document.execCommand(command, false, targetValue);
+
+            // PRESERVAZIONE DELLA SELEZIONE MULTI-PARAGRAFO TRAMITE MARKER TEMPORANEI
+            if (selection.rangeCount > 0) {
+                const postExecRange = selection.getRangeAt(0);
+                if (!postExecRange.collapsed) {
+                    startMarker = document.createElement('span');
+                    startMarker.id = 'adv-font-sel-start';
+                    startMarker.style.display = 'none';
+
+                    endMarker = document.createElement('span');
+                    endMarker.id = 'adv-font-sel-end';
+                    endMarker.style.display = 'none';
+
+                    const endR = postExecRange.cloneRange();
+                    endR.collapse(false);
+                    endR.insertNode(endMarker);
+
+                    const startR = postExecRange.cloneRange();
+                    startR.collapse(true);
+                    startR.insertNode(startMarker);
+                }
+            }
+        } finally {
+            // Conversione post-taglio dai magic tags alle classi pulite dell'applicazione
+            editor.querySelectorAll('*').forEach(el => {
+                if (typeof ColorManager !== 'undefined' && !ColorManager._isSafeToColor(el)) return;
+
+                if (prefix === 'ff') {
+                    const faceAttr = el.getAttribute('face') || '';
+                    const ffStyle = (el.style.fontFamily || '').replace(/['"]/g, '').trim(); 
+                    
+                    if (faceAttr === 'MagicRemoveFF' || ffStyle === 'MagicRemoveFF') {
+                        el.removeAttribute('face');
+                        el.style.fontFamily = '';
+                        el.classList.remove('ff-default', 'ff-serif', 'ff-cursive', 'ff-easyreading');
+                    } else {
+                        for (let cls in magicFF) {
+                            if (faceAttr === magicFF[cls] || ffStyle === magicFF[cls]) {
+                                el.classList.add(cls);
+                                el.removeAttribute('face');
+                                el.style.fontFamily = '';
+                                break;
+                            }
                         }
+                    }
+                } else if (prefix === 'fs') {
+                    const sizeAttr = el.getAttribute('size');
+                    const fsStyle = el.style.fontSize; 
+
+                    const isSmall = sizeAttr === '1' || fsStyle === 'x-small' || fsStyle === '10px';
+                    const isLarge = sizeAttr === '5' || fsStyle === 'x-large' || fsStyle === '24px';
+                    const isDefault = sizeAttr === '3' || fsStyle === 'medium' || fsStyle === '16px';
+
+                    if (isDefault) {
+                        el.removeAttribute('size');
+                        el.style.fontSize = '';
+                        el.classList.remove('fs-small', 'fs-large');
+                    } else if (isSmall) {
+                        el.classList.add('fs-small');
+                        el.classList.remove('fs-large');
+                        el.removeAttribute('size');
+                        el.style.fontSize = '';
+                    } else if (isLarge) {
+                        el.classList.add('fs-large');
+                        el.classList.remove('fs-small');
+                        el.removeAttribute('size');
+                        el.style.fontSize = '';
                     }
                 }
             });
+
+            // ZERO-FONT CONVERSION: Trasforma qualsiasi tag FONT residuo generato da execCommand in un elemento SPAN standard
+            editor.querySelectorAll('font').forEach(fontEl => {
+                const span = document.createElement('span');
+                while (fontEl.attributes.length > 0) {
+                    span.setAttribute(fontEl.attributes[0].name, fontEl.attributes[0].value);
+                    fontEl.removeAttribute(fontEl.attributes[0].name);
+                }
+                while (fontEl.firstChild) span.appendChild(fontEl.firstChild);
+                fontEl.parentNode.replaceChild(span, fontEl);
+            });
+
+            // Pulizia di eventuali matriosche dello stesso canale completamente oscurate dai figli
+            const targetSelector = targetClasses.map(c => '.' + c).join(',');
+            Array.from(editor.querySelectorAll(targetSelector)).reverse().forEach(el => {
+                if (typeof ColorManager !== 'undefined' && !ColorManager._isSafeToColor(el)) return;
+                if (!el.querySelector(targetSelector)) return;
+
+                const hasDirectUnstyledContent = Array.from(el.childNodes).some(ch => {
+                    if (ch.nodeType === 3) return ch.nodeValue.replace(/[\u200B\uFEFF]/g, '') !== '';
+                    if (ch.nodeType === 1) {
+                        if (ch === startMarker || ch === endMarker) return false;
+                        if (ch.classList && targetClasses.some(c => ch.classList.contains(c))) return false;
+                        return ch.textContent.replace(/[\u200B\uFEFF]/g, '') !== '' || !!ch.querySelector('img, audio, svg, br');
+                    }
+                    return false;
+                });
+
+                if (!hasDirectUnstyledContent) {
+                    targetClasses.forEach(c => el.classList.remove(c));
+                }
+            });
+
+            // Garbage collection dei nodi vuoti lasciati indietro (preservando i marker di selezione)
+            let changed = true;
+            while (changed) {
+                changed = false;
+                editor.querySelectorAll('*').forEach(el => {
+                    if (typeof ColorManager !== 'undefined' && !ColorManager._isSafeToColor(el)) return;
+                    if (el === startMarker || el === endMarker) return;
+
+                    if (el.getAttribute('class') === '') el.removeAttribute('class');
+                    if (el.getAttribute('style') === '') el.removeAttribute('style');
+                    if (el.getAttribute('face') === '') el.removeAttribute('face');
+                    if (el.getAttribute('size') === '') el.removeAttribute('size');
+                    if (el.getAttribute('color') === '') el.removeAttribute('color');
+
+                    if (el.tagName === 'SPAN' || el.tagName === 'FONT') {
+                        const hasNoClass = !el.hasAttribute('class') || el.getAttribute('class').trim() === '';
+                        const hasNoStyle = !el.hasAttribute('style') || el.getAttribute('style').trim() === '';
+                        const hasNoFace = !el.hasAttribute('face');
+                        const hasNoSize = !el.hasAttribute('size');
+                        const hasNoColor = !el.hasAttribute('color');
+
+                        if (el.attributes.length === 0 || (hasNoClass && hasNoStyle && hasNoFace && hasNoSize && hasNoColor)) {
+                            const parent = el.parentNode;
+                            if (parent) {
+                                while (el.firstChild) parent.insertBefore(el.firstChild, el);
+                                parent.removeChild(el);
+                                changed = true;
+                            }
+                        }
+                    }
+                });
+            }
         }
 
         // RIPRISTINO ESATTO DELLA SELEZIONE MULTI-PARAGRAFO
@@ -1475,7 +1554,7 @@ Object.assign(Editor, {
         // =========================================================================
         // NORMALIZZAZIONE STRUTTURALE BR -> P (SNELLA, O(N), SENZA OVER-ENGINEERING):
         // 1. Converte ogni <br> orfano a livello contenitore (es. tra due <p> o tra <p> e <ul>) in <p><br></p>.
-        // 2. Converte blocchi <p>/<div> con <br> multipli (<p><br><br><br></p>) in singoli <p><br></p>.
+        // 2. Converte blocchi <p>/<div> con <br> multipli (<p><br><br><br><br></p>) in singoli <p><br></p>.
         // 3. Converte i <br> che separano testo in distinti paragrafi <p>.
         // =========================================================================
         const isProtectedContext = (el) => {
@@ -1551,7 +1630,7 @@ Object.assign(Editor, {
                         child.remove();
                         if (currentP.childNodes.length === 0) currentP.innerHTML = '<br>';
                         frag.appendChild(currentP);
-                        currentP = doc.createElement('p');
+                        currentP = document.createElement('p');
                         if (block.className) currentP.className = block.className;
                     } else {
                         currentP.appendChild(child);

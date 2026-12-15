@@ -13,8 +13,8 @@
  * - Pillola estesa in sovraimpressione per titoli e capitoli (TOC) troncati nella sidebar, con ritrazione immediata
  *   al passaggio sul pulsante '+' o all'uscita dal pannello laterale e allineamento esatto al pixel.
  * - TOC dinamico per capitoli H1, H2, H3 (scrollToHeader) con estrazione pulita _getHeaderCleanText (immune da testi nascosti di segnalibri/note inline),
- *   micro-pillole numeriche basate sui blocchi di occorrenza, anteprima interattiva con Hover Bridge su hover (220ms),
- *   salto diretto all'occorrenza selezionata (jumpToChapterSearchMatch) e colorazione in arancione (var(--tx-c4)) del simbolo "#" per i capitoli con segnalibro.
+ *   micro-pillole numeriche basate sui blocchi di occorrenza, anteprima interattiva con Hover Bridge su hover (220ms) e soppressione su elemento di atterraggio post-click,
+ *   salto diretto all'occorrenza selezionata (jumpToChapterSearchMatch) e colorazione in arancione (var(--shell-bookmark-color, var(--tx-c4))) del simbolo "#" per i capitoli con segnalibro.
  * - Evidenziazione del nodo attivo nella sidebar (highlightTreeNode).
  * - Feedback esplicito, pulsanti di reset quando ricerca e filtri tag non producono riscontri e pulsante di passaggio a tutto il workspace (scheda Note) se presenti risultati nelle note fuori dalla scheda secondaria attiva.
  * - Ricorsione gerarchica sui figli delle record note con ereditarietà dell'icona verde di database.
@@ -22,6 +22,7 @@
  * - Supporto alla ricerca locale nella sola nota corrente (searchCurrentNoteOnly) con ancoraggio verticale selettivo
  *   (_captureTreeScrollAnchor / _restoreTreeScrollAnchor) sul capitolo o sulla nota corrente al cambio ambito,
  *   visualizzando sulla nota corrente sia la pillola con il numero di occorrenze che l'anteprima interattiva.
+ * - Supporto alle variabili dedicate --shell-* (con fallback alle variabili standard) per icone e badge nella sidebar, mantenendo opacità piena sulle icone con colore caratteristico.
  */
 
 Object.assign(UI, {
@@ -397,6 +398,7 @@ Object.assign(UI, {
                 if (portal && e.relatedTarget && (e.relatedTarget === portal || portal.contains(e.relatedTarget))) {
                     return;
                 }
+                UI._searchPreviewDismissPos = null;
                 if (UI._searchPreviewState || UI._searchPreviewTimer) {
                     clearTimeout(UI._searchPreviewTimer);
                     UI._searchPreviewTimer = null;
@@ -434,6 +436,7 @@ Object.assign(UI, {
         if (!hasFilterText) {
             UI._searchPreviewLastQueryKey = '';
             UI._searchPreviewLastIndexByNote.clear();
+            UI._searchPreviewDismissPos = null;
         } else {
             const curTerms = typeof AppState.parseSearchTerms === 'function' ? AppState.parseSearchTerms(AppState.searchFilter.toLowerCase()) : [];
             const curScope = curTerms.length > 1 ? (AppState.multiSearchScope || 'paragraph') : 'note';
@@ -441,6 +444,7 @@ Object.assign(UI, {
             if (UI._searchPreviewLastQueryKey !== curKey) {
                 UI._searchPreviewLastQueryKey = curKey;
                 UI._searchPreviewLastIndexByNote.clear();
+                UI._searchPreviewDismissPos = null;
             }
         }
 
@@ -516,7 +520,7 @@ Object.assign(UI, {
                     const el = UI.buildDatabaseVirtualTreeElement(activeRecordRootDbId, dbState, dbNotes, true, false);
                     if (el) {
                         const sep = document.createElement('div');
-                        sep.style.cssText = "height: 1px; background: var(--border-color); margin: 15px 10px; opacity: 0.5;";
+                        sep.style.cssText = "height: 1px; background: var(--shell-border, var(--border-color)); margin: 15px 10px; opacity: 0.5;";
                         container.appendChild(sep);
                         container.appendChild(el);
                     }
@@ -532,7 +536,7 @@ Object.assign(UI, {
         if (container.children.length === 0 && isFiltering) {
             const emptyDiv = document.createElement('div');
             emptyDiv.className = 'tree-empty-search-state';
-            emptyDiv.style.cssText = 'padding: 24px 14px; text-align: center; color: var(--text-secondary); font-size: 0.85rem; display: flex; flex-direction: column; align-items: center; gap: 12px;';
+            emptyDiv.style.cssText = 'padding: 24px 14px; text-align: center; color: var(--shell-text-secondary, var(--text-secondary)); font-size: 0.85rem; display: flex; flex-direction: column; align-items: center; gap: 12px;';
 
             const isSecondaryTab = reqFav || reqBook || AppState.showDbNotesInTree;
             let hasNotesTabMatch = false;
@@ -555,7 +559,7 @@ Object.assign(UI, {
                 });
             }
             const switchToAllNotesBtnHtml = hasNotesTabMatch
-                ? `<button class="btn" style="padding:4px 10px; font-size:0.8rem; justify-content:center; color:var(--accent-color); border-color:var(--accent-color); cursor:pointer; display:inline-flex; align-items:center; gap:5px;" onclick="UI.switchToNotes()">${Icons.globe} ${I18n.t('export_dialog.scope_all_desc')}</button>`
+                ? `<button class="btn" style="padding:4px 10px; font-size:0.8rem; justify-content:center; color:var(--shell-active-text, var(--accent-color)); border-color:var(--shell-active-text, var(--accent-color)); cursor:pointer; display:inline-flex; align-items:center; gap:5px;" onclick="UI.switchToNotes()">${Icons.globe} ${I18n.t('export_dialog.scope_all_desc')}</button>`
                 : '';
 
             let msg = '';
@@ -569,7 +573,7 @@ Object.assign(UI, {
                 buttonsHtml = `
                     <div style="display:flex; flex-direction:column; gap:6px; width:100%; max-width:220px;">
                         ${switchToAllNotesBtnHtml}
-                        <button class="btn" style="padding:4px 8px; font-size:0.75rem; justify-content:center; color:var(--accent-color); border-color:var(--accent-color); cursor:pointer;" onclick="UI.clearTagFilters()">
+                        <button class="btn" style="padding:4px 8px; font-size:0.75rem; justify-content:center; color:var(--shell-active-text, var(--accent-color)); border-color:var(--shell-active-text, var(--accent-color)); cursor:pointer;" onclick="UI.clearTagFilters()">
                             ${btnTagLabel}
                         </button>
                         <button class="btn" style="padding:4px 8px; font-size:0.75rem; justify-content:center; cursor:pointer;" onclick="UI.clearSearchAndFilters()">
@@ -584,7 +588,7 @@ Object.assign(UI, {
                 buttonsHtml = `
                     <div style="display:flex; flex-direction:column; gap:6px; width:100%; max-width:220px;">
                         ${switchToAllNotesBtnHtml}
-                        <button class="btn" style="padding:4px 10px; font-size:0.8rem; justify-content:center; color:var(--accent-color); border-color:var(--accent-color); cursor:pointer;" onclick="UI.clearTagFilters()">
+                        <button class="btn" style="padding:4px 10px; font-size:0.8rem; justify-content:center; color:var(--shell-active-text, var(--accent-color)); border-color:var(--shell-active-text, var(--accent-color)); cursor:pointer;" onclick="UI.clearTagFilters()">
                             ${btnTagLabel}
                         </button>
                     </div>
@@ -997,7 +1001,7 @@ Object.assign(UI, {
                     UI._cancelHideSearchPreview();
                     return;
                 }
-                if (UI._isSearchPreviewDismissed(e.clientX, e.clientY)) return;
+                if (UI._isSearchPreviewDismissed(e.clientX, e.clientY, content)) return;
                 clearTimeout(UI._searchPreviewTimer);
                 UI._searchPreviewTimer = setTimeout(() => {
                     UI._searchPreviewTimer = null;
@@ -1011,7 +1015,7 @@ Object.assign(UI, {
                     UI._scheduleHideSearchPreview(260);
                     return;
                 }
-                if (UI._isSearchPreviewDismissed(e.clientX, e.clientY)) return;
+                if (UI._isSearchPreviewDismissed(e.clientX, e.clientY, content)) return;
 
                 const st = UI._searchPreviewState;
                 if (st && st.noteId === node.id && st.chapterHeaderIndex === null) {
@@ -1028,7 +1032,6 @@ Object.assign(UI, {
             content.onmouseleave = (e) => {
                 UI._hideTitleOverflowPill();
                 if (e.relatedTarget && content.contains(e.relatedTarget)) return;
-                UI._searchPreviewDismissPos = null;
                 clearTimeout(UI._searchPreviewTimer);
                 UI._searchPreviewTimer = null;
                 UI._scheduleHideSearchPreview(260);
@@ -1046,20 +1049,21 @@ Object.assign(UI, {
 
         if (isDbBranchNode) {
             customIcon = node.isMarked ? Icons.starFilled : Icons.recordPage;
-            iconColorStyle = "color:var(--record-color);";
+            iconColorStyle = "color:var(--shell-record-color, var(--record-color));";
         } else if (!isGhost) {
             if (node.isMarked && hasBookmark) {
                 customIcon = Icons.starFilled;
-                iconColorStyle = "color:var(--tx-c4);"; 
+                iconColorStyle = "color:var(--shell-bookmark-color, var(--tx-c4));"; 
             } else if (node.isMarked) {
                 customIcon = Icons.starFilled;
-                iconColorStyle = "color:var(--marked-border);"; 
+                iconColorStyle = "color:var(--shell-marked-color, var(--marked-border));"; 
             } else if (hasBookmark) {
-                iconColorStyle = "color:var(--tx-c4);"; 
+                iconColorStyle = "color:var(--shell-bookmark-color, var(--tx-c4));"; 
             }
         }
 
-        title.innerHTML = `<span style="opacity:0.8; ${iconColorStyle}">${customIcon}</span> <span>${node.title || I18n.t('editor.untitled')}</span>`;
+        const iconSpanStyle = iconColorStyle ? iconColorStyle : 'opacity:0.8;';
+        title.innerHTML = `<span style="${iconSpanStyle}">${customIcon}</span> <span>${node.title || I18n.t('editor.untitled')}</span>`;
 
         if (reqBook && !isGhost && node.content) {
             const commentMatch = node.content.match(/<span[^>]*class=["'][^"']*bookmark-comment-data[^"']*["'][^>]*>([\s\S]*?)<\/span>/i);
@@ -1069,7 +1073,7 @@ Object.assign(UI, {
                 const cleanComm = tempDiv.textContent.replace(/[\u200B\n\r]/g, ' ').trim();
                 if (cleanComm) {
                     const safeTooltip = cleanComm.replace(/"/g, '&quot;');
-                    title.innerHTML += `<span style="margin-left:6px; font-size:0.75rem; color:var(--accent-color); opacity:0.85;" title="${I18n.t('bookmarks.tooltip_comment', { comment: safeTooltip })}">💬</span>`;
+                    title.innerHTML += `<span style="margin-left:6px; font-size:0.75rem; color:var(--shell-active-text, var(--accent-color));" title="${I18n.t('bookmarks.tooltip_comment', { comment: safeTooltip })}">💬</span>`;
                 }
             }
 
@@ -1084,9 +1088,9 @@ Object.assign(UI, {
                     let timeStr = '';
                     if (h > 0) timeStr += `${h}h `;
                     timeStr += `${m}m`;
-                    title.innerHTML += `<span style="margin-left:8px; font-size:0.7rem; color:var(--tx-c4); font-family:monospace; background:rgba(255, 134, 0, 0.1); padding:2px 4px; border-radius:4px;" title="${I18n.t('bookmarks.tooltip_expires_in', { time: timeStr })}">⏱️ ${timeStr}</span>`;
+                    title.innerHTML += `<span style="margin-left:8px; font-size:0.7rem; color:var(--shell-bookmark-color, var(--tx-c4)); font-family:monospace; background:rgba(255, 134, 0, 0.1); padding:2px 4px; border-radius:4px;" title="${I18n.t('bookmarks.tooltip_expires_in', { time: timeStr })}">⏱️ ${timeStr}</span>`;
                 } else {
-                    title.innerHTML += `<span style="margin-left:8px; font-size:0.7rem; color:var(--danger-color); font-family:monospace; background:rgba(239, 68, 68, 0.1); padding:2px 4px; border-radius:4px;" title="${I18n.t('bookmarks.tooltip_expired')}">⏱️ ${I18n.t('bookmarks.badge_expired')}</span>`;
+                    title.innerHTML += `<span style="margin-left:8px; font-size:0.7rem; color:var(--shell-danger-color, var(--danger-color)); font-family:monospace; background:rgba(239, 68, 68, 0.1); padding:2px 4px; border-radius:4px;" title="${I18n.t('bookmarks.tooltip_expired')}">⏱️ ${I18n.t('bookmarks.badge_expired')}</span>`;
                 }
             }
         }
@@ -1147,7 +1151,7 @@ Object.assign(UI, {
                         ? `<span class="toc-match-pill" title="${I18n.t('common.occurrences_found', { count: matchCount })}">${matchCount}</span>`
                         : '';
                     const hasChapterBookmark = tocBookmarkIndices.has(hIndex);
-                    const tocIconStyle = hasChapterBookmark ? ' style="color:var(--tx-c4); opacity:1; font-weight:bold;"' : '';
+                    const tocIconStyle = hasChapterBookmark ? ' style="color:var(--shell-bookmark-color, var(--tx-c4)); opacity:1; font-weight:bold;"' : '';
 
                     const tocEl = document.createElement('div');
                     tocEl.className = `toc-node ${tocClass}`;
@@ -1161,7 +1165,7 @@ Object.assign(UI, {
                                 UI._cancelHideSearchPreview();
                                 return;
                             }
-                            if (UI._isSearchPreviewDismissed(e.clientX, e.clientY)) return;
+                            if (UI._isSearchPreviewDismissed(e.clientX, e.clientY, tocEl)) return;
                             clearTimeout(UI._searchPreviewTimer);
                             UI._searchPreviewTimer = setTimeout(() => {
                                 UI._searchPreviewTimer = null;
@@ -1169,7 +1173,7 @@ Object.assign(UI, {
                             }, 220);
                         };
                         tocEl.onmousemove = (e) => {
-                            if (UI._isSearchPreviewDismissed(e.clientX, e.clientY)) return;
+                            if (UI._isSearchPreviewDismissed(e.clientX, e.clientY, tocEl)) return;
                             const st = UI._searchPreviewState;
                             if (st && st.noteId === node.id && st.chapterHeaderIndex === hIndex) {
                                 UI._cancelHideSearchPreview();
@@ -1185,7 +1189,6 @@ Object.assign(UI, {
                         tocEl.onmouseleave = (e) => {
                             UI._hideTitleOverflowPill();
                             if (e.relatedTarget && tocEl.contains(e.relatedTarget)) return;
-                            UI._searchPreviewDismissPos = null;
                             clearTimeout(UI._searchPreviewTimer);
                             UI._searchPreviewTimer = null;
                             UI._scheduleHideSearchPreview(260);

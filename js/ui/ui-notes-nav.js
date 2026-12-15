@@ -9,8 +9,8 @@
  * con scroll condizionale solo se il record risultasse fuori dall'area visibile (stili in css/advanced-table.css).
  * HISTORY & HIERARCHY CONTEXT MENU: Pressione prolungata (con drag-and-release) e tasto destro su Indietro,
  * Avanti e Livello Superiore per saltare direttamente a qualsiasi nota nella cronologia o nella gerarchia,
- * con riquadro di anteprima 200x200px fedele all'editor (font, layout, media e widget montati) dell'ultima schermata visualizzata.
- * Preservazione dello storico Undo/Redo della nota corrente in LRU al ritorno alla Dashboard (goHome).
+ * con riquadro di anteprima adattivo (250x200px o esteso fino a 320px quando c'è ampio spazio a sinistra del menu) fedele all'editor dell'ultima schermata visualizzata.
+ * Preservazione dello storico Undo/Redo della nota corrente in LRU al ritorno alla Dashboard (goHome) e tutela di _lastScroll durante isSwitchingNote.
  * FEAT LOCAL NOTE SEARCH: Ripristino automatico di AppState.searchCurrentNoteOnly = false e aggiornamento pillole ricerca su goHome() quando nessuna nota resta aperta.
  */
 
@@ -164,20 +164,32 @@ Object.assign(UI, {
                 return;
             }
 
+            const itemRect = anchorEl.getBoundingClientRect();
+            const menuEl = anchorEl.closest('.adv-dropdown');
+            const menuRect = menuEl ? menuEl.getBoundingClientRect() : itemRect;
+
+            const hasAmpleLeftSpace = menuRect.left > (window.innerWidth / 2) && (menuRect.left - 18) >= 300;
+            const previewWidth = hasAmpleLeftSpace ? Math.min(320, menuRect.left - 18) : 250;
+            const previewHeight = hasAmpleLeftSpace
+                ? Math.min(window.innerHeight - 20, Math.round(previewWidth * 0.8))
+                : 200;
+
             let box = document.getElementById('navHistoryPreviewBox');
             if (!box) {
                 box = document.createElement('div');
                 box.id = 'navHistoryPreviewBox';
-                box.style.cssText = 'position:fixed; width:200px; height:200px; overflow:hidden; pointer-events:none; z-index:10010; background:var(--bg-color); color:var(--text-primary); border:1px solid var(--border-color); border-radius:8px; box-shadow:0 8px 24px rgba(0,0,0,0.28); box-sizing:border-box;';
+                box.style.cssText = 'position:fixed; overflow:hidden; pointer-events:none; z-index:10010; background:var(--bg-color); color:var(--text-primary); border:1px solid var(--border-color); border-radius:8px; box-shadow:0 8px 24px rgba(0,0,0,0.28); box-sizing:border-box;';
                 document.body.appendChild(box);
             } else if (typeof AdvancedTableCharts !== 'undefined' && typeof AdvancedTableCharts._clearInstances === 'function') {
                 box.querySelectorAll('[id*="_cited_"]').forEach(el => AdvancedTableCharts._clearInstances(el.id));
             }
+            box.style.width = previewWidth + 'px';
+            box.style.height = previewHeight + 'px';
 
             const realScroll = document.getElementById('editorScrollContent');
             const realContent = document.getElementById('noteContent');
             const realWidth = (realScroll && realScroll.clientWidth > 0) ? realScroll.clientWidth : 900;
-            const scale = 200 / realWidth;
+            const scale = previewWidth / realWidth;
 
             const inner = document.createElement('div');
             inner.style.cssText = `width:${realWidth}px; display:flex; flex-direction:column; box-sizing:border-box; transform-origin:top left; pointer-events:none;`;
@@ -237,17 +249,14 @@ Object.assign(UI, {
                 const h = Array.from(bodyDiv.querySelectorAll('h1, h2, h3')).find(x => x.textContent.trim() === chapter);
                 if (h) scrollY = Math.max(0, h.offsetTop - 24);
             }
-            const maxScroll = Math.max(0, inner.scrollHeight - (200 / scale));
+            const maxScroll = Math.max(0, inner.scrollHeight - (previewHeight / scale));
             scrollY = Math.max(0, Math.min(scrollY, maxScroll));
             inner.style.transform = `scale(${scale}) translateY(${-scrollY}px)`;
 
-            const itemRect = anchorEl.getBoundingClientRect();
-            const menuEl = anchorEl.closest('.adv-dropdown');
-            const menuRect = menuEl ? menuEl.getBoundingClientRect() : itemRect;
-            let left = menuRect.left - 208;
+            let left = menuRect.left - (previewWidth + 8);
             if (left < 10) left = menuRect.right + 8;
-            left = Math.max(10, Math.min(window.innerWidth - 210, left));
-            const top = Math.max(10, Math.min(window.innerHeight - 210, itemRect.top));
+            left = Math.max(10, Math.min(window.innerWidth - (previewWidth + 10), left));
+            const top = Math.max(10, Math.min(window.innerHeight - (previewHeight + 10), itemRect.top));
 
             box.style.left = Math.round(left) + 'px';
             box.style.top = Math.round(top) + 'px';
@@ -445,6 +454,7 @@ Object.assign(UI, {
         if (!isHistoryNavigation) {
             UI._captureCurrentHistoryChapter();
         }
+        const wasSwitchingNote = AppState.isSwitchingNote;
         AppState.isSwitchingNote = true;
         if (typeof UI.updateCurrentNoteTimer !== 'undefined') clearTimeout(UI.updateCurrentNoteTimer);
 
@@ -456,7 +466,7 @@ Object.assign(UI, {
             const currentNote = Store.getNote(AppState.currentNoteId);
             
             if (currentNote) {
-                if (scrollArea) currentNote._lastScroll = scrollArea.scrollTop;
+                if (scrollArea && !wasSwitchingNote) currentNote._lastScroll = scrollArea.scrollTop;
                 
                 if (typeof Editor !== 'undefined' && AppState.isEditMode && typeof Editor.syncCurrentNoteFromDOM === 'function') {
                     Editor.syncCurrentNoteFromDOM();

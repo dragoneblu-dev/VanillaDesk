@@ -10,6 +10,7 @@
  * FEAT ORDINAMENTO PER COMPLETAMENTO: Supporto all'ordinamento per data di completamento (sortBy: 'creation' | 'completion')
  * con conservazione della data di creazione sui task pendenti e collocazione coerente a fine storico.
  * FIX SIDEBAR SYNC ON DELETE: deleteJournal invoca UI.renderTree() per aggiornare la sidebar alla rimozione del diario.
+ * FIX FOCUS POST-RENDER: Applicazione sincrona immediata del focus su _focusAfterRender e ripristino esplicito del range su voci vuote in focusBackup.
  */
 
 const JournalManager = {
@@ -990,33 +991,40 @@ const JournalManager = {
         if (JournalManager._focusAfterRender) {
             const targetInfo = JournalManager._focusAfterRender;
             const targetId = typeof targetInfo === 'string' ? targetInfo : targetInfo.id;
-            
-            setTimeout(() => {
+
+            const applyFocusTarget = (smoothScroll) => {
                 const targetDiv = document.getElementById(targetId);
-                if (targetDiv) {
-                    targetDiv.focus();
-                    
-                    if (targetDiv.tagName === 'INPUT') {
-                        if (typeof targetInfo === 'object') {
-                            targetDiv.setSelectionRange(targetInfo.start, targetInfo.end);
-                        } else {
-                            const valLen = targetDiv.value.length;
-                            targetDiv.setSelectionRange(valLen, valLen);
-                        }
+                if (!targetDiv) return;
+                targetDiv.focus({ preventScroll: true });
+
+                if (targetDiv.tagName === 'INPUT') {
+                    if (typeof targetInfo === 'object') {
+                        targetDiv.setSelectionRange(targetInfo.start, targetInfo.end);
                     } else {
-                        const sel = window.getSelection();
-                        const range = document.createRange();
+                        const valLen = targetDiv.value.length;
+                        targetDiv.setSelectionRange(valLen, valLen);
+                    }
+                } else {
+                    const sel = window.getSelection();
+                    const range = document.createRange();
+                    if (targetDiv.childNodes.length === 0) {
+                        range.setStart(targetDiv, 0);
+                        range.collapse(true);
+                    } else {
                         range.selectNodeContents(targetDiv);
                         range.collapse(false);
-                        sel.removeAllRanges();
-                        sel.addRange(range);
                     }
-
-                    if (typeof targetInfo === 'string') {
-                        targetDiv.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-                    }
+                    sel.removeAllRanges();
+                    sel.addRange(range);
                 }
-            }, 0);
+
+                if (smoothScroll && typeof targetInfo === 'string') {
+                    targetDiv.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                }
+            };
+
+            applyFocusTarget(false);
+            setTimeout(() => applyFocusTarget(true), 0);
 
             JournalManager._focusAfterRender = null;
         } else if (focusBackup) {
@@ -1025,8 +1033,17 @@ const JournalManager = {
                 targetEl.focus({ preventScroll: true });
                 if (focusBackup.isInput && typeof focusBackup.start === 'number') {
                     targetEl.setSelectionRange(focusBackup.start, focusBackup.end);
-                } else if (!focusBackup.isInput && typeof focusBackup.start === 'number' && typeof Editor !== 'undefined' && typeof Editor._setAbsoluteCaretPosition === 'function') {
-                    Editor._setAbsoluteCaretPosition(targetEl, focusBackup.start, focusBackup.end);
+                } else if (!focusBackup.isInput) {
+                    if (targetEl.childNodes.length === 0 || focusBackup.start === null) {
+                        const sel = window.getSelection();
+                        const range = document.createRange();
+                        range.setStart(targetEl, 0);
+                        range.collapse(true);
+                        sel.removeAllRanges();
+                        sel.addRange(range);
+                    } else if (typeof focusBackup.start === 'number' && typeof Editor !== 'undefined' && typeof Editor._setAbsoluteCaretPosition === 'function') {
+                        Editor._setAbsoluteCaretPosition(targetEl, focusBackup.start, focusBackup.end);
+                    }
                 }
             }
         }
