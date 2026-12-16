@@ -875,7 +875,7 @@ const AdvancedPivot = {
                 }
 
                 // Doppio click sull'intestazione esegue l'ordinamento rapido
-                html += `<th data-col="${col.id}" style="width: ${col.width}px; background: ${isGroup ? 'rgba(37, 99, 235, 0.05)' : 'rgba(0,0,0,0.02)'}; ${isGroup ? 'color: var(--accent-color);' : ''} position: relative; cursor:pointer;" ${tooltipAttr} ondblclick="AdvancedTable.onThDblClick(event, '${tableId}', '${col.id}')">
+                html += `<th data-col="${col.id}" style="width: ${col.width}px; background: ${isGroup ? 'var(--accent-soft-bg)' : 'rgba(0,0,0,0.02)'}; ${isGroup ? 'color: var(--accent-color);' : ''} position: relative; cursor:pointer;" ${tooltipAttr} ondblclick="AdvancedTable.onThDblClick(event, '${tableId}', '${col.id}')">
                             <div class="adv-th-content">
                                 <span style="display:flex; align-items:center; gap:5px;"><span style="display:inline-flex;">${icon}</span> ${col.name} ${commentIcon}</span>
                                 <span>${sortIndicator}</span>

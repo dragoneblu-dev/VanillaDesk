@@ -150,7 +150,7 @@ Object.assign(AdvancedTable, {
             const bannerText = I18n.t('adv_record.external_nav_banner', { targetDb: UI.escapeHTML(targetDbName), srcDb: UI.escapeHTML(srcDbName) });
 
             html += `
-                <div style="background: rgba(37, 99, 235, 0.06); border: 1px solid rgba(37, 99, 235, 0.25); border-radius: 6px; padding: 10px 14px; margin-bottom: 5px; display: flex; align-items: center; justify-content: space-between; gap: 8px;">
+                <div style="background: var(--accent-soft-bg); border: 1px solid var(--accent-soft-border); border-radius: 6px; padding: 10px 14px; margin-bottom: 5px; display: flex; align-items: center; justify-content: space-between; gap: 8px;">
                     <div style="font-size: 0.82rem; color: var(--text-primary); line-height: 1.45;">
                         <span style="color: var(--accent-color); font-weight: bold; margin-right: 4px;">🔗</span>
                         ${bannerText}
@@ -165,7 +165,7 @@ Object.assign(AdvancedTable, {
         // BANNER CONTESTUALE DI CONFERMA CLONAZIONE
         if (isClonedCopy) {
             html += `
-                <div style="background: rgba(37, 99, 235, 0.08); border: 1px solid var(--accent-color); border-radius: 6px; padding: 10px 14px; margin-bottom: 5px; display: flex; align-items: center; justify-content: space-between; gap: 8px;">
+                <div style="background: var(--accent-soft-bg); border: 1px solid var(--accent-color); border-radius: 6px; padding: 10px 14px; margin-bottom: 5px; display: flex; align-items: center; justify-content: space-between; gap: 8px;">
                     <div style="display: flex; align-items: center; gap: 8px; font-size: 0.85rem; color: var(--accent-color); font-weight: bold;">
                         <span style="display: inline-flex;">${typeof Icons !== 'undefined' ? Icons.checkCircle : '✓'}</span>
                         <span>Record duplicato con successo! Stai visualizzando la copia creata.</span>

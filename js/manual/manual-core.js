@@ -31,7 +31,7 @@ const Manual = {
 
         // 1. Introduzione con Badge di Versione Ufficiale
         let welcomeHTML = `
-            <div style="background: rgba(37, 99, 235, 0.05); padding: 20px; border-left: 4px solid var(--accent-color); border-radius: 4px; margin-bottom: 25px;">
+            <div style="background: var(--accent-soft-bg); padding: 20px; border-left: 4px solid var(--accent-color); border-radius: 4px; margin-bottom: 25px;">
                 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; flex-wrap:wrap; gap:8px;">
                     <h2 style="margin:0; color: var(--accent-color);">Benvenuto nel tuo "Secondo Cervello"</h2>
                     <span style="background: var(--accent-color); color: white; font-size: 0.75rem; font-weight: bold; padding: 2px 8px; border-radius: 12px; font-family: monospace; letter-spacing: 0.5px;">v${Manual.version}</span>
@@ -120,7 +120,7 @@ const Manual = {
                     indexHTML += `
                         <li style="padding-left:10px; text-indent:-10px; margin-bottom:2px;">
                             <span style="color:var(--text-secondary); opacity:0.6;">➔</span> 
-                            <a href="javascript:void(0)" onclick="const el=document.getElementById('${sub.id}'); if(el){ el.scrollIntoView({behavior:'smooth', block:'start'}); el.style.transition='background 0.5s'; el.style.background='rgba(37,99,235,0.15)'; setTimeout(()=>el.style.background='', 1200); }" 
+                            <a href="javascript:void(0)" onclick="const el=document.getElementById('${sub.id}'); if(el){ el.scrollIntoView({behavior:'smooth', block:'start'}); el.style.transition='background 0.5s'; el.style.background='var(--accent-soft-bg)'; setTimeout(()=>el.style.background='', 1200); }" 
                                style="color:var(--text-primary); text-decoration:none;">
                                 ${sub.title}
                             </a>

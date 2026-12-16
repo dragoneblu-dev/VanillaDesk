@@ -126,7 +126,7 @@ Object.assign(AdvancedTable, {
 
             // EVIDENZIAZIONE DELL'INTERA RIGA SELEZIONATA:
             const activeRowStyle = isSelected
-                ? 'background: rgba(37, 99, 235, 0.08); font-weight: 600;'
+                ? 'background: var(--accent-soft-bg); font-weight: 600;'
                 : 'background: transparent;';
 
             html += `

@@ -221,7 +221,7 @@ Object.assign(AdvancedTable, {
         ` : '';
 
         const bodyHTML = `
-            <div style="background: rgba(37, 99, 235, 0.05); padding: 15px; border-radius: 6px; border: 1px solid rgba(37, 99, 235, 0.2); margin-bottom: 15px;">
+            <div style="background: var(--accent-soft-bg); padding: 15px; border-radius: 6px; border: 1px solid var(--accent-soft-border); margin-bottom: 15px;">
                 <p style="font-size:0.85rem; color:var(--text-secondary); margin:0 0 15px 0; line-height:1.5;">
                     ${I18n.t('adv_csv.export_simple_desc')}
                 </p>
@@ -354,7 +354,7 @@ Object.assign(AdvancedTable, {
         const effectiveHeaders = hasSchema ? (ctx.schemaObj.hasHeaders !== false) : ctx.hasHeaders;
 
         const csvSelectorHtml = hasCsv
-            ? `<div style="padding:8px 10px; border-radius:6px; background:rgba(37, 99, 235, 0.08); border:1px solid rgba(37, 99, 235, 0.3); display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            ? `<div style="padding:8px 10px; border-radius:6px; background:var(--accent-soft-bg); border:1px solid var(--accent-soft-border); display:flex; justify-content:space-between; align-items:center; gap:8px;">
                     <div style="font-size:0.8rem; color:var(--accent-color); font-weight:600; overflow:hidden; text-overflow:ellipsis;">
                         ✓ ${UI.escapeHTML(ctx.csvFileName)}
                     </div>
@@ -375,7 +375,7 @@ Object.assign(AdvancedTable, {
 
         const bodyHTML = `
             <div style="display:flex; flex-direction:column; gap:14px;">
-                <div style="background: rgba(37, 99, 235, 0.05); padding: 12px 14px; border-radius: 6px; border: 1px solid rgba(37, 99, 235, 0.2);">
+                <div style="background: var(--accent-soft-bg); padding: 12px 14px; border-radius: 6px; border: 1px solid var(--accent-soft-border);">
                     <p style="font-size:0.83rem; color:var(--text-secondary); margin:0; line-height:1.45;">
                         ${I18n.t('adv_csv.step1_desc')}
                     </p>
@@ -835,7 +835,7 @@ Object.assign(AdvancedTable, {
 
         const bodyHTML = `
             <div style="display:flex; flex-direction:column; gap:12px; height:100%; min-height:0;">
-                <div style="background:rgba(37, 99, 235, 0.05); padding:10px 12px; border-radius:6px; border:1px solid rgba(37, 99, 235, 0.2); flex-shrink:0;">
+                <div style="background:var(--accent-soft-bg); padding:10px 12px; border-radius:6px; border:1px solid var(--accent-soft-border); flex-shrink:0;">
                     <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:4px;">
                         <span style="font-size:0.84rem; font-weight:bold; color:var(--text-primary);">${UI.escapeHTML(ctx.csvFileName)} (${ctx.parsedRows.length} ${I18n.t('tree_db.records').toLowerCase()})</span>
                         ${modeBadge}

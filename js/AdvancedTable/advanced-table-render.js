@@ -196,7 +196,7 @@ Object.assign(AdvancedTable, {
                 const icon = AdvancedTable.getColumnTypeIcon(col.type);
 
                 const bgStyle = isFiltered 
-                    ? 'background:rgba(37,99,235,0.15); color:var(--accent-color);' 
+                    ? 'background:var(--accent-soft-bg); color:var(--accent-color);' 
                     : 'background:var(--bg-color); color:var(--text-primary);';
 
                 colsHtml += `

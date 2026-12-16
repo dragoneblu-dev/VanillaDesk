@@ -10,6 +10,7 @@
  * HISTORY & HIERARCHY CONTEXT MENU: Pressione prolungata (con drag-and-release) e tasto destro su Indietro,
  * Avanti e Livello Superiore per saltare direttamente a qualsiasi nota nella cronologia o nella gerarchia,
  * con riquadro di anteprima adattivo (250x200px o esteso fino a 320px quando c'è ampio spazio a sinistra del menu) fedele all'editor dell'ultima schermata visualizzata.
+ * Deduplicazione delle note nel menu a tendina di cronologia (openNavHistoryMenu) con piccolo segnaposto a lineetta per i doppioni omessi, mantenendo lineare lo stack Indietro/Avanti.
  * Preservazione dello storico Undo/Redo della nota corrente in LRU al ritorno alla Dashboard (goHome) e tutela di _lastScroll durante isSwitchingNote.
  * FEAT LOCAL NOTE SEARCH: Ripristino automatico di AppState.searchCurrentNoteOnly = false e aggiornamento pillole ricerca su goHome() quando nessuna nota resta aperta.
  */
@@ -266,14 +267,32 @@ Object.assign(UI, {
 
     openNavHistoryMenu: (anchorId, direction) => {
         const items = [];
+        const seenIds = new Set();
+        let visibleCount = 0;
+        let pendingDuplicateGap = false;
+        const dupPlaceholderHtml = `<div style="height:2px; width:14px; margin:0 0 0 26px; border-radius:1px; background:var(--text-secondary); opacity:0.4; pointer-events:none;"></div>`;
+
         let idx = UI._navHistoryIndex + direction;
-        while (idx >= 0 && idx < UI._navHistory.length && items.length < 15) {
+        while (idx >= 0 && idx < UI._navHistory.length && visibleCount < 15) {
             const targetIdx = idx;
             const entry = UI._navHistory[targetIdx];
             const id = UI._getNavHistoryId(entry);
             const chapter = UI._getNavHistoryChapter(entry);
             const note = id !== null ? Store.getNote(id) : null;
             if (id === null || (note && !note.deletedAt)) {
+                const dedupKey = id === null ? '__HOME__' : id;
+                if (seenIds.has(dedupKey)) {
+                    pendingDuplicateGap = true;
+                    idx += direction;
+                    continue;
+                }
+                seenIds.add(dedupKey);
+
+                if (pendingDuplicateGap && items.length > 0) {
+                    items.push({ type: 'custom', html: dupPlaceholderHtml });
+                }
+                pendingDuplicateGap = false;
+
                 const rawTitle = id === null ? I18n.t('home_dashboard.title') : (note.title || I18n.t('editor.untitled'));
                 const label = rawTitle.length > 45 ? rawTitle.slice(0, 42) + '...' : rawTitle;
                 const icon = id === null ? (Icons.book || Icons.file) : (note.isRecordNote ? Icons.recordPage : Icons.file);
@@ -295,8 +314,12 @@ Object.assign(UI, {
                     },
                     onClick: () => UI.jumpToNavHistoryIndex(targetIdx)
                 });
+                visibleCount++;
             }
             idx += direction;
+        }
+        if (pendingDuplicateGap && items.length > 0) {
+            items.push({ type: 'custom', html: dupPlaceholderHtml });
         }
         if (items.length > 0 && typeof UI.Menu !== 'undefined') {
             UI.Menu.buildContextMenu(anchorId, items);

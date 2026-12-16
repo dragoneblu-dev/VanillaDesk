@@ -156,7 +156,7 @@ const TemplateManager = {
                         <div style="display:flex; justify-content:space-between; align-items:flex-start;">
                             <div style="font-weight:bold; color:var(--accent-color); font-size:1.1rem;">${safeTitle}</div>
                             <div style="display:flex; gap:5px;">
-                                <button class="btn" style="padding:4px 8px; font-size:0.8rem; background:rgba(37, 99, 235, 0.1); color:var(--accent-color); border-color:var(--accent-color);" onclick="TemplateManager.previewTemplate('${tpl.id}')" title="Anteprima">
+                                <button class="btn" style="padding:4px 8px; font-size:0.8rem; background:var(--accent-soft-bg); color:var(--accent-color); border-color:var(--accent-color);" onclick="TemplateManager.previewTemplate('${tpl.id}')" title="Anteprima">
                                     <span style="margin-right:4px; display:inline-flex; align-items:center;">${Icons.search}</span> ${I18n.t('templates.preview_title', { title: '' }).replace(': ', '')}
                                 </button>
                                 <button class="adv-icon-btn danger" style="padding:4px 8px; background:rgba(239,68,68,0.1);" onclick="TemplateManager.deleteTemplate('${tpl.id}')" title="${I18n.t('common.delete')}">${Icons.trash}</button>

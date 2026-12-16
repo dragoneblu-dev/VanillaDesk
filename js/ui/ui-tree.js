@@ -12,7 +12,7 @@
  * - Matching delle proprietà della pagina delegato al motore centrale AppState.matchesPropertyFilters.
  * - Pillola estesa in sovraimpressione per titoli e capitoli (TOC) troncati nella sidebar, con ritrazione immediata
  *   al passaggio sul pulsante '+' o all'uscita dal pannello laterale e allineamento esatto al pixel.
- * - TOC dinamico per capitoli H1, H2, H3 (scrollToHeader) con estrazione pulita _getHeaderCleanText (immune da testi nascosti di segnalibri/note inline),
+ * - TOC dinamico per capitoli H1, H2, H3 (scrollToHeader, con supporto a behavior configurabile 'smooth' | 'instant') con estrazione pulita _getHeaderCleanText (immune da testi nascosti di segnalibri/note inline),
  *   micro-pillole numeriche basate sui blocchi di occorrenza, anteprima interattiva con Hover Bridge su hover (220ms) e soppressione su elemento di atterraggio post-click,
  *   salto diretto all'occorrenza selezionata (jumpToChapterSearchMatch) e colorazione in arancione (var(--shell-bookmark-color, var(--tx-c4))) del simbolo "#" per i capitoli con segnalibro.
  * - Evidenziazione del nodo attivo nella sidebar (highlightTreeNode).
@@ -1353,7 +1353,7 @@ Object.assign(UI, {
         UI.scrollToHeader(anchorText);
     },
 
-    scrollToHeader: (anchorText) => {
+    scrollToHeader: (anchorText, behavior = 'smooth') => {
         const editor = document.getElementById('noteContent');
         if (!editor) return;
         const cleanTarget = (anchorText || '')
@@ -1366,7 +1366,7 @@ Object.assign(UI, {
             : Array.from(editor.querySelectorAll('h1, h2, h3')).filter(h => !h.closest('.adv-widget-shell'));
         for (let h of headers) {
             if (UI._getHeaderCleanText(h) === cleanTarget) {
-                UI.focusAndPulseElement(h);
+                UI.focusAndPulseElement(h, { behavior });
                 break;
             }
         }

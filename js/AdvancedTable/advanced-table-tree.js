@@ -500,7 +500,7 @@ const AdvancedTree = {
             if (sortRule) sortIndicator = sortRule.dir === 1 ? ' ↑' : ' ↓';
 
             const isFiltered = state.filters && state.filters[col.id] && String(state.filters[col.id]).trim() !== '';
-            const thStyleOverrides = isFiltered ? `background: rgba(37, 99, 235, 0.15); color: var(--accent-color); border-bottom: 2px solid var(--accent-color);` : '';
+            const thStyleOverrides = isFiltered ? `background: var(--accent-soft-border); color: var(--accent-color); border-bottom: 2px solid var(--accent-color);` : '';
             const filterIconHtml = isFiltered ? `<span style="opacity:0.5; color:var(--accent-color); margin-left:2px; font-size:0.8rem;">${Icons.filter}</span>` : '';
 
             const safeColName = String(col.name || I18n.t('editor.untitled')).replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');

@@ -31,9 +31,10 @@ Object.assign(UI, {
         }
     },
 
-    openNoteInfoPanel: () => {
-        if (!AppState.currentNoteId) return;
-        const note = Store.getNote(AppState.currentNoteId);
+    openNoteInfoPanel: (targetNoteId = null) => {
+        const noteId = targetNoteId || AppState.currentNoteId;
+        if (!noteId) return;
+        const note = Store.getNote(noteId);
         if (!note) return;
 
         const safeTitle = (note.title || I18n.t('editor.untitled')).replace(/</g, '&lt;');
@@ -380,7 +381,7 @@ Object.assign(UI, {
             const hintDesc = I18n.t('notes_info.sys_db_empty_hint_desc');
 
             shadowViewsHtml = `
-                <div style="background:rgba(37, 99, 235, 0.04); border:1px dashed rgba(37, 99, 235, 0.3); border-radius:8px; padding:12px 14px;">
+                <div style="background:var(--accent-soft-bg); border:1px dashed var(--accent-soft-border); border-radius:8px; padding:12px 14px;">
                     <div style="display:flex; align-items:center; gap:6px; color:var(--accent-color); font-weight:bold; font-size:0.85rem; margin-bottom:5px;">
                         <span>💡</span> <span>${hintTitle}</span>
                     </div>

@@ -657,7 +657,7 @@ const AdvancedBoard = {
     onDragOver: (e) => {
         e.preventDefault();
         const target = e.currentTarget;
-        target.style.backgroundColor = 'rgba(37, 99, 235, 0.05)';
+        target.style.backgroundColor = 'var(--accent-soft-bg)';
     },
 
     onDragLeave: (e) => {

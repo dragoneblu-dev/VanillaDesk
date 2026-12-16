@@ -195,7 +195,7 @@ Object.assign(UI, {
                         </p>
                         
                         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 15px;">
-                            <div style="background: rgba(37, 99, 235, 0.05); border: 1px solid rgba(37, 99, 235, 0.2); border-radius: 6px; padding: 10px;">
+                            <div style="background: var(--accent-soft-bg); border: 1px solid var(--accent-soft-border); border-radius: 6px; padding: 10px;">
                                 <div style="font-size: 0.75rem; font-weight: bold; color: var(--accent-color); text-transform: uppercase;">${I18n.t('conflict.disk_version')}:</div>
                                 <div style="font-size: 0.85rem; margin-top: 4px; font-weight: 500;">${I18n.t('conflict.saved_at', { date: diskDateStr })}</div>
                             </div>

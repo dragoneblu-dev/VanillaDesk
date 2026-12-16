@@ -277,7 +277,7 @@ Object.assign(AdvancedTable, {
             Object.keys(sf.filters).forEach(k => { if(sf.filters[k].trim()) cleanSaved[k] = sf.filters[k].trim();});
             
             const isActive = JSON.stringify(currentFilters) === JSON.stringify(cleanSaved) && Object.keys(cleanSaved).length > 0;
-            const activeStyle = isActive ? 'border-color: var(--accent-color); background: rgba(37, 99, 235, 0.05);' : 'border-color: var(--border-color); background: var(--bg-color);';
+            const activeStyle = isActive ? 'border-color: var(--accent-color); background: var(--accent-soft-bg);' : 'border-color: var(--border-color); background: var(--bg-color);';
             const titleWeight = isActive ? 'font-weight:bold; color:var(--accent-color);' : 'color:var(--text-primary);';
 
             html += `   <div style="display:flex; align-items:center; justify-content:space-between; border: 1px solid var(--border-color); border-radius: 6px; padding: 4px 6px 4px 10px; cursor:pointer; transition: all 0.2s ease; ${activeStyle}"

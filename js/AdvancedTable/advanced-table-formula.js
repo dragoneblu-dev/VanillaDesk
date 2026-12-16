@@ -228,7 +228,7 @@ Object.assign(AdvancedTable, {
                     <span id="advFormulaStatusText" style="color:var(--text-secondary); font-family:monospace; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${I18n.t('formula_editor.waiting')}</span>
                 </div>
 
-                <div style="background: rgba(37, 99, 235, 0.05); padding: 8px 12px; border-radius: 4px; border: 1px solid rgba(37, 99, 235, 0.2); font-size: 0.8rem; display:flex; align-items:center; gap:8px;">
+                <div style="background: var(--accent-soft-bg); padding: 8px 12px; border-radius: 4px; border: 1px solid var(--accent-soft-border); font-size: 0.8rem; display:flex; align-items:center; gap:8px;">
                     <span style="flex:1; color:var(--text-secondary);">${I18n.t('formula_editor.ai_helper_desc')}</span>
                     <button id="btnCopyAIPrompt" class="btn" style="padding: 4px 8px; font-size: 0.75rem;" onclick="AdvancedTable.copyAIPrompt('${tableId}')" title="${I18n.t('formula_editor.copy_prompt_title')}"><span style="display:inline-flex; align-items:center; gap:5px;">${Icons.clipboard} ${I18n.t('formula_editor.copy_prompt')}</span></button>
                 </div>

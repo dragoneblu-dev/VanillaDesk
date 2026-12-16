@@ -305,7 +305,7 @@ Object.assign(AdvancedTable, {
         }
 
         const bodyHTML = `
-            <div style="background: rgba(37, 99, 235, 0.05); padding: 10px; border-radius: 6px; margin-bottom: 15px; font-size: 0.8rem; border: 1px solid rgba(37, 99, 235, 0.2);">
+            <div style="background: var(--accent-soft-bg); padding: 10px; border-radius: 6px; margin-bottom: 15px; font-size: 0.8rem; border: 1px solid var(--accent-soft-border);">
                 ${I18n.t('adv_actions.rollup_banner_info')}
             </div>
             <label style="font-size:0.8rem; color:var(--text-secondary); font-weight:bold; display:block; margin-bottom:5px;">${I18n.t('adv_actions.rollup_rel_col_label')}</label>
@@ -524,7 +524,7 @@ Object.assign(AdvancedTable, {
                 <div>
                     ${Icons.link} ${I18n.t('adv_actions.connected_to')} <b style="color:var(--accent-color); cursor:pointer;" onclick="UI.closeDrawer(); setTimeout(() => UI.jumpToWidget('${targetDbId}'), 150)" title="${I18n.t('adv_actions.go_to_source_db')}">${UI.escapeHTML(targetTabName)}</b> ➔ ${I18n.t('adv_actions.field_label')} <b>${UI.escapeHTML(targetColName)}</b>
                 </div>
-                <span style="font-size:0.72rem; font-weight:600; padding:2px 8px; border-radius:10px; background:${isSingle ? 'rgba(234, 179, 8, 0.12)' : 'rgba(37, 99, 235, 0.08)'}; color:${isSingle ? '#b45309' : 'var(--accent-color)'}; border:1px solid ${isSingle ? 'rgba(234, 179, 8, 0.3)' : 'rgba(37, 99, 235, 0.2)'};">
+                <span style="font-size:0.72rem; font-weight:600; padding:2px 8px; border-radius:10px; background:${isSingle ? 'rgba(234, 179, 8, 0.12)' : 'var(--accent-soft-bg)'}; color:${isSingle ? '#b45309' : 'var(--accent-color)'}; border:1px solid ${isSingle ? 'rgba(234, 179, 8, 0.3)' : 'var(--accent-soft-border)'};">
                     ${modeBadgeLabel}
                 </span>
             </div>
@@ -1154,15 +1154,15 @@ Object.assign(AdvancedTable, {
 
             html += `
                 <div class="link-modal-item quick-create-item" 
-                     style="border: 1px dashed var(--accent-color); background: rgba(37, 99, 235, 0.08); margin-bottom: 6px; font-weight: bold; color: var(--accent-color); display: flex; align-items: center; justify-content: space-between; height: 38px; padding: 0 10px; cursor: pointer; border-radius: 4px; transition: background 0.15s ease;"
-                     onmouseenter="this.style.background='rgba(37, 99, 235, 0.15)'"
-                     onmouseleave="this.style.background='rgba(37, 99, 235, 0.08)'"
+                     style="border: 1px dashed var(--accent-color); background: var(--accent-soft-bg); margin-bottom: 6px; font-weight: bold; color: var(--accent-color); display: flex; align-items: center; justify-content: space-between; height: 38px; padding: 0 10px; cursor: pointer; border-radius: 4px; transition: background 0.15s ease;"
+                     onmouseenter="this.style.background='var(--accent-soft-border)'"
+                     onmouseleave="this.style.background='var(--accent-soft-bg)'"
                      onclick="AdvancedTable.quickCreateRelationRecord('${escapedFilter}')">
                     <span style="display:flex; align-items:center; gap:6px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
                         <span style="font-size:1.15rem; line-height:1; display:inline-flex;">+</span>
                         <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${quickPrefix} "<b>${safeFilter}</b>" ${quickIn} <i>${safeTabName}</i></span>
                     </span>
-                    <span style="font-size:0.7rem; font-family:monospace; background:rgba(37,99,235,0.15); padding:2px 6px; border-radius:4px; font-weight:600; flex-shrink:0;">${enterHint}</span>
+                    <span style="font-size:0.7rem; font-family:monospace; background:var(--accent-soft-bg); border:1px solid var(--accent-soft-border); padding:2px 6px; border-radius:4px; font-weight:600; flex-shrink:0;">${enterHint}</span>
                 </div>
             `;
         }

@@ -5,8 +5,8 @@
  * Aggiornamento Real-time del contenuto/titolo e Cancellazione sicura nel Cestino.
  * Sincronizzazione atomica del titolo nell'header superiore su due righe (Workspace + Nota attiva).
  * Quando selectNote viene chiamata per la nota già aperta (es. tasto Apri su citazione
- * o link interno in-page, oppure selezione dalla scheda Segnalibri o click su risultato ricerca), non distrugge il DOM ma esegue direttamente lo scroll istantaneo verso l'elemento target
- * garantendo la dis-espansione degli antenati collassati.
+ * o link interno in-page, oppure selezione dalla scheda Segnalibri o click su risultato ricerca), non distrugge il DOM ma esegue direttamente lo scroll verso l'elemento target
+ * garantendo la dis-espansione degli antenati collassati; all'apertura di un'altra nota verso refId o anchorText posiziona invece la vista istantaneamente senza scroll animato dalla cima.
  * Centramento affidabile della prima occorrenza di ricerca all'apertura nota (anche dopo reflow UI e caricamento asincrono immagini), reset scroll in caso di match sul solo titolo, guardia post-await su cambi nota rapidi e tutela di _lastScroll durante isSwitchingNote.
  * Supporto a _pendingGoToBookmarkNoteId per aprire una nota posizionandola subito sul segnalibro dal menu contestuale della sidebar.
  * Controllo mirato tramite regex all'apertura nota (ZWS duplicati o intrappolati tra lettere)
@@ -598,16 +598,24 @@ Object.assign(UI, {
         if (typeof UI.highlightTreeNode !== 'undefined') UI.highlightTreeNode(id);
 
         if (refId) {
-            setTimeout(() => {
+            const scrollInstantToRef = () => {
+                if (AppState.currentNoteId !== id) return;
                 const targetEl = document.getElementById(refId) || document.querySelector(`[id^="${refId}_cited_"]`);
                 if (targetEl && typeof UI.focusAndPulseElement === 'function') {
-                    UI.focusAndPulseElement(targetEl);
+                    UI.focusAndPulseElement(targetEl, { behavior: 'instant' });
                 }
+            };
+            scrollInstantToRef();
+            setTimeout(() => {
+                scrollInstantToRef();
                 setTimeout(() => { AppState.isSwitchingNote = false; UI.updateTOCScrollSpy(); }, 150);
             }, 150);
         } else if (anchorText) {
+            if (typeof UI.scrollToHeader !== 'undefined') UI.scrollToHeader(anchorText, 'instant');
             setTimeout(() => {
-                if (typeof UI.scrollToHeader !== 'undefined') UI.scrollToHeader(anchorText);
+                if (AppState.currentNoteId === id && typeof UI.scrollToHeader !== 'undefined') {
+                    UI.scrollToHeader(anchorText, 'instant');
+                }
                 setTimeout(() => { AppState.isSwitchingNote = false; UI.updateTOCScrollSpy(); }, 100);
             }, 150);
         } else if (UI._pendingGoToBookmarkNoteId === id) {

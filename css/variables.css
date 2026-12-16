@@ -11,7 +11,7 @@
     --accent-color-tx: #FFFFFF;
     --accent-hover: #509900;
     --border-color: #dcdde1;
-    --item-hover: #efe9e0; /*edf3d0 f9fafb;*/
+    --item-hover: #efebe0; /*edf3d0 f9fafb;*/
     --item-active: #f2e9d1; /*eff6ff;*/
     --marked-bg: #fffbeb;
     --marked-border: #44a400;/*fbbf24*/
@@ -70,6 +70,12 @@
     --chart-vibrant-1: #FF0055; --chart-vibrant-2: #00FF99; --chart-vibrant-3: #FF9900; --chart-vibrant-4: #00CCFF; --chart-vibrant-5: #9900FF; --chart-vibrant-6: #FFCC00;
     --chart-ocean-1: #0369A1; --chart-ocean-2: #0EA5E9; --chart-ocean-3: #38BDF8; --chart-ocean-4: #0D9488; --chart-ocean-5: #2DD4BF; --chart-ocean-6: #14B8A6;
     --chart-sunset-1: #B91C1C; --chart-sunset-2: #E11D48; --chart-sunset-3: #F43F5E; --chart-sunset-4: #EA580C; --chart-sunset-5: #F97316; --chart-sunset-6: #FB923C;*/
+
+    /* Tinta tenue per sfondi di banner, box guida, callout e stati hover leggeri */
+    --accent-soft-bg: color-mix(in srgb, var(--accent-color) 7%, transparent);
+
+    /* Tinta media per bordi dei box informativi, badge, barre e stati attivi */
+    --accent-soft-border: color-mix(in srgb, var(--accent-color) 25%, transparent);
 }
 
 [data-theme="white"] {
@@ -91,6 +97,9 @@
     --tooltip-bg: #f7f5d2; /*f6f3e6*/
     --tooltip-text: #000000;
     --tooltip-text-secondary: #595545;
+    
+    --accent-soft-bg: color-mix(in srgb, var(--accent-color) 7%, transparent);
+    --accent-soft-border: color-mix(in srgb, var(--accent-color) 25%, transparent);
 }
 
 [data-theme="orange"] {
@@ -105,8 +114,8 @@
     --accent-color-tx: #ffffff;
     --accent-hover: #dc5300;
     --border-color: #ecdbc7;
-    --item-hover: #f1f3f5;
-    --item-active: #fff7ed;
+    --item-hover: #fcecdd;
+    --item-active: #fef2e4;
     --code-bg: #f4f4f5;
     --code-text: #1f2937;
     --block-citations-bg: rgba(194, 65, 12, 0.05);
@@ -139,6 +148,9 @@
     --shell-danger-color: #fee2e2;
     --shell-idb-color: #e0f2fe;
     --shell-idb-bg: rgba(255, 255, 255, 0.18);
+    
+    --accent-soft-bg: color-mix(in srgb, var(--accent-color) 7%, transparent);
+    --accent-soft-border: color-mix(in srgb, var(--accent-color) 25%, transparent);
 }
 
 [data-theme="dark"] {
@@ -201,6 +213,9 @@
     --tx-c10: #ff5144;
 
     --col_memBro: #52a9ff;
+    
+    --accent-soft-bg: color-mix(in srgb, var(--accent-color) 7%, transparent);
+    --accent-soft-border: color-mix(in srgb, var(--accent-color) 25%, transparent);
 }
 
 [data-theme="notion-dark"] {
@@ -263,6 +278,9 @@
     --tx-c10: #ff5151;
 
     --col_memBro: #52a9ff;
+    
+    --accent-soft-bg: color-mix(in srgb, var(--accent-color) 7%, transparent);
+    --accent-soft-border: color-mix(in srgb, var(--accent-color) 25%, transparent);
 }
 
 [data-theme="pastel"] {
@@ -276,7 +294,7 @@
     --accent-hover: #2078a6;
     --border-color: #d1d6dd;
     --item-hover: #E2E8F0;
-    --item-active: #B2F5EA;
+    --item-active:#d0f4ee;
     --marked-bg: #FEFCBF;
     --marked-border: #00ca6c; /*dbbb00;*/
     --danger-color: #FC7171;
@@ -311,4 +329,7 @@
     --tx-c10: #ce1711;
     
     --col_memBro: #52a9ff;
+    
+    --accent-soft-bg: color-mix(in srgb, var(--accent-color) 7%, transparent);
+    --accent-soft-border: color-mix(in srgb, var(--accent-color) 25%, transparent);
 }

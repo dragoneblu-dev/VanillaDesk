@@ -703,7 +703,7 @@ Object.assign(AdvancedTimeline, {
 
                 const topPx = 60 + (r._lane * rowHeight) + 5;
 
-                const { barColor, barBg } = AdvancedTable.resolveSelectBarColors(state, selectCol, r, 'var(--accent-color)', 'rgba(37, 99, 235, 0.25)');
+                const { barColor, barBg } = AdvancedTable.resolveSelectBarColors(state, selectCol, r, 'var(--accent-color)', 'var(--accent-soft-border)');
                 const textCol = 'var(--text-primary)';
 
                 let barStyleOverrides = `border:1px solid ${barColor}; background:${barBg};`;

@@ -1007,9 +1007,9 @@ const AdvancedCalendar = {
                     if (eventCount > 0) dayClasses += ' has-events';
 
                     let heatmapBg = '';
-                    if (eventCount > 6) heatmapBg = 'style="background:rgba(37, 99, 235, 0.3);"';
-                    else if (eventCount > 3) heatmapBg = 'style="background:rgba(37, 99, 235, 0.2);"';
-                    else if (eventCount > 0) heatmapBg = 'style="background:rgba(37, 99, 235, 0.1);"';
+                    if (eventCount > 6) heatmapBg = 'style="background:color-mix(in srgb, var(--accent-color) 30%, transparent);"';
+                    else if (eventCount > 3) heatmapBg = 'style="background:color-mix(in srgb, var(--accent-color) 20%, transparent);"';
+                    else if (eventCount > 0) heatmapBg = 'style="background:color-mix(in srgb, var(--accent-color) 10%, transparent);"';
 
                     const clickEvent = eventCount > 0 ? `onclick="AdvancedCalendar.expandDayView(event, '${tableId}', ${currentGridDate})"` : '';
 
@@ -1100,7 +1100,7 @@ const AdvancedCalendar = {
             }
             tVal = String(tVal).replace(/</g, '&lt;').replace(/>/g, '&gt;');
             
-            const { barColor, barBg } = AdvancedTable.resolveSelectBarColors(state, selectCol, r, 'var(--accent-color)', 'rgba(37, 99, 235, 0.15)');
+            const { barColor, barBg } = AdvancedTable.resolveSelectBarColors(state, selectCol, r, 'var(--accent-color)', 'var(--accent-soft-border)');
             const textCol = 'var(--text-primary)';
             const boxStyle = r._isIncompleteDate
                 ? `background-color:${barBg}; background-image:repeating-linear-gradient(-45deg, transparent, transparent 5px, rgba(128,128,128,0.14) 5px, rgba(128,128,128,0.14) 10px); border:1.5px dashed ${barColor};`

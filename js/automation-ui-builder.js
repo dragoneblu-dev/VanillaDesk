@@ -202,7 +202,7 @@ const AutomationUIBuilder = {
                 if (hasFormula) {
                     const btnAiId = `btnCopyAutoAIPrompt_${allowThisRow ? 'colbtn_' : ''}${blk.id}`;
                     aiHelper = `
-                    <div style="background: rgba(37, 99, 235, 0.05); padding: 10px 12px; border-radius: 6px; border: 1px solid rgba(37, 99, 235, 0.2); margin-bottom: 10px; font-size: 0.8rem; display:flex; align-items:center; gap:10px;">
+                    <div style="background: var(--accent-soft-bg); padding: 10px 12px; border-radius: 6px; border: 1px solid var(--accent-soft-border); margin-bottom: 10px; font-size: 0.8rem; display:flex; align-items:center; gap:10px;">
                         <span style="display:inline-flex; color:var(--accent-color);">${Icons.formula}</span>
                         <div style="flex:1; color:var(--text-secondary);">
                             <b>Modo Formula attivo.</b> Le variabili:<br>
@@ -325,7 +325,7 @@ const AutomationUIBuilder = {
                 if (hasFormula) {
                     const btnAiId = `btnCopyAutoAIPrompt_${allowThisRow ? 'colbtn_' : ''}${blk.id}`;
                     aiHelper = `
-                    <div style="background: rgba(37, 99, 235, 0.05); padding: 10px 12px; border-radius: 6px; border: 1px solid rgba(37, 99, 235, 0.2); margin-bottom: 10px; font-size: 0.8rem; display:flex; align-items:center; gap:10px;">
+                    <div style="background: var(--accent-soft-bg); padding: 10px 12px; border-radius: 6px; border: 1px solid var(--accent-soft-border); margin-bottom: 10px; font-size: 0.8rem; display:flex; align-items:center; gap:10px;">
                         <span style="display:inline-flex; color:var(--accent-color);">${Icons.formula}</span>
                         <div style="flex:1; color:var(--text-secondary);">
                             <b>Modo Formula attivo.</b> Le variabili:<br>

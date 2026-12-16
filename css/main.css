@@ -3,6 +3,7 @@
  * Supporto alle variabili dedicate --shell-* (con fallback alle variabili standard) per personalizzare indipendentemente barra superiore e barra laterale.
  * Rimossa l'opacità forzata 0.7 da .node-title svg e .tree-title-pill-portal svg per preservare il pieno contrasto dei colori caratteristici in sidebar.
  * Ripristinata opacity: 1 su .toc-node:hover (e .toc-icon) per garantire piena leggibilità anche sui sottotitoli H2/H3 non troncati.
+ * Limitato l'uso delle variabili --shell-* per .node-content, .toggle-btn e .children-block-inner al solo #sidebar per preservare il contrasto nel Drawer/DocumentBrowser.
  */
 
 /* --- INTEGRAZIONE FONT CUSTOM LOCALE --- */
@@ -724,18 +725,32 @@ aside.collapsed {
     user-select: none;
     border: 1px solid transparent;
     position: relative;
-    color: var(--shell-text, var(--text-primary));
+    color: var(--text-primary);
 }
 
 .node-content:hover,
 .node-content.search-preview-anchor {
-    background: var(--shell-hover, var(--item-hover));
+    background: var(--item-hover);
 }
 
 .node-content.active {
+    background: var(--item-active);
+    color: var(--accent-color);
+    font-weight: 500;
+}
+
+#sidebar .node-content {
+    color: var(--shell-text, var(--text-primary));
+}
+
+#sidebar .node-content:hover,
+#sidebar .node-content.search-preview-anchor {
+    background: var(--shell-hover, var(--item-hover));
+}
+
+#sidebar .node-content.active {
     background: var(--shell-active-bg, var(--item-active));
     color: var(--shell-active-text, var(--accent-color));
-    font-weight: 500;
 }
 
 .node-content.marked {
@@ -792,14 +807,22 @@ aside.collapsed {
     justify-content: center;
     align-items: center;
     margin-right: 4px;
-    color: var(--shell-text-secondary, var(--text-secondary));
+    color: var(--text-secondary);
     cursor: pointer;
     transition: transform 0.2s;
 }
 
 .toggle-btn:hover {
-    background: var(--shell-hover, rgba(0, 0, 0, 0.05));
+    background: rgba(0, 0, 0, 0.05);
     border-radius: 2px;
+}
+
+#sidebar .toggle-btn {
+    color: var(--shell-text-secondary, var(--text-secondary));
+}
+
+#sidebar .toggle-btn:hover {
+    background: var(--shell-hover, rgba(0, 0, 0, 0.05));
 }
 
 .toggle-btn.expanded svg {
@@ -893,8 +916,12 @@ aside.collapsed {
 .children-block-inner {
     overflow: hidden;
     padding-left: 4px;
-    border-left: 1px solid var(--shell-border, var(--border-color));
+    border-left: 1px solid var(--border-color);
     margin-left: 18px;
+}
+
+#sidebar .children-block-inner {
+    border-left-color: var(--shell-border, var(--border-color));
 }
 
 /* Quando sono visibili 8 o più livelli, restringe il rientro di tutti i rami dell'albero a 14px */

@@ -145,7 +145,7 @@ Object.assign(ExportManager, {
                 .tag-hash {
                     color: var(--accent-color, #2563eb);
                     font-weight: 500;
-                    background: rgba(37, 99, 235, 0.08);
+                    background: var(--accent-soft-bg);
                     padding: 1px 5px;
                     border-radius: 4px;
                 }

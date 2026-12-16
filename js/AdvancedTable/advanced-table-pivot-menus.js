@@ -170,7 +170,7 @@ const AdvancedPivotMenus = {
         document.querySelectorAll('.chart-type-card').forEach(card => {
             if (card.dataset.type === type) {
                 card.style.borderColor = 'var(--accent-color)';
-                card.style.backgroundColor = 'rgba(37, 99, 235, 0.05)';
+                card.style.backgroundColor = 'var(--accent-soft-bg)';
                 const icon = card.querySelector('.chart-type-icon');
                 if (icon) icon.style.color = 'var(--accent-color)';
             } else {
@@ -189,7 +189,7 @@ const AdvancedPivotMenus = {
         document.querySelectorAll('.' + groupClass).forEach(card => {
             if (card.dataset.value === val) {
                 card.style.borderColor = 'var(--accent-color)';
-                card.style.backgroundColor = 'rgba(37, 99, 235, 0.08)';
+                card.style.backgroundColor = 'var(--accent-soft-bg)';
                 card.style.color = 'var(--accent-color)';
             } else {
                 card.style.borderColor = 'var(--border-color)';
@@ -205,7 +205,7 @@ const AdvancedPivotMenus = {
         document.querySelectorAll('.palette-card').forEach(card => {
             if (card.dataset.palette === paletteKey) {
                 card.style.borderColor = 'var(--accent-color)';
-                card.style.backgroundColor = 'rgba(37, 99, 235, 0.08)';
+                card.style.backgroundColor = 'var(--accent-soft-bg)';
                 card.style.boxShadow = '0 0 0 1px var(--accent-color)';
             } else {
                 card.style.borderColor = 'var(--border-color)';
@@ -500,7 +500,7 @@ const AdvancedPivotMenus = {
             html += `
                 <div class="${groupClass}" data-value="${opt.value}" data-tooltip="${safeTooltip}"
                      onclick="AdvancedPivotMenus.selectChartOptionCard('${inputId}', '${groupClass}', '${opt.value}')"
-                     style="width:36px; height:32px; border:1px solid ${isActive ? 'var(--accent-color)' : 'var(--border-color)'}; border-radius:6px; display:flex; align-items:center; justify-content:center; cursor:pointer; transition:all 0.15s ease; background:${isActive ? 'rgba(37, 99, 235, 0.08)' : 'var(--bg-color)'}; color:${isActive ? 'var(--accent-color)' : 'var(--text-secondary)'};">
+                     style="width:36px; height:32px; border:1px solid ${isActive ? 'var(--accent-color)' : 'var(--border-color)'}; border-radius:6px; display:flex; align-items:center; justify-content:center; cursor:pointer; transition:all 0.15s ease; background:${isActive ? 'var(--accent-soft-bg)' : 'var(--bg-color)'}; color:${isActive ? 'var(--accent-color)' : 'var(--text-secondary)'};">
                     ${opt.svg}
                 </div>
             `;
@@ -825,7 +825,7 @@ const AdvancedPivotMenus = {
                     </div>
                     ` : ''}
 
-                    <div style="background: rgba(37, 99, 235, 0.05); padding: 15px; border-radius:6px; margin-bottom:15px; border: 1px solid rgba(37, 99, 235, 0.2);">
+                    <div style="background: var(--accent-soft-bg); padding: 15px; border-radius:6px; margin-bottom:15px; border: 1px solid var(--accent-soft-border);">
                         <label style="font-size:0.8rem; font-weight:bold; color:var(--accent-color); display:flex; align-items:center; gap:5px;"><span style="display:inline-flex;">${Icons.folder}</span> ${I18n.t('adv_pivot_menu.group_by_axis')}</label>
                         <div style="display:flex; gap:5px; margin-top:5px; margin-bottom:10px;">
                             <select id="pivotGroupSelect" class="modern-input" style="flex:1; margin:0;"></select>
@@ -882,7 +882,7 @@ const AdvancedPivotMenus = {
                         </div>
 
                         <!-- OPZIONI SERIE TEMPORALI (Visibili automaticamente se il 1° gruppo è una Data) -->
-                        <div id="pivotTimeSeriesOptions" style="display:none; flex-direction:column; gap:10px; background:rgba(37, 99, 235, 0.04); border:1px solid rgba(37, 99, 235, 0.2); border-radius:6px; padding:12px; margin-bottom:16px;">
+                        <div id="pivotTimeSeriesOptions" style="display:none; flex-direction:column; gap:10px; background:var(--accent-soft-bg); border:1px solid var(--accent-soft-border); border-radius:6px; padding:12px; margin-bottom:16px;">
                             <div style="font-size:0.75rem; font-weight:bold; color:var(--accent-color); text-transform:uppercase; letter-spacing:0.4px; display:flex; align-items:center; gap:6px;">
                                 <span>${Icons.time}</span> <span>${I18n.t('adv_pivot_menu.time_axis_section')}</span>
                             </div>

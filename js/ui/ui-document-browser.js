@@ -264,10 +264,11 @@ UI.DocumentBrowser = {
             }
         }
 
-        const processNoteTree = (note, parentItemId) => {
+        const processNoteTree = (note, parentItemId, isDbBranch = false) => {
             if (processedNotes.has(note.id)) return;
             processedNotes.add(note.id);
 
+            const isDbBranchNode = Boolean(note.isRecordNote || isDbBranch);
             const noteItemId = 'docb_' + note.id;
             UI.DocumentBrowser.allItems.push({
                 id: noteItemId,
@@ -276,8 +277,8 @@ UI.DocumentBrowser = {
                 refId: null,
                 refType: 'note',
                 title: note.title || I18n.t('editor.untitled'),
-                icon: note.isRecordNote ? Icons.recordPage : Icons.file,
-                color: note.isRecordNote ? 'var(--record-color, #10b981)' : 'var(--text-primary)'
+                icon: isDbBranchNode ? Icons.recordPage : Icons.file,
+                color: isDbBranchNode ? 'var(--record-color, #10b981)' : 'var(--text-primary)'
             });
 
             let domModifiedLocally = false;
@@ -382,7 +383,7 @@ UI.DocumentBrowser = {
 
                     if (el.classList.contains('adv-table-wrapper') || el.getAttribute('data-widget-type') === 'database') {
                         const recordNotes = AppState.notes.filter(n => !n.deletedAt && n.isRecordNote && n.linkedTableId === elId);
-                        recordNotes.forEach(rn => processNoteTree(rn, myItemId));
+                        recordNotes.forEach(rn => processNoteTree(rn, myItemId, true));
                     }
                 });
 
@@ -398,7 +399,7 @@ UI.DocumentBrowser = {
             }
 
             const standardChildren = AppState.notes.filter(n => !n.deletedAt && n.parentId === note.id && !n.isRecordNote);
-            standardChildren.forEach(child => processNoteTree(child, noteItemId));
+            standardChildren.forEach(child => processNoteTree(child, noteItemId, isDbBranchNode));
         };
 
         const roots = AppState.notes.filter(n => !n.deletedAt && !n.parentId && !n.isRecordNote);
@@ -539,13 +540,13 @@ UI.DocumentBrowser = {
                 createOptionEl.className = 'node-wrapper';
                 createOptionEl.style.marginBottom = '8px';
                 createOptionEl.innerHTML = `
-                    <div class="node-content" style="border: 1px dashed var(--accent-color); background: rgba(37, 99, 235, 0.08); padding: 8px 10px; border-radius: 6px; cursor: pointer; display: flex; align-items: center; gap: 8px;">
+                    <div class="node-content" style="border: 1px dashed var(--accent-color); background: var(--accent-soft-bg); padding: 8px 10px; border-radius: 6px; cursor: pointer; display: flex; align-items: center; gap: 8px;">
                         <span style="display:inline-flex; color:var(--accent-color); font-weight:bold; font-size:1.1rem;">+</span>
                         <div style="flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:0.85rem;">
                             ${I18n.t('doc_browser.create_note_title', { title: UI.escapeHTML(query) })}
                             <span style="font-size:0.75rem; color:var(--text-secondary); display:block;">${hierarchyNotice}</span>
                         </div>
-                        <span style="font-size:0.7rem; font-family:monospace; background:rgba(37,99,235,0.15); color:var(--accent-color); padding:2px 5px; border-radius:4px; font-weight:bold;">Invio ↵</span>
+                        <span style="font-size:0.7rem; font-family:monospace; background:var(--accent-soft-bg); border:1px solid var(--accent-soft-border); color:var(--accent-color); padding:2px 5px; border-radius:4px; font-weight:bold;">Invio ↵</span>
                     </div>
                 `;
                 createOptionEl.onclick = () => {

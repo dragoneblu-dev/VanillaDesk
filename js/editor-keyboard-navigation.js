@@ -17,6 +17,7 @@
  * Rimozione di 4 spazi con Shift+Tab anche quando gli spazi iniziali si trovano dentro tag inline di formattazione.
  * Esclusione delle tabelle Database (.adv-table) dalla navigazione matriciale delle Tabelle Semplici.
  * FIX COLUMNS FORMAT ESCAPE: Verifica anche media/blocchi successivi in handleFormatEscape prima di uscire, gestisce ArrowDown dall'ultima riga (incluse immagini a offset 0) e sposta tra .col-box in ordine di lettura entrando nel primo nodo editabile (incluse liste).
+ * FIX SNIPPET VERTICAL NAVIGATION: Raycast sui confini del blocco per testo adiacente a snippet multi-riga, filtro nodi non-editabili e rimozione della creazione automatica di <p><br></p> su ArrowDown.
  */
 
 Object.assign(Editor, {
@@ -410,12 +411,17 @@ Object.assign(Editor, {
             return false;
         }
 
+        const isInsideSnippet = !!(parent && parent.closest('.adv-copy-snippet'));
+
         // Si attiva SOLO se il cursore è adiacente o dentro uno snippet copiabile
-        const isNearSnippet = parent.closest('.adv-copy-snippet') || 
+        const isNearSnippet = isInsideSnippet || 
                               (node.nextSibling && node.nextSibling.classList && node.nextSibling.classList.contains('adv-copy-snippet')) || 
                               (node.previousSibling && node.previousSibling.classList && node.previousSibling.classList.contains('adv-copy-snippet'));
 
         if (!isNearSnippet) return false;
+
+        const currentBlock = parent.closest('p, div, li, h1, h2, h3, h4, h5, h6');
+        if (!currentBlock || currentBlock.id === 'noteContent') return false;
 
         e.preventDefault(); 
 
@@ -430,66 +436,60 @@ Object.assign(Editor, {
             span.remove();
         }
 
+        const blockRect = currentBlock.getBoundingClientRect();
         const currentX = caretRect.left;
-        // Spostamento Y: balzo di 20 pixel sopra o sotto
-        const currentY = e.key === 'ArrowDown' ? caretRect.bottom + 20 : caretRect.top - 20;
+        // Se siamo dentro lo snippet, proviamo lo spostamento di ±20px (per righe interne);
+        // se siamo fuori sul testo adiacente, saltiamo oltre il bordo del blocco per evitare rimbalzi sullo stesso <p>
+        const currentY = isInsideSnippet
+            ? (e.key === 'ArrowDown' ? caretRect.bottom + 20 : caretRect.top - 20)
+            : (e.key === 'ArrowDown' ? blockRect.bottom + 8 : blockRect.top - 8);
 
         // 2. RAYCASTING: Identifica l'elemento alle coordinate calcolate
-        let targetNode = null;
-        let targetOffset = 0;
-
-        if (document.caretRangeFromPoint) {
-            // Chrome / Edge / Safari
-            const dropRange = document.caretRangeFromPoint(currentX, currentY);
-            if (dropRange) { 
-                targetNode = dropRange.startContainer; 
-                targetOffset = dropRange.startOffset; 
+        const raycastAt = (x, y) => {
+            if (document.caretRangeFromPoint) {
+                const dropRange = document.caretRangeFromPoint(x, y);
+                if (dropRange) return { node: dropRange.startContainer, offset: dropRange.startOffset };
+            } else if (document.caretPositionFromPoint) {
+                const pos = document.caretPositionFromPoint(x, y);
+                if (pos) return { node: pos.offsetNode, offset: pos.offset };
             }
-        } else if (document.caretPositionFromPoint) {
-            // Firefox
-            const pos = document.caretPositionFromPoint(currentX, currentY);
-            if (pos) { 
-                targetNode = pos.offsetNode; 
-                targetOffset = pos.offset; 
-            }
-        }
+            return null;
+        };
 
         const editor = document.getElementById('noteContent');
+        const isValidHit = (hit) => {
+            if (!hit || !hit.node || !editor.contains(hit.node)) return false;
+            const checkNode = hit.node.nodeType === 3 ? hit.node.parentNode : hit.node;
+            if (!checkNode || checkNode.closest('.adv-widget-shell:not(.adv-inline-shell)')) return false;
+            if (checkNode.closest('.adv-copy-snippet') && !checkNode.closest('.snippet-text')) return false;
+            if (!isInsideSnippet && currentBlock.contains(hit.node)) return false;
+            if (hit.node === range.startContainer && hit.offset === range.startOffset) return false;
+            return true;
+        };
+
+        let hit = raycastAt(currentX, currentY);
+        if (!isValidHit(hit) && isInsideSnippet) {
+            hit = raycastAt(currentX, e.key === 'ArrowDown' ? blockRect.bottom + 8 : blockRect.top - 8);
+        }
 
         // 3. Verifica se abbiamo colpito qualcosa di valido nell'editor
-        if (targetNode && editor.contains(targetNode)) {
-            const checkNode = targetNode.nodeType === 3 ? targetNode.parentNode : targetNode;
-            
-            if (!checkNode.closest('.adv-widget-shell:not(.adv-inline-shell)')) {
-                // Posizionamento sulle coordinate del raycast
-                const newRange = document.createRange();
-                newRange.setStart(targetNode, targetOffset);
-                newRange.collapse(true);
-                sel.removeAllRanges();
-                sel.addRange(newRange);
-                return true;
-            }
+        if (isValidHit(hit)) {
+            const newRange = document.createRange();
+            newRange.setStart(hit.node, hit.offset);
+            newRange.collapse(true);
+            sel.removeAllRanges();
+            sel.addRange(newRange);
+            return true;
         }
 
         // 4. FALLBACK DI SICUREZZA: Navigazione a blocchi
-        const currentBlock = parent.closest('p, div, li, h1, h2, h3, h4, h5, h6');
-        if (!currentBlock || currentBlock.id === 'noteContent') return false;
-
         let targetBlock = null;
         if (e.key === 'ArrowDown') {
             targetBlock = currentBlock.nextElementSibling;
             while (targetBlock && (!Editor.isBlockElement(targetBlock) || targetBlock.classList.contains('adv-widget-shell'))) {
                 targetBlock = targetBlock.nextElementSibling;
             }
-            
-            // Se non c'è un blocco sotto, creiamo un nuovo paragrafo per permettere l'uscita
-            if (!targetBlock) {
-                targetBlock = document.createElement('p');
-                targetBlock.innerHTML = '<br>';
-                currentBlock.parentNode.insertBefore(targetBlock, currentBlock.nextSibling);
-            }
-        } 
-        else if (e.key === 'ArrowUp') {
+        } else if (e.key === 'ArrowUp') {
             targetBlock = currentBlock.previousElementSibling;
             while (targetBlock && (!Editor.isBlockElement(targetBlock) || targetBlock.classList.contains('adv-widget-shell'))) {
                 targetBlock = targetBlock.previousElementSibling;
