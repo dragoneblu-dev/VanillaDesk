@@ -9,10 +9,12 @@
  * con scroll condizionale solo se il record risultasse fuori dall'area visibile (stili in css/advanced-table.css).
  * HISTORY & HIERARCHY CONTEXT MENU: Pressione prolungata (con drag-and-release) e tasto destro su Indietro,
  * Avanti e Livello Superiore per saltare direttamente a qualsiasi nota nella cronologia o nella gerarchia,
- * con riquadro di anteprima adattivo (250x200px o esteso fino a 320px quando c'è ampio spazio a sinistra del menu) fedele all'editor dell'ultima schermata visualizzata.
+ * con riquadro di anteprima adattivo (250x200px o esteso fino a 320px quando c'è ampio spazio a sinistra del menu) fedele all'editor dell'ultima schermata visualizzata,
+ * espandibile al doppio (2x) su hover quando lo spazio lo consente, scorrevole con la rotella e cliccabile per confermare l'apertura della nota.
  * Deduplicazione delle note nel menu a tendina di cronologia (openNavHistoryMenu) con piccolo segnaposto a lineetta per i doppioni omessi, mantenendo lineare lo stack Indietro/Avanti.
  * Preservazione dello storico Undo/Redo della nota corrente in LRU al ritorno alla Dashboard (goHome) e tutela di _lastScroll durante isSwitchingNote.
  * FEAT LOCAL NOTE SEARCH: Ripristino automatico di AppState.searchCurrentNoteOnly = false e aggiornamento pillole ricerca su goHome() quando nessuna nota resta aperta.
+ * FIX HISTORY CHAPTER RESTORE: Fallback su entry.chapter in navHistoryBack, navHistoryForward e jumpToNavHistoryIndex quando note._lastScroll non è valorizzato, allineando l'apertura alla posizione mostrata dall'anteprima.
  */
 
 Object.assign(UI, {
@@ -21,6 +23,7 @@ Object.assign(UI, {
     _navHistoryIndex: -1,
     _lastLeavingRecord: null,
     _navPreviewTimer: null,
+    _navPreviewHideTimer: null,
 
     _getNavHistoryId: (entry) => (entry && typeof entry === 'object') ? entry.id : entry,
     _getNavHistoryChapter: (entry) => (entry && typeof entry === 'object') ? (entry.chapter || null) : null,
@@ -134,23 +137,84 @@ Object.assign(UI, {
         const entry = UI._navHistory[targetIdx];
         const targetId = UI._getNavHistoryId(entry);
         if (targetId === null) UI.goHome(true);
-        else UI.selectNote(targetId, null, null, false, true);
+        else {
+            const note = Store.getNote(targetId);
+            const chapter = UI._getNavHistoryChapter(entry);
+            const useChapter = (chapter && (!note || !note._lastScroll)) ? chapter : null;
+            UI.selectNote(targetId, useChapter, null, false, true);
+        }
+    },
+
+    _cancelHideNavHistoryPreview: () => {
+        clearTimeout(UI._navPreviewHideTimer);
+        UI._navPreviewHideTimer = null;
+    },
+
+    _scheduleHideNavHistoryPreview: (delay = 220) => {
+        clearTimeout(UI._navPreviewHideTimer);
+        UI._navPreviewHideTimer = setTimeout(() => {
+            UI._navPreviewHideTimer = null;
+            const box = document.getElementById('navHistoryPreviewBox');
+            if (box && box.matches(':hover')) return;
+            const hoveredMenu = document.querySelector('.adv-dropdown:hover');
+            if (hoveredMenu && hoveredMenu.querySelector('.adv-menu-item:hover')) return;
+            UI.hideNavHistoryPreview();
+        }, delay);
     },
 
     hideNavHistoryPreview: () => {
         clearTimeout(UI._navPreviewTimer);
         UI._navPreviewTimer = null;
+        UI._cancelHideNavHistoryPreview();
         const box = document.getElementById('navHistoryPreviewBox');
         if (box) {
             if (typeof AdvancedTableCharts !== 'undefined' && typeof AdvancedTableCharts._clearInstances === 'function') {
                 box.querySelectorAll('[id*="_cited_"]').forEach(el => AdvancedTableCharts._clearInstances(el.id));
             }
+            box._previewCtx = null;
             box.style.display = 'none';
             box.innerHTML = '';
         }
     },
 
-    showNavHistoryPreview: (noteId, chapter, anchorEl) => {
+    _applyNavHistoryPreviewLayout: (box, expanded) => {
+        const ctx = box && box._previewCtx;
+        if (!ctx) return;
+
+        let targetW = ctx.baseWidth;
+        let targetH = ctx.baseHeight;
+        let targetLeft = ctx.baseLeft;
+
+        if (expanded) {
+            const desiredW = Math.round(ctx.baseWidth * 2);
+            const desiredH = Math.min(window.innerHeight - 20, Math.round(ctx.baseHeight * 2));
+            if (ctx.maxSideWidth >= desiredW) {
+                targetW = desiredW;
+                targetH = desiredH;
+                targetLeft = ctx.side === 'left'
+                    ? Math.max(10, ctx.menuLeft - targetW - 8)
+                    : Math.min(window.innerWidth - targetW - 10, ctx.menuRight + 8);
+            } else {
+                expanded = false;
+            }
+        }
+
+        const scale = targetW / ctx.realWidth;
+        const maxScroll = Math.max(0, ctx.inner.scrollHeight - (targetH / scale));
+        ctx.scrollY = Math.max(0, Math.min(ctx.scrollY, maxScroll));
+
+        const targetTop = Math.max(10, Math.min(window.innerHeight - targetH - 10, ctx.anchorTop));
+
+        box.style.width = targetW + 'px';
+        box.style.height = targetH + 'px';
+        box.style.left = Math.round(targetLeft) + 'px';
+        box.style.top = Math.round(targetTop) + 'px';
+        box.style.borderColor = expanded ? 'var(--accent-color)' : 'var(--border-color)';
+        ctx.inner.style.transform = `scale(${scale}) translateY(${-ctx.scrollY}px)`;
+    },
+
+    showNavHistoryPreview: (noteId, chapter, anchorEl, targetIdx = null) => {
+        UI._cancelHideNavHistoryPreview();
         clearTimeout(UI._navPreviewTimer);
         if (noteId === null || !anchorEl) {
             UI.hideNavHistoryPreview();
@@ -179,8 +243,77 @@ Object.assign(UI, {
             if (!box) {
                 box = document.createElement('div');
                 box.id = 'navHistoryPreviewBox';
-                box.style.cssText = 'position:fixed; overflow:hidden; pointer-events:none; z-index:10010; background:var(--bg-color); color:var(--text-primary); border:1px solid var(--border-color); border-radius:8px; box-shadow:0 8px 24px rgba(0,0,0,0.28); box-sizing:border-box;';
+                box.style.cssText = 'position:fixed; overflow:hidden; pointer-events:auto; cursor:pointer; z-index:10010; background:var(--bg-color); color:var(--text-primary); border:1px solid var(--border-color); border-radius:8px; box-shadow:0 8px 24px rgba(0,0,0,0.28); box-sizing:border-box; transition:width 0.14s ease, height 0.14s ease, left 0.14s ease, top 0.14s ease, border-color 0.14s ease;';
                 document.body.appendChild(box);
+
+                box.addEventListener('mouseenter', () => {
+                    UI._cancelHideNavHistoryPreview();
+                    clearTimeout(UI._navPreviewTimer);
+                    UI._navPreviewTimer = null;
+                    UI._applyNavHistoryPreviewLayout(box, true);
+                });
+
+                box.addEventListener('mouseleave', (ev) => {
+                    if (ev.relatedTarget && box.contains(ev.relatedTarget)) return;
+                    UI._applyNavHistoryPreviewLayout(box, false);
+                    UI._scheduleHideNavHistoryPreview(220);
+                });
+
+                box.addEventListener('wheel', (ev) => {
+                    const ctx = box._previewCtx;
+                    if (!ctx) return;
+                    ev.preventDefault();
+                    ev.stopPropagation();
+
+                    const delta = ev.deltaY !== 0 ? ev.deltaY : ev.deltaX;
+                    if (!delta) return;
+
+                    const curW = parseFloat(box.style.width) || ctx.baseWidth;
+                    const curH = parseFloat(box.style.height) || ctx.baseHeight;
+                    const scale = curW / ctx.realWidth;
+                    const maxScroll = Math.max(0, ctx.inner.scrollHeight - (curH / scale));
+                    const nextScroll = Math.max(0, Math.min(maxScroll, ctx.scrollY + (delta / scale)));
+
+                    if (nextScroll !== ctx.scrollY) {
+                        ctx.scrollY = nextScroll;
+                        ctx.userScrolled = true;
+                        ctx.inner.style.transform = `scale(${scale}) translateY(${-ctx.scrollY}px)`;
+                    }
+                }, { passive: false });
+
+                box.addEventListener('mousedown', (ev) => {
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                });
+
+                box.addEventListener('click', (ev) => {
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                    const ctx = box._previewCtx;
+                    if (!ctx || typeof ctx.targetIdx !== 'number') return;
+
+                    const targetNoteId = ctx.noteId;
+                    const idxToOpen = ctx.targetIdx;
+                    const hasUserScrolled = ctx.userScrolled;
+                    const scrollTargetY = Math.round(ctx.scrollY);
+
+                    if (hasUserScrolled) {
+                        const targetNote = Store.getNote(targetNoteId);
+                        if (targetNote) targetNote._lastScroll = scrollTargetY;
+                    }
+
+                    if (typeof UI.Menu !== 'undefined' && typeof UI.Menu.closeAll === 'function') {
+                        UI.Menu.closeAll(true);
+                    } else {
+                        UI.hideNavHistoryPreview();
+                    }
+
+                    if (AppState.currentNoteId === targetNoteId && hasUserScrolled) {
+                        const scrollArea = document.querySelector('.editor-scroll-content');
+                        if (scrollArea) scrollArea.scrollTop = scrollTargetY;
+                    }
+                    UI.jumpToNavHistoryIndex(idxToOpen);
+                });
             } else if (typeof AdvancedTableCharts !== 'undefined' && typeof AdvancedTableCharts._clearInstances === 'function') {
                 box.querySelectorAll('[id*="_cited_"]').forEach(el => AdvancedTableCharts._clearInstances(el.id));
             }
@@ -190,7 +323,6 @@ Object.assign(UI, {
             const realScroll = document.getElementById('editorScrollContent');
             const realContent = document.getElementById('noteContent');
             const realWidth = (realScroll && realScroll.clientWidth > 0) ? realScroll.clientWidth : 900;
-            const scale = previewWidth / realWidth;
 
             const inner = document.createElement('div');
             inner.style.cssText = `width:${realWidth}px; display:flex; flex-direction:column; box-sizing:border-box; transform-origin:top left; pointer-events:none;`;
@@ -250,17 +382,36 @@ Object.assign(UI, {
                 const h = Array.from(bodyDiv.querySelectorAll('h1, h2, h3')).find(x => x.textContent.trim() === chapter);
                 if (h) scrollY = Math.max(0, h.offsetTop - 24);
             }
-            const maxScroll = Math.max(0, inner.scrollHeight - (previewHeight / scale));
-            scrollY = Math.max(0, Math.min(scrollY, maxScroll));
-            inner.style.transform = `scale(${scale}) translateY(${-scrollY}px)`;
 
+            let side = 'left';
             let left = menuRect.left - (previewWidth + 8);
-            if (left < 10) left = menuRect.right + 8;
+            if (left < 10) {
+                side = 'right';
+                left = menuRect.right + 8;
+            }
             left = Math.max(10, Math.min(window.innerWidth - (previewWidth + 10), left));
-            const top = Math.max(10, Math.min(window.innerHeight - (previewHeight + 10), itemRect.top));
+            const maxSideWidth = side === 'left'
+                ? (menuRect.left - 18)
+                : (window.innerWidth - menuRect.right - 18);
 
-            box.style.left = Math.round(left) + 'px';
-            box.style.top = Math.round(top) + 'px';
+            box._previewCtx = {
+                noteId,
+                targetIdx,
+                inner,
+                realWidth,
+                baseWidth: previewWidth,
+                baseHeight: previewHeight,
+                baseLeft: left,
+                anchorTop: itemRect.top,
+                menuLeft: menuRect.left,
+                menuRight: menuRect.right,
+                side,
+                maxSideWidth,
+                scrollY,
+                userScrolled: false
+            };
+
+            UI._applyNavHistoryPreviewLayout(box, false);
             box.style.visibility = 'visible';
         }, 120);
     },
@@ -306,11 +457,12 @@ Object.assign(UI, {
                 items.push({
                     icon,
                     label: labelHtml,
-                    onHover: (ev, el) => UI.showNavHistoryPreview(id, chapter, el),
+                    onHover: (ev, el) => UI.showNavHistoryPreview(id, chapter, el, targetIdx),
                     onLeave: (ev) => {
-                        if (!ev.relatedTarget || !ev.relatedTarget.closest || !ev.relatedTarget.closest('.adv-dropdown')) {
-                            UI.hideNavHistoryPreview();
+                        if (ev.relatedTarget && ev.relatedTarget.closest && (ev.relatedTarget.closest('#navHistoryPreviewBox') || ev.relatedTarget.closest('.adv-menu-item'))) {
+                            return;
                         }
+                        UI._scheduleHideNavHistoryPreview(220);
                     },
                     onClick: () => UI.jumpToNavHistoryIndex(targetIdx)
                 });
@@ -420,7 +572,9 @@ Object.assign(UI, {
 
             const note = Store.getNote(candidateId);
             if (note && !note.deletedAt) {
-                UI.selectNote(candidateId, null, null, false, true);
+                const chapter = UI._getNavHistoryChapter(entry);
+                const useChapter = (chapter && !note._lastScroll) ? chapter : null;
+                UI.selectNote(candidateId, useChapter, null, false, true);
                 return;
             }
         }
@@ -447,7 +601,9 @@ Object.assign(UI, {
 
             const note = Store.getNote(candidateId);
             if (note && !note.deletedAt) {
-                UI.selectNote(candidateId, null, null, false, true);
+                const chapter = UI._getNavHistoryChapter(entry);
+                const useChapter = (chapter && !note._lastScroll) ? chapter : null;
+                UI.selectNote(candidateId, useChapter, null, false, true);
                 return;
             }
         }

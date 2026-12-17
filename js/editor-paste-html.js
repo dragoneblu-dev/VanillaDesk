@@ -10,7 +10,7 @@
  *   con fallback sul DOM clonato per i blocchi di codice e rigenerazione ID univoci per segnalibri.
  * - Pulizia tag proprietari Office/Google Docs, rimozione decorazioni nascoste (svg[aria-hidden], .visually-hidden), srotolamento link a file immagine su gallery web, conversione semantica stili combinati (inclusi strong, em, del, strike, ins, mark,
  *   text-decoration-line, inversione tag inline attorno a blocchi, checklist esterne) e incapsulamento tabelle.
- * - Motore di inserimento DOM con fusione continua di testa/coda, preservazione di intestazioni/citazioni vuote, supporto a colonne (.col-box / .adv-columns-continuous) con sincronizzazione ColumnManager e ripristino esatto del cursore (_insertCleanedHTML).
+ * - Motore di inserimento DOM con fusione continua di testa/coda, preservazione di intestazioni/citazioni vuote, supporto a colonne (.col-box / .adv-columns-continuous) con sincronizzazione ColumnManager e ripristino esatto del cursore (_insertCleanedHTML), inclusa la preservazione del focus/cursore dopo il rimontaggio dei widget.
  */
 
 Object.assign(Editor, {
@@ -1178,9 +1178,15 @@ Object.assign(Editor, {
             });
         }
 
-        // Ripristino del cursore e del focus
-        if (editorRootEl && document.activeElement !== editorRootEl && !editorRootEl.contains(document.activeElement)) {
-            editorRootEl.focus({ preventScroll: true });
+        // Ripristino del cursore e del focus sull'effettivo contenitore editabile
+        const caretTargetEl = caretTargetNode
+            ? (caretTargetNode.nodeType === 3 ? caretTargetNode.parentNode : caretTargetNode)
+            : null;
+        const focusHost = (caretTargetEl && caretTargetEl.closest)
+            ? (caretTargetEl.closest('[contenteditable="true"]') || editorRootEl)
+            : editorRootEl;
+        if (focusHost && document.activeElement !== focusHost && !focusHost.contains(document.activeElement)) {
+            focusHost.focus({ preventScroll: true });
         }
 
         const finalSel = window.getSelection();
@@ -1226,12 +1232,56 @@ Object.assign(Editor, {
             ColumnManager.syncStateFromDOM(colShellTarget.id);
         }
 
+        // Salva le coordinate del cursore dentro la colonna prima che WidgetManager.mountAll() ne rigeneri il DOM
+        let colCaretBackup = null;
+        if (colShellTarget && document.body.contains(colShellTarget) && finalSel && finalSel.rangeCount > 0 && finalSel.anchorNode && typeof Editor._getAbsoluteCaretPosition === 'function') {
+            const anchorEl = finalSel.anchorNode.nodeType === 3 ? finalSel.anchorNode.parentNode : finalSel.anchorNode;
+            const activeColArea = anchorEl && anchorEl.closest ? anchorEl.closest('.col-box, .adv-columns-continuous') : null;
+            if (activeColArea && colShellTarget.contains(activeColArea)) {
+                const boxes = Array.from(colShellTarget.querySelectorAll('.col-box, .adv-columns-continuous'))
+                    .filter(b => b.closest('.widget-type-columns') === colShellTarget);
+                const areaIdx = boxes.indexOf(activeColArea);
+                if (areaIdx !== -1) {
+                    colCaretBackup = {
+                        shellId: colShellTarget.id,
+                        areaIdx,
+                        offset: Editor._getAbsoluteCaretPosition(activeColArea, false)
+                    };
+                }
+            }
+        }
+
         // Sincronizzazione immediata della nota in RAM
         Editor.syncCurrentNoteFromDOM({ useCleanHTML: true, forceDirty: true });
 
         if (typeof WidgetManager !== 'undefined') {
             WidgetManager.mountAll();
         }
+
+        if (colCaretBackup && typeof Editor._setAbsoluteCaretPosition === 'function') {
+            const freshShell = document.getElementById(colCaretBackup.shellId);
+            if (freshShell) {
+                const freshBoxes = Array.from(freshShell.querySelectorAll('.col-box, .adv-columns-continuous'))
+                    .filter(b => b.closest('.widget-type-columns') === freshShell);
+                const targetArea = freshBoxes[colCaretBackup.areaIdx];
+                if (targetArea) {
+                    targetArea.focus({ preventScroll: true });
+                    Editor._setAbsoluteCaretPosition(targetArea, colCaretBackup.offset, colCaretBackup.offset);
+                    const restoredSel = window.getSelection();
+                    if (restoredSel && (!restoredSel.rangeCount || !targetArea.contains(restoredSel.anchorNode))) {
+                        const fallbackRange = document.createRange();
+                        fallbackRange.selectNodeContents(targetArea);
+                        fallbackRange.collapse(false);
+                        restoredSel.removeAllRanges();
+                        restoredSel.addRange(fallbackRange);
+                    }
+                    if (restoredSel && restoredSel.rangeCount > 0) {
+                        Editor.savedRange = restoredSel.getRangeAt(0).cloneRange();
+                    }
+                }
+            }
+        }
+
         if (typeof CitationManager !== 'undefined' && typeof CitationManager.renderLiveCitations === 'function') {
             CitationManager.renderLiveCitations();
         }

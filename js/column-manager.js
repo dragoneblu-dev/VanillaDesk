@@ -9,6 +9,7 @@
  * FIX SETCOLUMNS REDUCTION: Sincronizzazione dal DOM vivo, eliminazione prioritaria delle colonne vuote (spazi/a capo) e accodamento dell'ultima colonna alla precedente se tutte piene, con snapshot Undo.
  * FIX MEDIA HYDRATION & STORAGE SANITIZATION: Richiamo a Editor.hydrateMedia in render() per risolvere il mancato caricamento immagini al primo open workspace, sanitizzazione di state.contents (rimozione blob:/broken/search-highlight) e unwrap pulito in destroyAndUnwrap.
  * FIX RESIZE UNDO/REDO & ZERO-DELTA: Snapshot pre-resize catturato in startResize e registrato in undoStack prima di applicare le nuove larghezze in handleMouseUp; ripristino immediato alle larghezze iniziali se snappedDelta torna a 0.
+ * CLEANUP MENU COLONNE: Rimossa la voce ridondante "Elimina" da ColumnManager.openMenu.
  */
 
 const ColumnManager = {
@@ -402,9 +403,7 @@ const ColumnManager = {
             { type: 'divider' },
             { type: 'custom', html: `<div class="adv-dropdown-title" style="padding:0 4px; margin-bottom:4px;">${I18n.t('columns_widget.behavior_group')}</div>` },
             { icon: Icons.listFilter, label: I18n.t('columns_widget.mode_continuous') + (state.mode === 'continuous' ? chk : ''), onClick: () => ColumnManager.setMode(id, 'continuous') },
-            { icon: Icons.viewBoard, label: I18n.t('columns_widget.mode_independent') + (state.mode === 'independent' ? chk : ''), onClick: () => ColumnManager.setMode(id, 'independent') },
-            { type: 'divider' },
-            { icon: Icons.trash, label: I18n.t('common.delete'), danger: true, onClick: () => Editor.safeDeleteWidget(document.getElementById(id)) }
+            { icon: Icons.viewBoard, label: I18n.t('columns_widget.mode_independent') + (state.mode === 'independent' ? chk : ''), onClick: () => ColumnManager.setMode(id, 'independent') }
         ];
 
         UI.Menu.buildContextMenu(`col-opt-${id}`, menuItems);

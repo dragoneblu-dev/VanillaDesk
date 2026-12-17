@@ -47,8 +47,6 @@ Object.assign(Editor, {
             if (typeof CodeManager !== 'undefined') CodeManager.destroy(widgetNode.id);
         } else if (type === 'buttonbar') {
             if (typeof ButtonManager !== 'undefined') ButtonManager.destroy(widgetNode.id);
-        } else if (type === 'columns') {
-            if (typeof ColumnManager !== 'undefined') ColumnManager.destroyAndUnwrap(widgetNode.id);
         } else if (widgetNode.classList.contains('block-citation')) {
             if (confirm(I18n.t('keyboard_mutations.confirm_delete_citation'))) {
                 widgetNode.remove();

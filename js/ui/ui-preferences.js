@@ -9,7 +9,8 @@
  * fisica rimangono visibili nel menu ma disattivate con tooltip esplicativo per non disorientare l'utente.
  * Attivazione di default dell'Edit Continuo al primo avvio o su nuovi Workspace.
  * Le checkbox delle To-Do list (.adv-checklist) restano attive e cliccabili anche in modalità lettura (escluso Cestino).
- * Esclusione di .link-modal-overlay e #advRelationPeekModalOverlay dal listener di chiusura del Drawer.
+ * Esclusione di .link-modal-overlay e #advRelationPeekModalOverlay dal listener di chiusura del Drawer,
+ * ed esclusione di #navHistoryPreviewBox dal listener di chiusura menu in capture phase per consentirne il click diretto.
  * Protezione del tooltip custom (#advCustomTooltip) quando il cursore passa sopra i nodi nella sidebar.
  * Anteprima on-the-fly della thumbnail YouTube al passaggio del mouse sui link <a> di YouTube.
  * Soppressione del tooltip custom sugli elementi già attivi con toolbar contestuale e anti-collisione con i popover fluttuanti.
@@ -623,7 +624,7 @@ Object.assign(UI, {
                 UI.closeDrawer();
             }
 
-            if (!e.target.closest('.color-picker-group') && !e.target.closest('.adv-dropdown') && !e.target.closest('.list-options-dropdown')) {
+            if (!e.target.closest('.color-picker-group') && !e.target.closest('.adv-dropdown') && !e.target.closest('.list-options-dropdown') && !e.target.closest('#navHistoryPreviewBox')) {
                 if (typeof UI.Menu !== 'undefined') UI.Menu.closeAll(false);
             }
         }, true);

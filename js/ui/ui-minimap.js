@@ -7,8 +7,8 @@
  * Posizionamento al click basato sul punto reale visibile sotto il puntatore e trascinamento
  * proporzionale sullo slider esteso all'intero documento.
  * FEAT OVERLAY PEEK (OPZIONE C): Quando la minimappa è spenta su note lunghe (>= 2x altezza visibile),
- * un indicatore discreto senza bordo esteso al bordo destro (e la scorciatoia Alt+M) apre la minimappa
- * in sovrapposizione fluttuante (.minimap-peek-overlay) senza causare reflow della pagina.
+ * un indicatore discreto a 5 segnetti distanziati al bordo destro (con rivelazione dell'area attiva su hover e scorciatoia Alt+M)
+ * apre la minimappa in sovrapposizione fluttuante (.minimap-peek-overlay) senza causare reflow della pagina.
  */
 
 UI.Minimap = {
@@ -30,21 +30,22 @@ UI.Minimap = {
                 right: 0;
                 top: 25%;
                 transform: translateY(-50%);
-                width: 24px;
-                min-height: 100px;
-                padding: 24px 6px 24px 8px;
+                width: 28px;
+                min-height: 94px;
+                padding: 20px 6px 20px 8px;
                 display: none;
                 flex-direction: column;
                 align-items: flex-end;
                 justify-content: center;
-                gap: 8px;
+                gap: 11px;
                 background: transparent;
                 border: none;
+                border-radius: 8px 0 0 8px;
                 box-shadow: none;
                 cursor: pointer;
-                opacity: 0.5;
+                opacity: 0.55;
                 z-index: 40;
-                transition: opacity 0.15s ease;
+                transition: opacity 0.15s ease, background-color 0.15s ease;
                 box-sizing: border-box;
             }
             #minimapPeekTrigger:hover {
@@ -57,10 +58,11 @@ UI.Minimap = {
                 background: var(--text-secondary);
                 transition: background 0.15s ease;
             }
-            #minimapPeekTrigger span:nth-child(1) { width: 14px; }
-            #minimapPeekTrigger span:nth-child(2) { width: 9px; }
-            #minimapPeekTrigger span:nth-child(3) { width: 12px; }
-            #minimapPeekTrigger span:nth-child(4) { width: 7px; }
+            #minimapPeekTrigger span:nth-child(1) { width: 11px; }
+            #minimapPeekTrigger span:nth-child(2) { width: 18px; }
+            #minimapPeekTrigger span:nth-child(3) { width: 16px; }
+            #minimapPeekTrigger span:nth-child(4) { width: 9px; }
+            #minimapPeekTrigger span:nth-child(5) { width: 14px; }
             #minimapPeekTrigger:hover span {
                 background: var(--accent-color);
             }
@@ -107,7 +109,7 @@ UI.Minimap = {
             trigger = document.createElement('div');
             trigger.id = 'minimapPeekTrigger';
             trigger.title = typeof I18n !== 'undefined' ? I18n.t('toolbar.toggle_minimap') : 'Minimap';
-            trigger.innerHTML = '<span></span><span></span><span></span><span></span>';
+            trigger.innerHTML = '<span></span><span></span><span></span><span></span><span></span>';
 
             trigger.addEventListener('mouseenter', () => {
                 if (AppState.showMinimap || UI.Minimap._isPeeking) return;
