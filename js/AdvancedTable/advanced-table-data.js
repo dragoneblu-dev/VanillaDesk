@@ -36,6 +36,8 @@
  * FEAT INSTANT RENAME ON ADD COLUMN: Apertura automatica del menu colonna con focus e selezione del nome
  * subito dopo la creazione di nuovi campi standard.
  * REFACTOR I18N: Tutte le stringhe utente, alert, menu paginazione e tipi di dato sono tradotte con I18n.
+ * FIX PAGINATION ANCHOR: changePage compensa lo scroll verticale su #editorScrollContent per mantenere
+ * fermo il footer di paginazione senza alterare l'altezza del widget con minHeight artificiali.
  */
 
 Object.assign(AdvancedTable, {
@@ -977,9 +979,26 @@ Object.assign(AdvancedTable, {
         let state = AdvancedTable.getState(tableId);
         if (!state) return;
         if (!state.currentPage) state.currentPage = 1;
+
+        const pageBtnBefore = document.getElementById(`adv-page-btn-${tableId}`);
+        const footerBefore = pageBtnBefore ? pageBtnBefore.closest('.adv-table-footer-controls') : null;
+        const oldTop = footerBefore ? footerBefore.getBoundingClientRect().top : null;
+        const scrollArea = document.getElementById('editorScrollContent') || document.querySelector('.editor-scroll-content');
+
         state.currentPage += delta;
         AdvancedTable.setState(tableId, state);
         AdvancedTable.renderTable(tableId);
+
+        if (oldTop !== null && scrollArea) {
+            const pageBtnAfter = document.getElementById(`adv-page-btn-${tableId}`);
+            const footerAfter = pageBtnAfter ? pageBtnAfter.closest('.adv-table-footer-controls') : null;
+            if (footerAfter) {
+                const diffY = footerAfter.getBoundingClientRect().top - oldTop;
+                if (diffY !== 0) {
+                    scrollArea.scrollTop += diffY;
+                }
+            }
+        }
     },
 
     togglePageSizeMenu: (e, tableId) => {

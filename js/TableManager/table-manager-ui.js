@@ -6,9 +6,9 @@
  * ricalcolato ed espanso/ridotto correttamente, preservando l'esatta simmetria della griglia.
  * FIX SELEZIONE: Logica per forzare il grassetto programmatico su un array di celle.
  * FIX DRAWER CONFLICT: I controlli e i trigger ignorano completamente le tabelle incluse nel pannello laterale.
- * REFACTOR INTEGRATO: Il menu dell'ingranaggio (openMainMenu) gestisce sia la Cella Corrente 
- * (Allineamento Sinistra/Centro/Destra compatto, Sfondo Cella, Dividi se fusa) sia l'intera Tabella,
- * con opzioni per la distribuzione uniforme delle colonne e l'intestazione fissa (Sticky Header).
+ * REFACTOR MENU SEPARATI: La maniglia globale #tableMoveTrigger (⠿) apre ora il menu dell'intera tabella
+ * (openTableMenu) con guardia anti-drag, mentre l'ingranaggio #tableTriggerBtn (openMainMenu) gestisce
+ * esclusivamente la cella corrente (Allineamento, Sfondo, Dividi se fusa), senza etichette di sezione ridondanti.
  * FIX ROW SCOPE: Dichiarazione esplicita di row = cell.parentElement in performAction per setRowType e colorRow.
  * FIX RESIZER HOVER ACCIDENTALE: L'hover-resizer segue il mouse durante il drag solo se il movimento reale è iniziato (hasMoved === true).
  */
@@ -36,10 +36,26 @@ Object.assign(TableManager, {
                 t.id = 'tableMoveTrigger'; 
                 t.className = 'table-trigger-common table-move-trigger'; 
                 t.innerHTML = typeof Icons !== 'undefined' ? Icons.dragHandle : '⠿'; 
+                t.title = I18n.t('widget_manager.drag_or_options');
                 t.draggable = true;
+                t._didDrag = false;
                 
-                t.ondragstart = (e) => TableManager.Drag.handleGlobalTableDrag(e);
-                t.ondragend = (e) => TableManager.Drag.handleDragEnd(e);
+                t.onmousedown = () => { t._didDrag = false; };
+                t.onclick = (e) => {
+                    if (t._didDrag) {
+                        t._didDrag = false;
+                        return;
+                    }
+                    TableManager.UI.openTableMenu(e);
+                };
+                t.ondragstart = (e) => {
+                    t._didDrag = true;
+                    TableManager.Drag.handleGlobalTableDrag(e);
+                };
+                t.ondragend = (e) => {
+                    TableManager.Drag.handleDragEnd(e);
+                    setTimeout(() => { t._didDrag = false; }, 0);
+                };
                 
                 document.body.appendChild(t); 
                 TableManager.UI.triggerMove = t;
@@ -279,12 +295,11 @@ Object.assign(TableManager, {
             if (typeof UI !== 'undefined' && UI.Menu) UI.Menu.closeAll();
         },
 
-        openMainMenu: (e) => {
+        openTableMenu: (e) => {
             if (e) e.stopPropagation();
             const table = TableManager.currentTable;
             if (!table) return;
 
-            const cell = TableManager.activeCell;
             const currentLayout = table.style.tableLayout;
             const currentWidth = table.style.width;
             let mode = 'auto';
@@ -294,113 +309,99 @@ Object.assign(TableManager, {
 
             const chk = ' <span style="color:var(--accent-color); font-weight:bold; float:right;">✓</span>';
 
+            const menuItems = [
+                {
+                    icon: Icons.layoutAuto, 
+                    label: I18n.t('table_ui.layout_menu'), 
+                    type: 'submenu',
+                    items: [
+                        { icon: Icons.columns, label: I18n.t('table_ui.distribute_cols_evenly'), onClick: () => TableManager.distributeColumnsEvenly() },
+                        { type: 'divider' },
+                        { icon: Icons.layoutAuto, label: I18n.t('table_ui.layout_auto') + (mode === 'auto' ? chk : ''), onClick: () => TableManager.setLayoutMode('auto') },
+                        { icon: Icons.percent, label: I18n.t('table_ui.layout_percent') + (mode === 'percent' ? chk : ''), onClick: () => TableManager.setLayoutMode('percent') },
+                        { icon: Icons.pixel, label: I18n.t('table_ui.layout_pixel') + (mode === 'pixel' ? chk : ''), onClick: () => TableManager.setLayoutMode('pixel') }
+                    ]
+                },
+                { 
+                    icon: Icons.zebraTbl, 
+                    label: I18n.t('table_ui.striped_rows') + (isStriped ? chk : ''), 
+                    onClick: () => TableManager.toggleZebraCurrent() 
+                },
+                { 
+                    icon: Icons.up, 
+                    label: I18n.t('table_ui.sticky_header') + (isSticky ? chk : ''), 
+                    onClick: () => TableManager.toggleStickyHeaderCurrent() 
+                },
+                { type: 'divider' },
+                {
+                    icon: Icons.file, 
+                    label: I18n.t('table_ui.data_exchange'), 
+                    type: 'submenu',
+                    items: [
+                        { icon: Icons.clipboard, label: I18n.t('table_ui.copy_excel'), onClick: () => TableManager.CSV.copyToClipboardAsExcel() },
+                        { type: 'divider' },
+                        { icon: Icons.editTbl, label: I18n.t('table_ui.edit_csv'), onClick: () => TableManager.CSV.editDataAsCSV() },
+                        { icon: Icons.exportCSV, label: I18n.t('table_ui.export_csv'), onClick: () => TableManager.CSV.exportToCSV() }
+                    ]
+                },
+                { type: 'divider' },
+                { 
+                    icon: Icons.tableDatabase, 
+                    label: I18n.t('table_ui.convert_db'), 
+                    onClick: () => TableManager.CSV.convertToDatabase() 
+                },
+                { 
+                    icon: Icons.trash, 
+                    label: I18n.t('table_ui.delete_table'), 
+                    danger: true, 
+                    onClick: () => TableManager.UI.performAction('deleteTable') 
+                }
+            ];
+
+            UI.Menu.buildContextMenu(e.currentTarget.id, menuItems);
+        },
+
+        openMainMenu: (e) => {
+            if (e) e.stopPropagation();
+            const cell = TableManager.activeCell;
+            if (!cell) return;
+
             const svgLeft = `<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M3 6h18v2H3V6zm0 5h12v2H3v-2zm0 5h18v2H3v-2z"/></svg>`;
             const svgCenter = `<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M3 6h18v2H3V6zm4 5h10v2H7v-2zm-4 5h18v2H3v-2z"/></svg>`;
             const svgRight = `<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M3 6h18v2H3V6zm6 5h12v2H9v-2zm-6 5h18v2H3v-2z"/></svg>`;
 
+            const isMergedCell = (parseInt(cell.getAttribute('rowspan')) || 1) > 1 || (parseInt(cell.getAttribute('colspan')) || 1) > 1;
             const menuItems = [];
 
-            // =========================================================================
-            // 1. SEZIONE CELLA CORRENTE (Allineamento, Sfondo, Dividi se unita)
-            // =========================================================================
-            if (cell) {
-                const isMergedCell = (parseInt(cell.getAttribute('rowspan')) || 1) > 1 || (parseInt(cell.getAttribute('colspan')) || 1) > 1;
-
-                menuItems.push({ 
-                    type: 'custom', 
-                    html: `<div class="adv-dropdown-title" style="margin-bottom:4px;">${I18n.t('table_ui.cell_active')}</div>` 
-                });
-
-                if (isMergedCell) {
-                    menuItems.push({
-                        icon: Icons.split,
-                        label: I18n.t('table_ui.split_cell'),
-                        onClick: () => {
-                            TableManager.Selection.selectedCells = [cell];
-                            TableManager.Selection.splitCell();
-                        }
-                    });
-                }
-
+            if (isMergedCell) {
                 menuItems.push({
-                    type: 'custom',
-                    html: `
-                        <div style="display:flex; justify-content:space-between; padding:0 4px; gap:5px; margin-bottom:5px;">
-                            <button class="adv-icon-btn" onclick="TableManager.UI.performAction('alignCell', 'text-left')" title="${I18n.t('table_ui.align_left')}" style="flex:1; justify-content:center; border:1px solid var(--border-color); border-radius:4px; padding:4px; color:var(--text-primary);">${svgLeft}</button>
-                            <button class="adv-icon-btn" onclick="TableManager.UI.performAction('alignCell', 'text-center')" title="${I18n.t('table_ui.align_center')}" style="flex:1; justify-content:center; border:1px solid var(--border-color); border-radius:4px; padding:4px; color:var(--text-primary);">${svgCenter}</button>
-                            <button class="adv-icon-btn" onclick="TableManager.UI.performAction('alignCell', 'text-right')" title="${I18n.t('table_ui.align_right')}" style="flex:1; justify-content:center; border:1px solid var(--border-color); border-radius:4px; padding:4px; color:var(--text-primary);">${svgRight}</button>
-                        </div>
-                    `
+                    icon: Icons.split,
+                    label: I18n.t('table_ui.split_cell'),
+                    onClick: () => {
+                        TableManager.Selection.selectedCells = [cell];
+                        TableManager.Selection.splitCell();
+                    }
                 });
-
-                menuItems.push({
-                    icon: Icons.palette,
-                    label: I18n.t('table_ui.cell_bg'),
-                    type: 'submenu',
-                    items: [
-                        { type: 'custom', html: TableManager.getColorGridHTML('colorCell') }
-                    ]
-                });
-
-                menuItems.push({ type: 'divider' });
             }
 
-            // 2. SEZIONE TABELLA INTERA
-            menuItems.push({ 
-                type: 'custom', 
-                html: `<div class="adv-dropdown-title" style="margin-bottom:4px;">${I18n.t('table_ui.table_entire')}</div>` 
-            });
-            
             menuItems.push({
-                icon: Icons.layoutAuto, 
-                label: I18n.t('table_ui.layout_menu'), 
-                type: 'submenu',
-                items: [
-                    { icon: Icons.columns, label: I18n.t('table_ui.distribute_cols_evenly'), onClick: () => TableManager.distributeColumnsEvenly() },
-                    { type: 'divider' },
-                    { icon: Icons.layoutAuto, label: I18n.t('table_ui.layout_auto') + (mode === 'auto' ? chk : ''), onClick: () => TableManager.setLayoutMode('auto') },
-                    { icon: Icons.percent, label: I18n.t('table_ui.layout_percent') + (mode === 'percent' ? chk : ''), onClick: () => TableManager.setLayoutMode('percent') },
-                    { icon: Icons.pixel, label: I18n.t('table_ui.layout_pixel') + (mode === 'pixel' ? chk : ''), onClick: () => TableManager.setLayoutMode('pixel') }
-                ]
+                type: 'custom',
+                html: `
+                    <div style="display:flex; justify-content:space-between; padding:0 4px; gap:5px; margin-bottom:5px;">
+                        <button class="adv-icon-btn" onclick="TableManager.UI.performAction('alignCell', 'text-left')" title="${I18n.t('table_ui.align_left')}" style="flex:1; justify-content:center; border:1px solid var(--border-color); border-radius:4px; padding:4px; color:var(--text-primary);">${svgLeft}</button>
+                        <button class="adv-icon-btn" onclick="TableManager.UI.performAction('alignCell', 'text-center')" title="${I18n.t('table_ui.align_center')}" style="flex:1; justify-content:center; border:1px solid var(--border-color); border-radius:4px; padding:4px; color:var(--text-primary);">${svgCenter}</button>
+                        <button class="adv-icon-btn" onclick="TableManager.UI.performAction('alignCell', 'text-right')" title="${I18n.t('table_ui.align_right')}" style="flex:1; justify-content:center; border:1px solid var(--border-color); border-radius:4px; padding:4px; color:var(--text-primary);">${svgRight}</button>
+                    </div>
+                `
             });
-
-            menuItems.push({ 
-                icon: Icons.zebraTbl, 
-                label: I18n.t('table_ui.striped_rows') + (isStriped ? chk : ''), 
-                onClick: () => TableManager.toggleZebraCurrent() 
-            });
-
-            menuItems.push({ 
-                icon: Icons.up, 
-                label: I18n.t('table_ui.sticky_header') + (isSticky ? chk : ''), 
-                onClick: () => TableManager.toggleStickyHeaderCurrent() 
-            });
-
-            menuItems.push({ type: 'divider' });
 
             menuItems.push({
-                icon: Icons.file, 
-                label: I18n.t('table_ui.data_exchange'), 
+                icon: Icons.palette,
+                label: I18n.t('table_ui.cell_bg'),
                 type: 'submenu',
                 items: [
-                    { icon: Icons.clipboard, label: I18n.t('table_ui.copy_excel'), onClick: () => TableManager.CSV.copyToClipboardAsExcel() },
-                    { type: 'divider' },
-                    { icon: Icons.editTbl, label: I18n.t('table_ui.edit_csv'), onClick: () => TableManager.CSV.editDataAsCSV() },
-                    { icon: Icons.exportCSV, label: I18n.t('table_ui.export_csv'), onClick: () => TableManager.CSV.exportToCSV() }
+                    { type: 'custom', html: TableManager.getColorGridHTML('colorCell') }
                 ]
-            });
-
-            menuItems.push({ type: 'divider' });
-            menuItems.push({ 
-                icon: Icons.tableDatabase, 
-                label: I18n.t('table_ui.convert_db'), 
-                onClick: () => TableManager.CSV.convertToDatabase() 
-            });
-            menuItems.push({ 
-                icon: Icons.trash, 
-                label: I18n.t('table_ui.delete_table'), 
-                danger: true, 
-                onClick: () => TableManager.UI.performAction('deleteTable') 
             });
 
             UI.Menu.buildContextMenu(e.currentTarget.id, menuItems);

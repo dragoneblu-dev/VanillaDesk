@@ -28,6 +28,7 @@
  * SIMBOLO/UNITÀ NUMERICA: Visualizzazione del simbolo (%, €, $) anche nel Dettaglio Record in modalità modifica.
  * FEAT BUTTON COMMENT: Tooltip custom unificato con commento utente e azione tra parentesi quadre.
  * FIX TOOLTIP CONTRAST: Utilizzo di var(--tooltip-text-secondary) nel tooltip dei commenti colonna.
+ * FEAT ADAPTIVE DATE RANGE: Range date/datetime in wrapper .adv-date-range-wrap (1 riga con ➔ se c'è spazio, 2 righe da:/a: se stretto) sia in modifica che in sola lettura, preservando stile compatto su .modern-input.
  */
 
 Object.assign(AdvancedTable, {
@@ -250,10 +251,18 @@ Object.assign(AdvancedTable, {
                         }
                         
                         displayVal = `
-                            <div style="display:flex; align-items:center; gap:4px; width:100%;">
-                                <input type="${inputType}" value="${startVal}" class="modern-input" style="flex:1; padding:2px; font-size:0.8rem; background:rgba(0,0,0,0.02); min-width:0;" onkeydown="if(event.key==='Enter' && !event.ctrlKey && !event.metaKey){event.preventDefault(); this.blur();}" onblur="AdvancedTable.updateDateRange('${tableId}', '${row.id}', '${col.id}', this.value, 'start')">
-                                <span style="font-size:0.8rem; color:var(--text-secondary);">➔</span>
-                                <input type="${inputType}" value="${endVal}" class="modern-input" style="flex:1; padding:2px; font-size:0.8rem; background:rgba(0,0,0,0.02); min-width:0;" onkeydown="if(event.key==='Enter' && !event.ctrlKey && !event.metaKey){event.preventDefault(); this.blur();}" onblur="AdvancedTable.updateDateRange('${tableId}', '${row.id}', '${col.id}', this.value, 'end')">
+                            <div class="adv-date-range-wrap is-${col.type} is-edit">
+                                <div class="adv-date-range-inner">
+                                    <div class="adv-date-ro-row adv-date-edit-row">
+                                        <span class="adv-date-ro-label adv-date-stacked-only">${I18n.t('adv_cell.date_from')}</span>
+                                        <input type="${inputType}" value="${startVal}" class="modern-input adv-range-input" style="flex:1; padding:2px; font-size:0.8rem; background:rgba(0,0,0,0.02); min-width:0;" onkeydown="if(event.key==='Enter' && !event.ctrlKey && !event.metaKey){event.preventDefault(); this.blur();}" onblur="AdvancedTable.updateDateRange('${tableId}', '${row.id}', '${col.id}', this.value, 'start')">
+                                    </div>
+                                    <span class="adv-date-range-arrow">➔</span>
+                                    <div class="adv-date-ro-row adv-date-edit-row">
+                                        <span class="adv-date-ro-label adv-date-stacked-only">${I18n.t('adv_cell.date_to')}</span>
+                                        <input type="${inputType}" value="${endVal}" class="modern-input adv-range-input" style="flex:1; padding:2px; font-size:0.8rem; background:rgba(0,0,0,0.02); min-width:0;" onkeydown="if(event.key==='Enter' && !event.ctrlKey && !event.metaKey){event.preventDefault(); this.blur();}" onblur="AdvancedTable.updateDateRange('${tableId}', '${row.id}', '${col.id}', this.value, 'end')">
+                                    </div>
+                                </div>
                             </div>
                         `;
                     } else {
@@ -521,10 +530,12 @@ Object.assign(AdvancedTable, {
                             let sDisp = val.start || '?'; let eDisp = val.end || '?';
                             if (val.start && col.type === 'datetime') sDisp = val.start.replace('T', ' ');
                             if (val.end && col.type === 'datetime') eDisp = val.end.replace('T', ' ');
-                            displayVal = `<div style="font-size:0.85rem; color:var(--text-primary); display:flex; align-items:center; justify-content:flex-end; gap:5px;">
-                                            <span>${sDisp}</span>
-                                            <span style="opacity:0.5; font-size:0.8rem;">➔</span>
-                                            <span>${eDisp}</span>
+                            displayVal = `<div class="adv-date-range-wrap is-${col.type} is-ro">
+                                            <div class="adv-date-range-inner">
+                                                <div class="adv-date-ro-row"><span class="adv-date-ro-label adv-date-stacked-only">${I18n.t('adv_cell.date_from')}</span><span>${sDisp}</span></div>
+                                                <span class="adv-date-range-arrow">➔</span>
+                                                <div class="adv-date-ro-row"><span class="adv-date-ro-label adv-date-stacked-only">${I18n.t('adv_cell.date_to')}</span><span>${eDisp}</span></div>
+                                            </div>
                                           </div>`;
                         } else {
                             displayVal = `<div style="text-align:right;">${val && typeof val === 'object' ? val.start : (val || '')}</div>`;

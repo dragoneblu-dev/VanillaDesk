@@ -455,6 +455,7 @@ const AdvancedTableCharts = {
         if (isPie) {
             container.innerHTML = ''; 
             container.style.display = 'flex';
+            container.style.height = 'auto';
             container.style.flexWrap = 'wrap';
             container.style.gap = '20px';
             container.style.justifyContent = 'center';

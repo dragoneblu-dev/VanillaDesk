@@ -16,6 +16,8 @@
  * FEAT LOCAL NOTE SEARCH: Aggiunto flag searchCurrentNoteOnly con wrap-around circolare in findNext/findPrevious senza salto cross-nota.
  * FIX SEARCH COUNTER SYNC: Corretto syncHighlightToPosition quando il cursore/scroll è prima del primo match (-/N) ed evitato decremento a -2 in findPrevious().
  * Centralizzazione aggiornamento evidenziazioni e contatore tramite AppState.refreshSearchHighlights.
+ * FIX VIEWPORT-FIRST SEARCH: resolveInitialHighlightFromPosition privilegia il primo match interamente visibile
+ * nel viewport, poi uno parzialmente visibile, poi il primo successivo verso il basso e infine il wrap-around a 0.
  */
 
 const AppState = {
@@ -445,15 +447,33 @@ const AppState = {
         if (marks.length === 0) return 0;
 
         const areaRect = scrollArea ? scrollArea.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
-        const refY = areaRect.top + 8;
+        const viewTop = areaRect.top + 8;
+        const viewBottom = areaRect.bottom - 8;
+
+        let firstPartialInView = -1;
+        let firstBelowView = -1;
 
         for (let i = 0; i < marks.length; i++) {
             const mRect = marks[i].getBoundingClientRect();
-            if (mRect.bottom >= refY) {
+
+            // 1. Priorità massima: primo match interamente visibile nel viewport corrente
+            if (mRect.top >= viewTop && mRect.bottom <= viewBottom) {
                 return i;
+            }
+            // 2. Fallback in vista: primo match parzialmente visibile
+            if (firstPartialInView === -1 && mRect.bottom >= viewTop && mRect.top <= viewBottom) {
+                firstPartialInView = i;
+            }
+            // 3. Fallback direzionale: primo match sotto il viewport corrente
+            if (firstBelowView === -1 && mRect.top > viewBottom) {
+                firstBelowView = i;
             }
         }
 
+        if (firstPartialInView !== -1) return firstPartialInView;
+        if (firstBelowView !== -1) return firstBelowView;
+
+        // 4. Wrap-around all'inizio della nota solo se non esiste nulla nel viewport né sotto
         return 0;
     },
 

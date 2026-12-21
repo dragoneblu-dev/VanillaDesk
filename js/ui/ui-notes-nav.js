@@ -9,8 +9,9 @@
  * con scroll condizionale solo se il record risultasse fuori dall'area visibile (stili in css/advanced-table.css).
  * HISTORY & HIERARCHY CONTEXT MENU: Pressione prolungata (con drag-and-release) e tasto destro su Indietro,
  * Avanti e Livello Superiore per saltare direttamente a qualsiasi nota nella cronologia o nella gerarchia,
- * con riquadro di anteprima adattivo (250x200px o esteso fino a 320px quando c'è ampio spazio a sinistra del menu) fedele all'editor dell'ultima schermata visualizzata,
- * espandibile al doppio (2x) su hover quando lo spazio lo consente, scorrevole con la rotella e cliccabile per confermare l'apertura della nota.
+ * con riquadro di anteprima proporzionale al rapporto reale di #editorScrollContent (altezza adattata alla larghezza
+ * effettiva in px di --page-max-width o 100%, con fallback su #mainArea dalla Home Dashboard),
+ * espandibile fino al doppio (2x) su hover mantenendo le proporzioni reali, scorrevole con la rotella e cliccabile per confermare l'apertura della nota.
  * Deduplicazione delle note nel menu a tendina di cronologia (openNavHistoryMenu) con piccolo segnaposto a lineetta per i doppioni omessi, mantenendo lineare lo stack Indietro/Avanti.
  * Preservazione dello storico Undo/Redo della nota corrente in LRU al ritorno alla Dashboard (goHome) e tutela di _lastScroll durante isSwitchingNote.
  * FEAT LOCAL NOTE SEARCH: Ripristino automatico di AppState.searchCurrentNoteOnly = false e aggiornamento pillole ricerca su goHome() quando nessuna nota resta aperta.
@@ -186,9 +187,19 @@ Object.assign(UI, {
         let targetLeft = ctx.baseLeft;
 
         if (expanded) {
-            const desiredW = Math.round(ctx.baseWidth * 2);
-            const desiredH = Math.min(window.innerHeight - 20, Math.round(ctx.baseHeight * 2));
-            if (ctx.maxSideWidth >= desiredW) {
+            const aspectRatio = ctx.aspectRatio || (ctx.baseHeight / ctx.baseWidth);
+            const maxH = Math.max(120, window.innerHeight - 20);
+            let desiredW = Math.round(ctx.baseWidth * 2);
+            let desiredH = Math.round(desiredW * aspectRatio);
+            if (desiredH > maxH) {
+                desiredH = maxH;
+                desiredW = Math.round(desiredH / aspectRatio);
+            }
+            if (ctx.maxSideWidth < desiredW) {
+                desiredW = Math.floor(ctx.maxSideWidth);
+                desiredH = Math.round(desiredW * aspectRatio);
+            }
+            if (desiredW > ctx.baseWidth) {
                 targetW = desiredW;
                 targetH = desiredH;
                 targetLeft = ctx.side === 'left'
@@ -233,11 +244,34 @@ Object.assign(UI, {
             const menuEl = anchorEl.closest('.adv-dropdown');
             const menuRect = menuEl ? menuEl.getBoundingClientRect() : itemRect;
 
+            const realScroll = document.getElementById('editorScrollContent');
+            const mainArea = document.getElementById('mainArea');
+            const realContent = document.getElementById('noteContent');
+            const scrollClientW = (realScroll && realScroll.clientWidth > 0)
+                ? realScroll.clientWidth
+                : ((mainArea && mainArea.clientWidth > 0) ? mainArea.clientWidth : 900);
+            const realHeight = (realScroll && realScroll.clientHeight > 0)
+                ? realScroll.clientHeight
+                : ((mainArea && mainArea.clientHeight > 0) ? mainArea.clientHeight : Math.max(400, window.innerHeight - 60));
+            const pageMaxWidthRaw = getComputedStyle(document.documentElement).getPropertyValue('--page-max-width').trim();
+            const parsedMaxW = /^\d+(?:\.\d+)?px$/i.test(pageMaxWidthRaw) ? parseFloat(pageMaxWidthRaw) : NaN;
+            const scrollPad = realScroll ? window.getComputedStyle(realScroll) : null;
+            const horizPad = scrollPad ? ((parseFloat(scrollPad.paddingLeft) || 0) + (parseFloat(scrollPad.paddingRight) || 0)) : 0;
+            const realWidth = (!isNaN(parsedMaxW) && parsedMaxW > 0)
+                ? Math.min(scrollClientW, parsedMaxW + horizPad)
+                : scrollClientW;
+
+            const aspectRatio = realHeight / realWidth;
             const hasAmpleLeftSpace = menuRect.left > (window.innerWidth / 2) && (menuRect.left - 18) >= 300;
-            const previewWidth = hasAmpleLeftSpace ? Math.min(320, menuRect.left - 18) : 250;
-            const previewHeight = hasAmpleLeftSpace
-                ? Math.min(window.innerHeight - 20, Math.round(previewWidth * 0.8))
-                : 200;
+            const maxBaseWidth = hasAmpleLeftSpace ? Math.min(320, menuRect.left - 18) : 250;
+            const maxPreviewHeight = Math.max(120, window.innerHeight - 20);
+
+            let previewWidth = maxBaseWidth;
+            let previewHeight = Math.round(previewWidth * aspectRatio);
+            if (previewHeight > maxPreviewHeight) {
+                previewHeight = maxPreviewHeight;
+                previewWidth = Math.max(120, Math.round(previewHeight / aspectRatio));
+            }
 
             let box = document.getElementById('navHistoryPreviewBox');
             if (!box) {
@@ -320,13 +354,9 @@ Object.assign(UI, {
             box.style.width = previewWidth + 'px';
             box.style.height = previewHeight + 'px';
 
-            const realScroll = document.getElementById('editorScrollContent');
-            const realContent = document.getElementById('noteContent');
-            const realWidth = (realScroll && realScroll.clientWidth > 0) ? realScroll.clientWidth : 900;
-
             const inner = document.createElement('div');
             inner.style.cssText = `width:${realWidth}px; display:flex; flex-direction:column; box-sizing:border-box; transform-origin:top left; pointer-events:none;`;
-            if (realScroll) inner.style.padding = window.getComputedStyle(realScroll).padding;
+            if (scrollPad) inner.style.padding = scrollPad.padding;
 
             const titleDiv = document.createElement('div');
             titleDiv.className = 'title-input';
@@ -399,6 +429,7 @@ Object.assign(UI, {
                 targetIdx,
                 inner,
                 realWidth,
+                aspectRatio,
                 baseWidth: previewWidth,
                 baseHeight: previewHeight,
                 baseLeft: left,

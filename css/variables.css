@@ -131,7 +131,7 @@
     --shell-border: rgba(255, 255, 255, 0.22);
     --shell-hover: rgba(255, 255, 255, 0.14);
     --shell-active-bg: rgba(255, 255, 255, 0.24);
-    --shell-active-text: #ffffff;
+    --shell-active-text: #f9e9f4;
     --shell-input-bg: rgba(255, 255, 255, 0.95);
     --shell-input-text: #1f2937;
     --shell-input-secondary: #6b7280;

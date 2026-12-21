@@ -1,6 +1,7 @@
 /* =========================================================================
    WIDGETS.CSS
    Stili specifici per i Moduli Complessi e le Sandbox dell'Editor.
+   Spostate qui da advanced-table.css le regole di .widget-drag-handle/.adv-drag-handle/.widget-options-btn; uniformate a left: -28px (.columns-drag-handle a -22px sul wrapper da -6px), visibili solo su hover/focus-within, con opacity: 1 !important su hover.
    ========================================================================= */
 
 /* --- PROTEZIONE UI WIDGET (SANDBOX) --- */
@@ -44,6 +45,90 @@
 .widget-header.compact-header .widget-title {
     font-size: 0.85rem !important;
     color: var(--text-secondary) !important;
+}
+
+/* --- MANIGLIE WIDGET (DRAG & OPZIONI UNIFICATE) --- */
+.widget-drag-handle, .adv-drag-handle {
+    color: var(--text-secondary);
+    cursor: grab;
+    padding: 2px 6px;
+    border-radius: 4px;
+    opacity: 0.5;
+    display: flex;
+    align-items: center;
+}
+
+.widget-drag-handle:active, .adv-drag-handle:active {
+    cursor: grabbing;
+}
+
+.widget-drag-handle:hover, .adv-drag-handle:hover {
+    background: var(--item-hover);
+    opacity: 1;
+    color: var(--text-primary);
+}
+
+.widget-options-btn {
+    color: var(--text-secondary);
+    cursor: pointer;
+    padding: 2px 6px;
+    border-radius: 4px;
+    opacity: 0.5;
+    display: flex;
+    align-items: center;
+}
+
+.widget-options-btn:hover {
+    background: var(--item-hover);
+    opacity: 1;
+    color: var(--text-primary);
+}
+
+/* Maniglia ⠿ nel margine sinistro dei widget standard: visibile solo su hover/focus-within */
+.adv-table-header > .widget-drag-handle {
+    position: absolute;
+    left: -28px;
+    top: calc(50% - 2px);
+    transform: translateY(-50%);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s ease, background-color 0.2s ease, color 0.2s ease;
+}
+
+.adv-table-header > .widget-drag-handle::after {
+    content: '';
+    position: absolute;
+    top: -6px;
+    bottom: -6px;
+    left: 0;
+    right: -10px;
+    background: transparent;
+    pointer-events: auto;
+}
+
+.adv-widget-shell:hover > .adv-table-header > .widget-drag-handle,
+.adv-widget-shell:focus-within > .adv-table-header > .widget-drag-handle,
+.adv-table-wrapper:hover > .adv-table-header > .widget-drag-handle,
+.adv-table-wrapper:focus-within > .adv-table-header > .widget-drag-handle {
+    opacity: 0.5;
+    pointer-events: auto;
+}
+
+.adv-table-header > .widget-drag-handle:hover {
+    opacity: 1 !important;
+    background: var(--item-hover);
+    color: var(--text-primary);
+}
+
+@media (max-width: 768px) {
+    .adv-table-header > .widget-drag-handle {
+        position: static;
+        left: auto;
+        top: auto;
+        transform: none;
+        opacity: 0.5;
+        pointer-events: auto;
+    }
 }
 
 /* Modalità Lettura: Blocca click accidentali interni sui widget */
@@ -311,40 +396,36 @@ blockquote.block-citation:not(.adv-widget-shell) .citation-body { padding: 15px;
 .adv-multi-cursor.master { background-color: color-mix(in srgb, var(--accent-color) 45%, transparent); }
 
 /* --- WIDGET COLONNE --- */
-.adv-columns-container-wrap { 
+.editor-content .adv-columns-container-wrap { 
     position: relative; 
-    margin: 15px 0; 
-    padding: 15px 10px 10px 10px; 
-    border: 1px solid transparent; 
-    border-radius: 6px; 
+    margin: 15px 0 15px -6px; 
+    padding: 15px 10px 10px 6px; 
+    border-left: 1px solid transparent; 
     transition: border-color 0.2s, background-color 0.2s; 
     /*background: rgba(0,0,0,0.01); */
 }
-.adv-columns-container-wrap:hover, 
-.adv-columns-container-wrap:focus-within { 
-    border-color: var(--border-color); 
+.editor-content .adv-columns-container-wrap:hover, 
+.editor-content .adv-columns-container-wrap:focus-within { 
+    border-left-color: var(--border-color); 
     /*background: rgba(0,0,0,0.02); */
 }
 
-/* Maniglia di Spostamento Drag: posizionata esternamente a sinistra con ponte continuo di hover */
+/* Maniglia di Spostamento Drag + Menu Contestuale: -22px rispetto al wrapper (-6px) = -28px come .widget-drag-handle */
 .columns-drag-handle { 
     position: absolute; 
     top: 0px; 
-    left: -32px; 
+    left: -22px; 
     opacity: 0; 
     pointer-events: none; 
     z-index: 25; 
     border-radius: 4px; 
-    padding: 4px; 
-    width: 24px; 
-    height: 26px; 
+    padding: 2px 6px; 
     color: var(--text-secondary); 
     display: flex; 
     align-items: center; 
     justify-content: center; 
     cursor: grab; 
-    transition: opacity 0.2s, color 0.2s, background-color 0.2s, transform 0.1s; 
-    box-shadow: 0 1px 3px rgba(0,0,0,0.08); 
+    transition: opacity 0.2s, color 0.2s, background-color 0.2s; 
     user-select: none;
 }
 
@@ -355,7 +436,7 @@ blockquote.block-citation:not(.adv-widget-shell) .citation-body { padding: 15px;
     top: -6px;
     bottom: -6px;
     left: 0;
-    right: -14px;
+    right: -10px;
     background: transparent;
     pointer-events: auto;
 }
@@ -366,53 +447,14 @@ blockquote.block-citation:not(.adv-widget-shell) .citation-body { padding: 15px;
 
 .adv-columns-container-wrap:hover .columns-drag-handle, 
 .adv-columns-container-wrap:focus-within .columns-drag-handle { 
-    opacity: 0.85; 
+    opacity: 0.5; 
     pointer-events: auto !important; 
 }
 
 .columns-drag-handle:hover { 
     opacity: 1 !important; 
-    transform: scale(1.08); 
     color: var(--text-primary); 
     background: var(--item-hover); 
-    border-color: var(--accent-color); 
-}
-
-/* Pulsante Opzioni Ingranaggio: posizionato in alto a destra del riquadro */
-.columns-opt-btn { 
-    position: absolute; 
-    top: 6px; 
-    right: 0px; 
-    opacity: 0; 
-    pointer-events: none; 
-    z-index: 20; 
-    background: var(--bg-color); 
-    border: 1px solid var(--border-color); 
-    border-radius: 4px; 
-    padding: 4px; 
-    width: 26px; 
-    height: 26px; 
-    color: var(--text-secondary); 
-    display: flex; 
-    align-items: center; 
-    justify-content: center; 
-    transition: opacity 0.2s, color 0.2s, background-color 0.2s, transform 0.1s; 
-    box-shadow: 0 1px 3px rgba(0,0,0,0.08); 
-}
-
-.adv-columns-container-wrap:hover .columns-opt-btn, 
-.adv-columns-container-wrap:focus-within .columns-opt-btn { 
-    opacity: 0.85; 
-    pointer-events: auto !important; 
-    cursor: pointer; 
-}
-
-.columns-opt-btn:hover { 
-    opacity: 1 !important; 
-    transform: scale(1.08); 
-    color: var(--accent-color); 
-    background: var(--item-hover); 
-    border-color: var(--accent-color); 
 }
 
 .adv-columns-continuous { column-gap: 30px; column-width: 250px; width: 100%; outline: none; }
@@ -434,6 +476,7 @@ blockquote.block-citation:not(.adv-widget-shell) .citation-body { padding: 15px;
 .adv-columns-independent .col-resizer:hover, .adv-columns-independent .col-resizer.resizing { opacity: 0.5; }
 
 @media (max-width: 768px) {
+    .editor-content .adv-columns-container-wrap { margin-left: 0; padding-left: 10px; }
     .columns-drag-handle { left: 6px; }
     .adv-columns-independent { grid-template-columns: 1fr !important; grid-row-gap: 30px; }
     .adv-columns-independent > div.col-box { padding: 0 !important; }
@@ -488,25 +531,22 @@ blockquote.block-citation:not(.adv-widget-shell) .citation-body { padding: 15px;
     background: rgba(0, 0, 0, 0.02);
 }
 
-/* Maniglia di Spostamento Drag per Barra Pulsanti: top: 0px, left: -24px con ponte hover continuo */
+/* Maniglia di Spostamento Drag per Barra Pulsanti: top: 0px, left: -28px, allineata a .widget-drag-handle */
 .btnbar-drag-handle {
     position: absolute;
     top: 0px;
-    left: -24px;
+    left: -28px;
     opacity: 0;
     pointer-events: none;
     z-index: 25;
     border-radius: 4px;
-    padding: 4px;
-    width: 22px;
-    height: 24px;
+    padding: 2px 6px;
     color: var(--text-secondary);
     display: flex;
     align-items: center;
     justify-content: center;
     cursor: grab;
-    transition: opacity 0.2s ease, color 0.2s ease, background-color 0.2s ease, transform 0.1s ease;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+    transition: opacity 0.2s ease, color 0.2s ease, background-color 0.2s ease;
     user-select: none;
 }
 
@@ -529,22 +569,18 @@ blockquote.block-citation:not(.adv-widget-shell) .citation-body { padding: 15px;
 
 .adv-btnbar-container:hover .btnbar-drag-handle,
 .adv-btnbar-container:focus-within .btnbar-drag-handle {
-    opacity: 0.85;
-    border: 1px solid var(--border-color);
-    background: var(--bg-color);
+    opacity: 0.5;
     pointer-events: auto !important;
 }
 
 .btnbar-drag-handle:hover {
     opacity: 1 !important;
-    transform: scale(1.08);
     color: var(--text-primary);
     background: var(--item-hover);
-    border-color: var(--accent-color);
 }
 
 @media (max-width: 768px) {
     .btnbar-drag-handle {
-        left: 4px;
+        left: 6px;
     }
 }

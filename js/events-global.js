@@ -25,6 +25,7 @@
  * FIX CTRL+X SIMPLE TABLES: Esclusione coerente di .simple-table-wrapper dal blocco su Ctrl+X (allineato a editor-copy.js).
  * FEAT LOCAL SEARCH ESC CARET: In Edit Mode, ESC su ricerca locale dall'editor conserva la selezione sull'occorrenza attiva.
  * FIX HISTORY PREVIEW SCROLL: Esclusi #navHistoryPreviewBox e #docPreviewTooltip dal listener globale di scroll per evitare la chiusura automatica del menu storico durante il montaggio di widget con auto-scroll (es. Timeline, Calendario).
+ * FIX CTRL+F VIEWPORT ANCHOR: Resetta _currentHighlightIndex = -1 su riattivazione di Ctrl+F/Ctrl+Shift+F con testo già presente per ripartire dalla parte visibile della nota.
  */
 
 window.EventsGlobal = window.EventsGlobal || {};
@@ -361,6 +362,7 @@ Object.assign(EventsGlobal, {
                         searchInputEl.select();
                     }
                     if (searchInputEl.value.length > 0 && typeof EventsGlobal._executeSearchLogic === 'function') {
+                        AppState._currentHighlightIndex = -1;
                         EventsGlobal._executeSearchLogic(searchInputEl, true);
                         if (typeof UI !== 'undefined' && typeof UI._restoreTreeScrollAnchor === 'function') {
                             UI._restoreTreeScrollAnchor(anchor);

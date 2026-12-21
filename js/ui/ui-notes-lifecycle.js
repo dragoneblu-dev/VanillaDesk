@@ -21,6 +21,7 @@
  * FIX SEARCH CLEAR BUTTON: addNote() nasconde #searchControls anziché #searchClearBtn per non far sparire permanentemente il tasto X.
  * FIX SEARCH SCOPE PILL SYNC: Aggiornamento delle pillole di ambito ricerca (renderPills) in selectNote() al cambio nota.
  * Aggiornamento colori inline dell'icona nodo in updateCurrentNote() tramite variabili --shell-*, mantenendo opacità piena sulle icone con colore caratteristico.
+ * FIX SCROLL RESTORE ASYNC IMAGES & HISTORY PRIORITY: Riallineamento di _lastScroll su requestAnimationFrame e su evento load delle immagini, con priorità al ripristino della posizione salvata durante la navigazione sullo storico anche in presenza di una ricerca o filtro segnalibri attivo.
  */
 
 Object.assign(UI, {
@@ -212,11 +213,11 @@ Object.assign(UI, {
                 const scrollArea = document.querySelector('.editor-scroll-content');
                 if (scrollArea) scrollArea.scrollTop = 0;
                 return;
-            } else if (AppState.showBookmarksInTree || UI._pendingGoToBookmarkNoteId === id) {
+            } else if ((AppState.showBookmarksInTree && !isHistoryNavigation) || UI._pendingGoToBookmarkNoteId === id) {
                 UI._pendingGoToBookmarkNoteId = null;
                 UI._scrollToNoteBookmark(document.getElementById('noteContent'), true);
                 return;
-            } else if (AppState.searchFilter && AppState.searchFilter.length > 0) {
+            } else if (AppState.searchFilter && AppState.searchFilter.length > 0 && !isHistoryNavigation) {
                 if (AppState._totalHighlights > 0 && typeof AppState._focusHighlight === 'function') {
                     const idx = (AppState._currentHighlightIndex >= 0 && AppState._currentHighlightIndex < AppState._totalHighlights)
                         ? AppState._currentHighlightIndex
@@ -628,7 +629,7 @@ Object.assign(UI, {
                 AppState.isSwitchingNote = false;
                 UI.updateTOCScrollSpy();
             }, 80);
-        } else if (AppState.searchFilter && AppState.searchFilter.length > 0) {
+        } else if (AppState.searchFilter && AppState.searchFilter.length > 0 && !isHistoryNavigation) {
             const searchOpenedAt = Date.now();
             const hasUserScrolledSinceOpen = () => typeof EventsGlobal !== 'undefined' && EventsGlobal._lastUserScrollInput > searchOpenedAt;
 
@@ -707,7 +708,7 @@ Object.assign(UI, {
                 }, 80);
             }
             setTimeout(() => { AppState.isSwitchingNote = false; UI.updateTOCScrollSpy(); }, 300);
-        } else if (AppState.showBookmarksInTree) {
+        } else if (AppState.showBookmarksInTree && !isHistoryNavigation) {
             UI._scrollToNoteBookmark(contentEl, true);
             setTimeout(() => {
                 if (AppState.currentNoteId === id) {
@@ -717,6 +718,14 @@ Object.assign(UI, {
                 UI.updateTOCScrollSpy();
             }, 80);
         } else {
+            if (AppState.searchFilter && AppState.searchFilter.length > 0) {
+                AppState._totalHighlights = contentEl ? contentEl.querySelectorAll('mark.search-highlight').length : 0;
+                AppState._highlightSyncBetween = false;
+                const searchCounter = document.getElementById('searchCounter');
+                if (searchCounter) {
+                    searchCounter.innerText = AppState._totalHighlights > 0 ? `1/${AppState._totalHighlights}` : '0/0';
+                }
+            }
             const openStartedAt = Date.now();
             const hasUserScrolledSinceOpen = () => typeof EventsGlobal !== 'undefined' && EventsGlobal._lastUserScrollInput > openStartedAt;
             const restoreLastScroll = () => {
@@ -729,7 +738,13 @@ Object.assign(UI, {
             restoreLastScroll();
             setTimeout(() => {
                 if (!hasUserScrolledSinceOpen()) restoreLastScroll();
-                setTimeout(() => { AppState.isSwitchingNote = false; UI.updateTOCScrollSpy(); }, 100);
+                setTimeout(() => {
+                    AppState.isSwitchingNote = false;
+                    UI.updateTOCScrollSpy();
+                    if (AppState.searchFilter && AppState._totalHighlights > 0 && typeof AppState.syncHighlightToPosition === 'function') {
+                        AppState.syncHighlightToPosition(false);
+                    }
+                }, 100);
             }, 150);
         }
 

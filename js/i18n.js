@@ -1676,6 +1676,7 @@ doc_browser: {
     toast_created_root: "Nota \"{title}\" creata e collegata!"
 },
 widget_manager: {
+    drag_or_options: "Trascina per spostare • Clicca per le opzioni",
     drag_to_move: "Trascina per spostare",
     options: "Opzioni",
     loading: "Caricamento...",
@@ -3758,6 +3759,7 @@ doc_browser: {
     toast_created_root: "Note \"{title}\" created and linked!"
 },
 widget_manager: {
+    drag_or_options: "Drag to move • Click for options",
     drag_to_move: "Drag to move",
     options: "Options",
     loading: "Loading...",
@@ -5839,6 +5841,7 @@ doc_browser: {
     toast_created_root: "¡Nota \"{title}\" creada y vinculada!"
 },
 widget_manager: {
+    drag_or_options: "Arrastra para mover • Haz clic para opciones",
     drag_to_move: "Arrastra para mover",
     options: "Opciones",
     loading: "Cargando...",
@@ -7919,6 +7922,7 @@ doc_browser: {
     toast_created_root: "Notiz \"{title}\" erstellt und verknüpft!"
 },
 widget_manager: {
+    drag_or_options: "Ziehen zum Verschieben • Klicken für Optionen",
     drag_to_move: "Ziehen zum Verschieben",
     options: "Optionen",
     loading: "Laden...",

@@ -18,6 +18,7 @@
  * AUTOINCREMENT: Rendering cella read-only monospace per la nuova tipologia 'autoincrement'.
  * SIMBOLO/UNITÀ NUMERICA: Rendering del simbolo opzionale (%, €, $) subito fuori dall'input numerico.
  * FEAT BUTTON COMMENT: Rendering di data-tooltip sui pulsanti macro di colonna quando configurato.
+ * FEAT ADAPTIVE DATE RANGE: Range date/datetime in wrapper .adv-date-range-wrap (1 riga con ➔ se c'è spazio, 2 righe da:/a: se stretto) sia in modifica che in sola lettura.
  */
 
 Object.assign(AdvancedTable, {
@@ -199,10 +200,18 @@ Object.assign(AdvancedTable, {
 
                 if (isEdit) {
                     return `
-                        <div class="adv-date-ro-row" style="width:100%;">
-                            <input type="${inputType}" value="${startVal}" class="adv-range-input" onkeydown="if(event.key==='Enter'){event.preventDefault(); this.blur();}" onblur="AdvancedTable.updateDateRange('${tableId}', '${row.id}', '${col.id}', this.value, 'start')" ${readonly}>
-                            <span class="adv-date-ro-label">➔</span>
-                            <input type="${inputType}" value="${endVal}" class="adv-range-input" onkeydown="if(event.key==='Enter'){event.preventDefault(); this.blur();}" onblur="AdvancedTable.updateDateRange('${tableId}', '${row.id}', '${col.id}', this.value, 'end')" ${readonly}>
+                        <div class="adv-date-range-wrap is-${col.type} is-edit">
+                            <div class="adv-date-range-inner">
+                                <div class="adv-date-ro-row adv-date-edit-row">
+                                    <span class="adv-date-ro-label adv-date-stacked-only">${I18n.t('adv_cell.date_from')}</span>
+                                    <input type="${inputType}" value="${startVal}" class="adv-range-input" onkeydown="if(event.key==='Enter'){event.preventDefault(); this.blur();}" onblur="AdvancedTable.updateDateRange('${tableId}', '${row.id}', '${col.id}', this.value, 'start')" ${readonly}>
+                                </div>
+                                <span class="adv-date-range-arrow">➔</span>
+                                <div class="adv-date-ro-row adv-date-edit-row">
+                                    <span class="adv-date-ro-label adv-date-stacked-only">${I18n.t('adv_cell.date_to')}</span>
+                                    <input type="${inputType}" value="${endVal}" class="adv-range-input" onkeydown="if(event.key==='Enter'){event.preventDefault(); this.blur();}" onblur="AdvancedTable.updateDateRange('${tableId}', '${row.id}', '${col.id}', this.value, 'end')" ${readonly}>
+                                </div>
+                            </div>
                         </div>
                     `;
                 } else {
@@ -211,9 +220,12 @@ Object.assign(AdvancedTable, {
                     if (startVal && col.type === 'datetime') sDisp = startVal.replace('T', ' ');
                     if (endVal && col.type === 'datetime') eDisp = endVal.replace('T', ' ');
 
-                    return `<div class="adv-date-ro-container">
-                                <div class="adv-date-ro-row"><span class="adv-date-ro-label">${I18n.t('adv_cell.date_from')}</span><span>${sDisp}</span></div>
-                                <div class="adv-date-ro-row"><span class="adv-date-ro-label">${I18n.t('adv_cell.date_to')}</span><span>${eDisp}</span></div>
+                    return `<div class="adv-date-range-wrap is-${col.type} is-ro">
+                                <div class="adv-date-range-inner">
+                                    <div class="adv-date-ro-row"><span class="adv-date-ro-label adv-date-stacked-only">${I18n.t('adv_cell.date_from')}</span><span>${sDisp}</span></div>
+                                    <span class="adv-date-range-arrow">➔</span>
+                                    <div class="adv-date-ro-row"><span class="adv-date-ro-label adv-date-stacked-only">${I18n.t('adv_cell.date_to')}</span><span>${eDisp}</span></div>
+                                </div>
                             </div>`;
                 }
             } else {

@@ -5,7 +5,7 @@
  * Gestione della propagazione di sola lettura per le citazioni e calcolo dell'Opacità Condizionale via CSS color-mix.
  * Risoluzione relazioni tramite 'resolveRelationDetails' e precedenza isDateCol sulle aggregazioni MAX/MIN.
  * Supporto all'ordinamento rapido su th con ondblclick per tabelle pivot.
- * Preservazione dell'altezza reale del contenitore grafico per evitare sbalzi verticali durante gli aggiornamenti.
+ * Preservazione dell'altezza reale del contenitore grafico durante il re-render (a parità di larghezza) con ripristino a defaultMinH prima della nuova misurazione.
  * Motore dedicato buildTimeSeriesChartData per grafici temporali continui con granularità, finestre e limite di sicurezza.
  * FIX TOOLTIP CONTRAST: Utilizzo di var(--tooltip-text-secondary) nel tooltip di colonna Pivot.
  * FIX TIME SERIES DECOUPLING: Disaccoppiato fillTimeGaps da granularità e finestra temporale (con supporto a 15d e 160d) e valorizzazione monthLabel anche senza gap filling.
@@ -796,6 +796,7 @@ const AdvancedPivot = {
         const chartTypeKey = state.chartConfig?.type || 'bar';
         const chartLegendKey = state.chartConfig?.legendPos || 'bottom';
         const chartConfigSig = `${chartHeightKey}_${chartTypeKey}_${chartLegendKey}`;
+        const currentWrapWidth = wrapper.offsetWidth || 0;
 
         const existingChartContainer = document.getElementById(`chart_container_${tableId}`);
         if (hasChart && existingChartContainer && existingChartContainer.offsetHeight > 0) {
@@ -803,6 +804,7 @@ const AdvancedPivot = {
             if (!prevCached || prevCached.sig === chartConfigSig) {
                 AdvancedPivot._lastChartHeights[tableId] = {
                     sig: chartConfigSig,
+                    width: currentWrapWidth,
                     height: existingChartContainer.offsetHeight
                 };
             }
@@ -830,15 +832,17 @@ const AdvancedPivot = {
         }
 
         let html = '';
+        let defaultMinH = 0;
 
         if (hasChart) {
             const isPie = chartTypeKey === 'doughnut' || chartTypeKey === 'pie';
-            let defaultMinH = isPie ? 380 : 400;
+            defaultMinH = isPie ? 380 : 400;
             if (chartHeightKey === 'small') defaultMinH = isPie ? 270 : 260;
             else if (chartHeightKey === 'large') defaultMinH = isPie ? 550 : 600;
 
             const cachedEntry = AdvancedPivot._lastChartHeights[tableId];
-            const preservedH = (cachedEntry && cachedEntry.sig === chartConfigSig && cachedEntry.height > defaultMinH)
+            const sameWidth = cachedEntry && (!cachedEntry.width || !currentWrapWidth || Math.abs(cachedEntry.width - currentWrapWidth) < 20);
+            const preservedH = (cachedEntry && cachedEntry.sig === chartConfigSig && sameWidth && cachedEntry.height > defaultMinH)
                 ? cachedEntry.height
                 : defaultMinH;
 
@@ -995,12 +999,15 @@ const AdvancedPivot = {
                 const containerId = `chart_container_${tableId}`;
                 AdvancedTableCharts.renderChart(tableId, containerId, pivotRows, state);
                 const el = document.getElementById(containerId);
-                if (el && el.offsetHeight > 0) {
-                    AdvancedPivot._lastChartHeights[tableId] = {
-                        sig: chartConfigSig,
-                        height: el.offsetHeight
-                    };
-                    el.style.minHeight = `${el.offsetHeight}px`;
+                if (el) {
+                    el.style.minHeight = `${defaultMinH}px`;
+                    if (el.offsetHeight > 0) {
+                        AdvancedPivot._lastChartHeights[tableId] = {
+                            sig: chartConfigSig,
+                            width: wrapper.offsetWidth || 0,
+                            height: el.offsetHeight
+                        };
+                    }
                 }
             };
 

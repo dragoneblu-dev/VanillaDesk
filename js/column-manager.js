@@ -10,6 +10,7 @@
  * FIX MEDIA HYDRATION & STORAGE SANITIZATION: Richiamo a Editor.hydrateMedia in render() per risolvere il mancato caricamento immagini al primo open workspace, sanitizzazione di state.contents (rimozione blob:/broken/search-highlight) e unwrap pulito in destroyAndUnwrap.
  * FIX RESIZE UNDO/REDO & ZERO-DELTA: Snapshot pre-resize catturato in startResize e registrato in undoStack prima di applicare le nuove larghezze in handleMouseUp; ripristino immediato alle larghezze iniziali se snappedDelta torna a 0.
  * CLEANUP MENU COLONNE: Rimossa la voce ridondante "Elimina" da ColumnManager.openMenu.
+ * FEAT UNIFIED DRAG/OPTIONS HANDLE: Rimossa .columns-opt-btn (⚙️); la maniglia .columns-drag-handle (⠿) gestisce sia drag sia menu contestuale (con guardia anti-drag).
  */
 
 const ColumnManager = {
@@ -353,12 +354,9 @@ const ColumnManager = {
         bodyContainer.innerHTML = `
             <div class="adv-columns-container-wrap">
                 ${isEdit ? `
-                <span class="widget-drag-handle adv-drag-handle columns-drag-handle" title="${I18n.t('adv_render.drag_to_move')}" draggable="true" ondragstart="ColumnManager.onDragStart(event, '${id}')" ondragend="ColumnManager.onDragEnd(event)">
+                <span class="widget-drag-handle adv-drag-handle columns-drag-handle" id="col-opt-${id}" title="${I18n.t('widget_manager.drag_or_options')}" draggable="true" onmousedown="this._didDrag=false;" ondragstart="this._didDrag=true; ColumnManager.onDragStart(event, '${id}')" ondragend="ColumnManager.onDragEnd(event); const el=this; setTimeout(()=>{el._didDrag=false;},0);" onclick="if(this._didDrag){this._didDrag=false;return;} ColumnManager.openMenu(event, '${id}')">
                     ${Icons.dragHandle}
                 </span>
-                <button class="adv-icon-btn columns-opt-btn" id="col-opt-${id}" title="${I18n.t('columns_widget.opt_title')}" onclick="ColumnManager.openMenu(event, '${id}')">
-                    ${Icons.gear}
-                </button>
                 ` : ''}
                 ${innerHTML}
             </div>

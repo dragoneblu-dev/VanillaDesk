@@ -1,6 +1,7 @@
 /* =========================================================================
    css/editor.css
    Allineamento verticale in alto (.editor-content li img { vertical-align: top; }) per mantenere il marker degli elenchi sul bordo superiore delle immagini.
+   Rimosso il blocco CSS morto duplicato (Colonne, Snippet, Button Bar), ora gestito esclusivamente in css/widgets.css.
    ========================================================================= */
 
 :root {

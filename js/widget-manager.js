@@ -12,6 +12,7 @@
  * avviso su hover in basso, selezione altezza (400px/250px) e modifica link video.
  * BOOKMARK ICON SYNC: Sincronizzazione automatica in mountAll delle icone piene (Icons.bookmarkFilled) per segnalibri con nota.
  * FIX MOVE IMAGE FROM COLUMNS: moveWidgetToNote ripulisce <p>/.col-box vuoti e sincronizza ColumnManager.syncStateFromDOM quando un'immagine viene spostata da una colonna a un'altra nota.
+ * FEAT UNIFIED DRAG/OPTIONS HANDLE: updateShellUI assegna optionsId e onOptionsClick (con guardia anti-drag) direttamente a .widget-drag-handle (⠿) nascondendo .widget-options-btn.
  */
 
 const LegacyMigrator = {
@@ -594,17 +595,43 @@ const WidgetManager = {
             header.classList.remove('compact-header');
         }
 
+        const hasOptions = typeof config.onOptionsClick === 'function';
         const dragHandle = shell.querySelector('.widget-drag-handle');
+        const optionsBtn = shell.querySelector('.widget-options-btn');
+
+        // Rimuove preventivamente optionsId dal vecchio bottone opzioni per evitare ID duplicati
+        if (optionsBtn && dragHandle) {
+            if (config.optionsId && optionsBtn.id === config.optionsId) optionsBtn.removeAttribute('id');
+            optionsBtn.style.display = 'none';
+            optionsBtn.onclick = null;
+        }
+
         if (dragHandle) {
             dragHandle.style.display = isEdit ? 'flex' : 'none';
             dragHandle.setAttribute('draggable', 'true');
-            dragHandle.setAttribute('title', I18n.t('widget_manager.drag_to_move'));
-            dragHandle.ondragstart = (e) => { if (config.onDragStart) config.onDragStart(e, id); };
-            dragHandle.ondragend = (e) => { if (config.onDragEnd) config.onDragEnd(e); };
-        }
+            dragHandle.setAttribute('title', I18n.t(hasOptions ? 'widget_manager.drag_or_options' : 'widget_manager.drag_to_move'));
+            if (hasOptions && config.optionsId) dragHandle.id = config.optionsId;
+            else if (config.optionsId && dragHandle.id === config.optionsId) dragHandle.removeAttribute('id');
 
-        const optionsBtn = shell.querySelector('.widget-options-btn');
-        if (optionsBtn) {
+            dragHandle._didDrag = false;
+            dragHandle.onmousedown = () => { dragHandle._didDrag = false; };
+            dragHandle.ondragstart = (e) => {
+                dragHandle._didDrag = true;
+                if (config.onDragStart) config.onDragStart(e, id);
+            };
+            dragHandle.ondragend = (e) => {
+                if (config.onDragEnd) config.onDragEnd(e);
+                setTimeout(() => { dragHandle._didDrag = false; }, 0);
+            };
+            dragHandle.onclick = hasOptions ? (e) => {
+                if (dragHandle._didDrag) {
+                    dragHandle._didDrag = false;
+                    return;
+                }
+                e.stopPropagation();
+                config.onOptionsClick(e, id);
+            } : null;
+        } else if (optionsBtn) {
             optionsBtn.style.display = isEdit ? 'flex' : 'none';
             optionsBtn.setAttribute('title', I18n.t('widget_manager.options'));
             optionsBtn.onclick = (e) => { if (config.onOptionsClick) config.onOptionsClick(e, id); };

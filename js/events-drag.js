@@ -17,6 +17,7 @@
  * FEAT SIDE COLUMN DROP & PADDING ROUTING: Supporto al drop laterale (immagini e blocchi interi) anche sul padding esterno di #editorScrollContent, fallback robusto su scrollArea.drop / editorEl.drop e preservazione stato su dragleave verso scrollArea.
  * FEAT VERTICAL BLOCKS IN COLUMNS: Supporto al rilascio verticale di blocchi interi selezionati (paragrafi, titoli, elenchi/checklist, citazioni) dentro, tra e fuori dalle colonne con sincronizzazione stato colonne.
  * FEAT UNIFIED SELECTION DRAG (TEXT + IMAGE): Drag & Drop coerente per selezioni miste Testo + Immagine indipendentemente dall'avvio su testo o immagine, e supporto immagini nelle colonne in flusso continuo (.adv-columns-continuous).
+ * FIX BLOCKS DROP INSIDE LIST: Quando il drag di blocchi interi cade in mezzo a un elenco (<li> non sul bordo esterno e non sul checkbox o su sé stessi), riusa direttamente _resolveRangeDropTarget e _executeRangeDrop.
  */
 
 window.EventsGlobal = window.EventsGlobal || {};
@@ -384,6 +385,7 @@ Object.assign(EventsGlobal, {
                 AppState._draggedBlocksData = null;
                 AppState._draggedRangeData = null;
                 AppState._activeColumnSideDrop = null;
+                AppState._activeBlocksAsRangeDrop = null;
                 EventsGlobal._imgMouseDownSel = null;
 
                 if (ok) {
@@ -423,6 +425,7 @@ Object.assign(EventsGlobal, {
             AppState._draggedBlocksData = null;
             AppState._draggedRangeData = null;
             AppState._activeColumnSideDrop = null;
+            AppState._activeBlocksAsRangeDrop = null;
 
             let target = e.target;
             if (target && target.nodeType === 3) target = target.parentNode;
@@ -606,6 +609,7 @@ Object.assign(EventsGlobal, {
                 const plainText = sel.toString();
                 const wholeBlocks = EventsGlobal._getSelectedWholeBlocks(range, sel, editorEl);
                 if (wholeBlocks && !(wholeBlocks.blocks.length === 1 && wholeBlocks.blocks[0].tagName === 'IMG')) {
+                    wholeBlocks.range = range.cloneRange();
                     AppState._draggedBlocksData = wholeBlocks;
                     e.dataTransfer.effectAllowed = 'move';
                     if (isMultiSelectionWithImg) EventsGlobal._setSelectionDragGhost(e, plainText);
@@ -795,7 +799,7 @@ Object.assign(EventsGlobal, {
                 return;
             }
 
-            // DRAG DI UNO O PIU' PARAGRAFI/BLOCCHI INTERI: indicatore laterale (colonne) o verticale (dentro/tra/fuori colonne)
+            // DRAG DI UNO O PIU' PARAGRAFI/BLOCCHI INTERI: indicatore laterale (colonne), interno (in mezzo agli elenchi) o verticale (dentro/tra/fuori colonne)
             if (AppState._draggedBlocksData && AppState.isEditMode) {
                 const dropNode = EventsGlobal._resolveDropNodeAtPoint(e.clientX, e.clientY, e.target);
                 const sideTarget = dropNode
@@ -808,6 +812,7 @@ Object.assign(EventsGlobal, {
 
                 if (sideTarget) {
                     AppState._activeColumnSideDrop = sideTarget;
+                    AppState._activeBlocksAsRangeDrop = null;
                     e.preventDefault();
                     e.dataTransfer.dropEffect = 'move';
                     EventsGlobal._updateDragScrollAssist(e.clientY);
@@ -815,6 +820,31 @@ Object.assign(EventsGlobal, {
                     return;
                 }
                 AppState._activeColumnSideDrop = null;
+
+                // Se il puntatore è dentro un elenco (<li> non sul bordo esterno, non su checkbox e non su sé stessi), riusa _resolveRangeDropTarget
+                const hoverLi = dropNode && dropNode.closest && !dropNode.closest('input, .adv-checklist-cb') ? dropNode.closest('li') : null;
+                const isSelfTarget = hoverLi && AppState._draggedBlocksData.blocks.some(b => b === hoverLi || b.contains(hoverLi));
+                const hoverList = hoverLi && !isSelfTarget && !hoverLi.closest('.adv-journal-wrapper, .block-citation') ? hoverLi.parentNode : null;
+                if (hoverList && (hoverList.tagName === 'UL' || hoverList.tagName === 'OL') && AppState._draggedBlocksData.range) {
+                    const liRect = hoverLi.getBoundingClientRect();
+                    const isTop = e.clientY < liRect.top + (liRect.height / 2);
+                    const isListEdge = (isTop && !hoverLi.previousElementSibling) || (!isTop && !hoverLi.nextElementSibling);
+                    if (!isListEdge) {
+                        const rangeTarget = EventsGlobal._resolveRangeDropTarget(e, editorEl, AppState._draggedBlocksData);
+                        if (rangeTarget) {
+                            AppState._activeBlocksAsRangeDrop = rangeTarget;
+                            e.preventDefault();
+                            e.dataTransfer.dropEffect = 'move';
+                            EventsGlobal._updateDragScrollAssist(e.clientY);
+                            EventsGlobal._showVerticalDropIndicator({
+                                side: 'left',
+                                rect: { top: rangeTarget.rect.top, left: rangeTarget.rect.left + 2, height: Math.max(16, Math.min(36, rangeTarget.rect.height || 20)) }
+                            });
+                            return;
+                        }
+                    }
+                }
+                AppState._activeBlocksAsRangeDrop = null;
 
                 const verticalTarget = dropNode
                     ? EventsGlobal._resolveVerticalBlocksDropTarget(e, dropNode, editorEl, AppState._draggedBlocksData)
@@ -888,6 +918,7 @@ Object.assign(EventsGlobal, {
                 const rect = editorEl.getBoundingClientRect();
                 if (e.clientX <= rect.left || e.clientX >= rect.right || e.clientY <= rect.top || e.clientY >= rect.bottom) {
                     AppState._activeColumnSideDrop = null;
+                    AppState._activeBlocksAsRangeDrop = null;
                     EventsGlobal.hideDropIndicator();
                     // Interrompiamo lo scroll forzato se il mouse esce fisicamente dall'editor
                     if (EventsGlobal._dragScrollTimer) {
@@ -912,6 +943,7 @@ Object.assign(EventsGlobal, {
             AppState._draggedBlocksData = null;
             AppState._draggedRangeData = null;
             AppState._activeColumnSideDrop = null;
+            AppState._activeBlocksAsRangeDrop = null;
             EventsGlobal._imgMouseDownSel = null;
             document.querySelectorAll('.node-content').forEach(el => { el.classList.remove('drag-top', 'drag-bottom', 'drag-middle'); }); 
             const tc = document.getElementById('treeContainer');
@@ -1205,14 +1237,34 @@ Object.assign(EventsGlobal, {
                 return;
             }
 
-            // RILASCIO DI UNO O PIU' BLOCCHI INTERI (LATERALE AUTO-COLONNE O VERTICALE DENTRO/TRA/FUORI COLONNE)
+            // RILASCIO DI UNO O PIU' BLOCCHI INTERI (LATERALE AUTO-COLONNE, DENTRO ELENCO VIA RANGE, O VERTICALE)
             if (AppState._draggedBlocksData && AppState.isEditMode) {
                 const draggedBlocksData = AppState._draggedBlocksData;
                 const activeSideDrop = AppState._activeColumnSideDrop;
+                const activeRangeDrop = AppState._activeBlocksAsRangeDrop;
                 AppState._draggedBlocksData = null;
                 AppState._activeColumnSideDrop = null;
+                AppState._activeBlocksAsRangeDrop = null;
 
                 EventsGlobal.stopDragAssist();
+
+                if (activeRangeDrop && draggedBlocksData.range) {
+                    e.preventDefault();
+                    e.stopPropagation();
+
+                    if (EventsGlobal._executeRangeDrop(activeRangeDrop, draggedBlocksData, editorEl)) {
+                        if (typeof Editor !== 'undefined') {
+                            if (typeof Editor._ensureLastLineBreak === 'function') Editor._ensureLastLineBreak(editorEl);
+                            if (typeof Editor.healFontArtifacts === 'function') Editor.healFontArtifacts(editorEl);
+                        }
+                        setTimeout(() => {
+                            if (typeof WidgetManager !== 'undefined') WidgetManager.mountAll();
+                            if (typeof Store !== 'undefined') Store.triggerAutoSave();
+                            EventsGlobal.scheduleHashtagHighlights();
+                        }, 10);
+                    }
+                    return;
+                }
 
                 const dropNode = EventsGlobal._resolveDropNodeAtPoint(e.clientX, e.clientY, e.target);
                 const sideTarget = activeSideDrop || (dropNode
