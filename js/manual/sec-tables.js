@@ -4,7 +4,7 @@ Manual.registerSection(
     '4. Tabelle Semplici vs Database (Guida Completa)',
     `<p id="sec-4-comparison">L'applicazione offre due componenti distinti per la gestione dei dati tabellari, accessibili dal menu <b>"Blocchi"</b>: le <b>Tabelle Semplici (🔲)</b>, progettate per l'impaginazione editoriale, e le <b>Tabelle Database (📊)</b>, che implementano un vero e proprio RDBMS relazionale in-memory.</p>
 
-    <div style="background: rgba(37,99,235,0.05); border-left: 4px solid var(--accent-color); padding: 15px; border-radius: 4px; margin-bottom: 20px;">
+    <div style="background: var(--accent-soft-bg); border-left: 4px solid var(--accent-color); padding: 15px; border-radius: 4px; margin-bottom: 20px;">
         <h4 style="margin-top:0; color:var(--accent-color);">Criterio di Scelta Operativo:</h4>
         <p style="margin-bottom:0; font-size:0.9rem; line-height:1.5;">
             • Scegli le <b>Tabelle Semplici</b> se devi impaginare testo libero, inserire elenchi o immagini all'interno delle celle, unire celle contigue (rowspan/colspan), colorare manualmente sfondi specifici o incollare porzioni di fogli di calcolo Excel.<br>

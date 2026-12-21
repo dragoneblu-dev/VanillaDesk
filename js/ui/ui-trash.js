@@ -66,7 +66,7 @@ Object.assign(UI, {
                 });
 
                 bodyHTML += `
-                    <div style="background: rgba(37,99,235,0.06); border: 1px solid rgba(37,99,235,0.25); border-radius: 6px; margin-bottom: 15px; flex-shrink: 0; overflow: hidden; box-sizing: border-box;">
+                    <div style="background: var(--accent-soft-bg); border: 1px solid var(--accent-soft-border); border-radius: 6px; margin-bottom: 15px; flex-shrink: 0; overflow: hidden; box-sizing: border-box;">
                         <div style="padding: 12px 14px; display: flex; justify-content: space-between; align-items: center; gap: 10px; cursor: pointer; user-select: none;" onclick="UI.Trash.toggleOrphansList()">
                             <div style="display: flex; align-items: center; gap: 8px; min-width: 0;">
                                 <span id="trashOrphansToggleArrow" style="display: inline-flex; color: var(--text-secondary); transition: transform 0.2s ease; flex-shrink: 0;">${Icons.chevronRight}</span>
@@ -83,7 +83,7 @@ Object.assign(UI, {
                                 ${btnOrphans}
                             </button>
                         </div>
-                        <div id="trashOrphansList" class="adv-scroll-container" style="display: none; flex-direction: column; gap: 4px; max-height: 180px; overflow-y: auto; padding: 8px 14px 10px 14px; border-top: 1px dashed rgba(37,99,235,0.25);">
+                        <div id="trashOrphansList" class="adv-scroll-container" style="display: none; flex-direction: column; gap: 4px; max-height: 180px; overflow-y: auto; padding: 8px 14px 10px 14px; border-top: 1px dashed var(--accent-soft-border);">
                             ${filesListHTML}
                         </div>
                     </div>

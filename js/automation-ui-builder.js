@@ -381,7 +381,7 @@ const AutomationUIBuilder = {
             }
 
             filterColOptionsArray.forEach(opt => {
-                let style = opt.val === 'SYS_JS_FORMULA' ? 'font-weight:bold; color:var(--accent-color); background:rgba(37,99,235,0.05);' : '';
+                let style = opt.val === 'SYS_JS_FORMULA' ? 'font-weight:bold; color:var(--accent-color); background:var(--accent-soft-bg);' : '';
                 fltColHtml += `<option value="${opt.val}" ${flt.colId === opt.val ? 'selected' : ''} style="${style}">${opt.label}</option>`;
             });
 

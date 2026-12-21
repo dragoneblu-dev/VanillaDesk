@@ -104,7 +104,7 @@ Object.assign(WorkflowApp, {
         bgPresets.forEach(p => {
             const isSel = (currentBg === p.val) || (!currentBg && !p.val);
             const border = isSel 
-                ? 'border: 2px solid var(--accent-color); transform:scale(1.08); box-shadow:0 0 8px rgba(37,99,235,0.4);' 
+                ? 'border: 2px solid var(--accent-color); transform:scale(1.08); box-shadow:0 0 8px var(--accent-soft-bg);' 
                 : 'border: 1px solid var(--border-color);';
             const bg = p.val || 'var(--editor-bg)';
             bgSwatchesHtml += `
@@ -121,7 +121,7 @@ Object.assign(WorkflowApp, {
         borderPresets.forEach(p => {
             const isSel = (currentBorder === p.val) || (!currentBorder && !p.val);
             const border = isSel 
-                ? 'border: 2px solid var(--accent-color); transform:scale(1.08); box-shadow:0 0 8px rgba(37,99,235,0.4);' 
+                ? 'border: 2px solid var(--accent-color); transform:scale(1.08); box-shadow:0 0 8px var(--accent-soft-bg);' 
                 : 'border: 1px solid var(--border-color);';
             const bg = p.val || 'var(--border-color)';
             borderSwatchesHtml += `

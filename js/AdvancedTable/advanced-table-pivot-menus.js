@@ -785,7 +785,7 @@ const AdvancedPivotMenus = {
 
                 <!-- STEP 2: SCELTA DEL LAYOUT DELLA VISTA COLLEGATA O ANALITICA -->
                 <div id="linkedStep2" style="display:none; flex-direction:column;">
-                    <div id="selectedSourceHeaderBadge" style="background: rgba(37,99,235,0.06); border: 1px solid rgba(37,99,235,0.25); border-radius: 6px; padding: 10px 14px; margin-bottom: 15px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-shrink:0;">
+                    <div id="selectedSourceHeaderBadge" style="background: var(--accent-soft-bg); border: 1px solid var(--accent-soft-border); border-radius: 6px; padding: 10px 14px; margin-bottom: 15px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-shrink:0;">
                         <!-- Popolato dinamicamente con il database scelto e il tasto 'Cambia' -->
                     </div>
 

@@ -339,7 +339,7 @@ Object.assign(TemplateManager, {
 
             barsHtml += `
                 <div style="position:relative; height:28px; margin-bottom:6px; background:rgba(0,0,0,0.02); border-radius:4px; border:1px solid rgba(0,0,0,0.03);">
-                    <div class="adv-timeline-bar" style="position:absolute; left:${leftPct}%; width:${widthPct}%; height:22px; top:3px; background:rgba(37,99,235,0.25); border:1px solid var(--accent-color); border-radius:4px; display:flex; align-items:center; padding:0 8px; font-size:0.75rem; font-weight:bold; color:var(--text-primary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+                    <div class="adv-timeline-bar" style="position:absolute; left:${leftPct}%; width:${widthPct}%; height:22px; top:3px; background:var(--accent-soft-border); border:1px solid var(--accent-color); border-radius:4px; display:flex; align-items:center; padding:0 8px; font-size:0.75rem; font-weight:bold; color:var(--text-primary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
                         ${TemplateManager._escape(title)}
                     </div>
                 </div>
@@ -416,7 +416,7 @@ Object.assign(TemplateManager, {
                     <table class="adv-table table-striped adv-table-full-width" style="border-collapse:collapse; width:100%; font-size:0.85rem;">
                         <thead>
                             <tr>
-                                <th style="padding:6px 10px; background:rgba(37,99,235,0.05); color:var(--accent-color); border:1px solid var(--border-color); text-align:left;">${I18n.t('template_preview.grouping')}</th>
+                                <th style="padding:6px 10px; background:var(--accent-soft-bg); color:var(--accent-color); border:1px solid var(--border-color); text-align:left;">${I18n.t('template_preview.grouping')}</th>
                                 <th style="padding:6px 10px; background:rgba(0,0,0,0.02); border:1px solid var(--border-color); text-align:right;">${I18n.t('template_preview.total_count')}</th>
                             </tr>
                         </thead>

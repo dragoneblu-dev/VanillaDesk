@@ -10,6 +10,7 @@
  * - Compattazione progressiva della toolbar (updateToolbarOverflow, scrollToolbarOverflow): nasconde prima le etichette di Inserisci/Blocchi e mostra "»" solo se ancora in overflow.
  * - Disattivazione del marcatore rotto se l'immagine possiede data-image-ref ed è in corso il recupero da IDB/disco.
  * - Supporto alla lettura asincrona di Blob fisici da IndexedDB in modalità Browser.
+ * - FIX TOC IN COLONNE: getChapterHeaders include i titoli (h1-h3) dentro .widget-type-columns mantenendo esclusi .block-citation e gli altri widget.
  */
 
 const Editor = {
@@ -52,7 +53,11 @@ const Editor = {
 
     getChapterHeaders: (root) => {
         if (!root || !root.querySelectorAll) return [];
-        return Array.from(root.querySelectorAll('h1, h2, h3')).filter(h => !h.closest('.adv-widget-shell'));
+        return Array.from(root.querySelectorAll('h1, h2, h3')).filter(h => {
+            if (h.closest('.block-citation')) return false;
+            const shell = h.closest('.adv-widget-shell');
+            return !shell || shell.classList.contains('widget-type-columns');
+        });
     },
 
     updateToolbarOverflow: () => {
