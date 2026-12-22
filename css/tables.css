@@ -1,4 +1,6 @@
-/* Table Styles - Isolato alle Tabelle Semplici */
+/* Table Styles - Isolato alle Tabelle Semplici
+ * Aggiunto stile .color-swatch.active per evidenziare con bordo il colore comune attivo nei sottomenu colore.
+ */
 
 /* Isolamento Leggero Strutturale */
 .simple-table-wrapper {
@@ -97,14 +99,14 @@
 .table-trigger-common {
     position: absolute;
     background: var(--sidebar-bg);
-    border: 1px solid var(--border-color);
+    /*border: 1px solid var(--border-color);*/
     color: var(--text-secondary);
     border-radius: 6px;
     display: flex;
     align-items: center;
     justify-content: center;
     cursor: pointer;
-    box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+    /*box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);*/
     z-index: 110; 
     font-size: 14px;
     transition: opacity 0.2s ease, transform 0.2s ease, background 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
@@ -160,8 +162,9 @@
 
 .color-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; padding: 4px 8px; }
 
-.color-swatch { width: 24px; height: 24px; border-radius: 4px; cursor: pointer; border: 1px solid rgba(0, 0, 0, 0.1); transition: transform 0.1s, border-color 0.1s; }
+.color-swatch { width: 24px; height: 24px; border-radius: 4px; cursor: pointer; border: 1px solid rgba(0, 0, 0, 0.1); transition: transform 0.1s, border-color 0.1s; box-sizing: border-box; }
 .color-swatch:hover { transform: scale(1.15); border-color: var(--accent-color); z-index: 2; box-shadow: 0 2px 5px rgba(0,0,0,0.1); }
+.color-swatch.active { border: 2px solid var(--bg-color); box-shadow: 0 0 0 2px var(--accent-color); z-index: 1; }
 
 .editor-content th.hl-c1 { background-color: color-mix(in srgb, var(--hl-c1) 30%, transparent); }
 .editor-content th.hl-c2 { background-color: color-mix(in srgb, var(--hl-c2) 30%, transparent); }

@@ -26,6 +26,7 @@
  * FEAT LOCAL SEARCH ESC CARET: In Edit Mode, ESC su ricerca locale dall'editor conserva la selezione sull'occorrenza attiva.
  * FIX HISTORY PREVIEW SCROLL: Esclusi #navHistoryPreviewBox e #docPreviewTooltip dal listener globale di scroll per evitare la chiusura automatica del menu storico durante il montaggio di widget con auto-scroll (es. Timeline, Calendario).
  * FIX CTRL+F VIEWPORT ANCHOR: Resetta _currentHighlightIndex = -1 su riattivazione di Ctrl+F/Ctrl+Shift+F con testo già presente per ripartire dalla parte visibile della nota.
+ * FIX SIMPLE TABLE SCROLL TRIGGERS: Aggiornamento in tempo reale dei trigger delle tabelle semplici su scroll di #editorScrollContent anziché nasconderli.
  */
 
 window.EventsGlobal = window.EventsGlobal || {};
@@ -228,7 +229,12 @@ Object.assign(EventsGlobal, {
             }
 
             if (typeof TableManager !== 'undefined') {
-                if (typeof TableManager.UI.hideTriggers === 'function') TableManager.UI.hideTriggers();
+                const isEditorScroll = target.id === 'editorScrollContent' || (target.classList && target.classList.contains('editor-scroll-content'));
+                if (isEditorScroll && typeof TableManager.UI.updateTriggersOnScroll === 'function') {
+                    TableManager.UI.updateTriggersOnScroll();
+                } else if (typeof TableManager.UI.hideTriggers === 'function') {
+                    TableManager.UI.hideTriggers();
+                }
                 if (typeof TableManager.UI.hideMenus === 'function') TableManager.UI.hideMenus();
                 
                 if (TableManager.Selection && typeof TableManager.Selection.hideFloatingMenu === 'function') {

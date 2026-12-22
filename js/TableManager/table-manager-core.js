@@ -8,6 +8,7 @@
  * FEAT STICKY HEADER: Toggle per fissare l'intestazione allo scorrimento verticale.
  * FEAT CONTINUITÀ PROPORZIONI: La conversione da 'auto' a 'percent' rileva a freddo
  * le larghezze naturali preesistenti evitando la ridistribuzione a parti uguali.
+ * FEAT ACTIVE COLOR SWATCH: Aggiunto getCommonHighlightColor e parametro activeColor su getColorGridHTML.
  */
 
 window.TableManager = {
@@ -123,21 +124,43 @@ window.TableManager = {
         });
     },
 
-    getColorGridHTML: (actionType) => `
-        <div class="color-grid" style="padding:5px; display:grid; grid-template-columns: repeat(5, 1fr); gap:6px;">
-            <div class="color-swatch bg-none" onclick="TableManager.UI.performAction('${actionType}', '')" title="Nessuno (Pulisci)"></div>
-            <div class="color-swatch hl-c1" onclick="TableManager.UI.performAction('${actionType}', 'hl-c1')" title="Grigio"></div>
-            <div class="color-swatch hl-c2" onclick="TableManager.UI.performAction('${actionType}', 'hl-c2')" title="Grigio Scuro"></div>
-            <div class="color-swatch hl-c3" onclick="TableManager.UI.performAction('${actionType}', 'hl-c3')" title="Marrone"></div>
-            <div class="color-swatch hl-c4" onclick="TableManager.UI.performAction('${actionType}', 'hl-c4')" title="Arancione"></div>
-            <div class="color-swatch hl-c5" onclick="TableManager.UI.performAction('${actionType}', 'hl-c5')" title="Giallo"></div>
-            <div class="color-swatch hl-c6" onclick="TableManager.UI.performAction('${actionType}', 'hl-c6')" title="Verde"></div>
-            <div class="color-swatch hl-c7" onclick="TableManager.UI.performAction('${actionType}', 'hl-c7')" title="Blu"></div>
-            <div class="color-swatch hl-c8" onclick="TableManager.UI.performAction('${actionType}', 'hl-c8')" title="Viola"></div>
-            <div class="color-swatch hl-c9" onclick="TableManager.UI.performAction('${actionType}', 'hl-c9')" title="Rosa"></div>
-            <div class="color-swatch hl-c10" onclick="TableManager.UI.performAction('${actionType}', 'hl-c10')" title="Rosso"></div>
-        </div>
-    `,
+    getCommonHighlightColor: (cells) => {
+        if (!cells || cells.length === 0) return null;
+        const getHl = (c) => {
+            if (!c || !c.classList) return '';
+            return Array.from(c.classList).find(name => /^hl-c\d+$/.test(name)) || '';
+        };
+        const first = getHl(cells[0]);
+        if (!first) return null;
+        return cells.every(c => getHl(c) === first) ? first : null;
+    },
+
+    getColorGridHTML: (actionType, activeColor = null) => {
+        const swatches = [
+            { cls: 'hl-c1', title: 'Grigio' },
+            { cls: 'hl-c2', title: 'Grigio Scuro' },
+            { cls: 'hl-c3', title: 'Marrone' },
+            { cls: 'hl-c4', title: 'Arancione' },
+            { cls: 'hl-c5', title: 'Giallo' },
+            { cls: 'hl-c6', title: 'Verde' },
+            { cls: 'hl-c7', title: 'Blu' },
+            { cls: 'hl-c8', title: 'Viola' },
+            { cls: 'hl-c9', title: 'Rosa' },
+            { cls: 'hl-c10', title: 'Rosso' }
+        ];
+
+        const swatchesHtml = swatches.map(s => {
+            const activeCls = activeColor === s.cls ? ' active' : '';
+            return `<div class="color-swatch ${s.cls}${activeCls}" onclick="TableManager.UI.performAction('${actionType}', '${s.cls}')" title="${s.title}"></div>`;
+        }).join('');
+
+        return `
+            <div class="color-grid" style="padding:5px; display:grid; grid-template-columns: repeat(5, 1fr); gap:6px;">
+                <div class="color-swatch bg-none" onclick="TableManager.UI.performAction('${actionType}', '')" title="Nessuno (Pulisci)"></div>
+                ${swatchesHtml}
+            </div>
+        `;
+    },
 
     _stripLegacyWidths: (table) => {
         // Pulisce tutti gli stili width dalle celle, lasciando il controllo al <colgroup>

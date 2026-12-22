@@ -11,6 +11,8 @@
  * esclusivamente la cella corrente (Allineamento, Sfondo, Dividi se fusa), senza etichette di sezione ridondanti.
  * FIX ROW SCOPE: Dichiarazione esplicita di row = cell.parentElement in performAction per setRowType e colorRow.
  * FIX RESIZER HOVER ACCIDENTALE: L'hover-resizer segue il mouse durante il drag solo se il movimento reale è iniziato (hasMoved === true).
+ * FEAT ACTIVE COLOR & STICKY TRIGGERS ON SCROLL: Evidenziazione colore comune attivo nei sottomenu cella/riga/colonna
+ * e mantenimento/riposizionamento continuo dei trigger allo scroll della nota dentro i confini di #editorScrollContent.
  */
 
 Object.assign(TableManager, {
@@ -116,12 +118,19 @@ Object.assign(TableManager, {
                 document.body.appendChild(resizer);
             }
 
-            // Chiusura immediata dei trigger se l'utente clicca fuori dalla tabella
+            // Chiusura immediata dei trigger se l'utente clicca fuori dalla tabella (preservando click su scrollbar/toolbar)
             document.addEventListener('mousedown', (e) => {
+                const isScrollbarClick = e.target && e.target.id === 'editorScrollContent' && e.offsetX >= e.target.clientWidth;
+                if (isScrollbarClick) return;
+
                 if (!e.target.closest('table:not(.adv-table)') && 
                     !e.target.closest('.table-trigger-common') && 
                     !e.target.closest('.adv-dropdown') &&
+                    !e.target.closest('#editorToolbar') &&
+                    !e.target.closest('.color-picker-group') &&
                     e.target.id !== 'std-table-hover-resizer') {
+                    TableManager.activeCell = null;
+                    TableManager.currentTable = null;
                     TableManager.UI.hideTriggers();
                 }
             });
@@ -220,6 +229,8 @@ Object.assign(TableManager, {
                     TableManager.UI.showTriggers(cell, table);
                 } else {
                     if (!TableManager.UI.isInteractingWithMenu() && !TableManager.Drag.dragState) {
+                        TableManager.activeCell = null;
+                        TableManager.currentTable = null;
                         TableManager.UI.hideTriggers();
                         if (typeof TableManager.Selection !== 'undefined' && typeof TableManager.Selection.clearSelection === 'function') {
                             TableManager.Selection.clearSelection();
@@ -232,6 +243,25 @@ Object.assign(TableManager, {
         isInteractingWithMenu: () => {
             const els = [...document.querySelectorAll('.notion-table-menu, .table-trigger-common, #adv-table-drop-indicator, .adv-floating-popover, #std-table-hover-resizer')];
             return els.some(el => el && (el.matches(':hover') || el.matches(':active') || el.style.display === 'block' || el.classList.contains('visible')));
+        },
+
+        updateTriggersOnScroll: () => {
+            const hoverResizer = document.getElementById('std-table-hover-resizer');
+            if (hoverResizer && !TableManager.resizingTable) {
+                hoverResizer.style.display = 'none';
+            }
+
+            if (typeof AppState === 'undefined' || !AppState.isEditMode || !TableManager.activeCell || !TableManager.currentTable) {
+                TableManager.UI.hideTriggers();
+                return;
+            }
+            if (!document.body.contains(TableManager.activeCell) || !document.body.contains(TableManager.currentTable)) {
+                TableManager.activeCell = null;
+                TableManager.currentTable = null;
+                TableManager.UI.hideTriggers();
+                return;
+            }
+            TableManager.UI.showTriggers(TableManager.activeCell, TableManager.currentTable);
         },
 
         showTriggers: (cell, table) => {
@@ -247,27 +277,65 @@ Object.assign(TableManager, {
             const scrollX = window.scrollX;
             const scrollY = window.scrollY;
 
-            const tm = TableManager.UI.triggerMain;
-            tm.style.top = (cellRect.top + scrollY - 10) + 'px';
-            tm.style.left = (cellRect.right + scrollX - 15) + 'px';
-            tm.classList.add('visible');
+            const scrollArea = document.getElementById('editorScrollContent') || document.querySelector('.editor-scroll-content');
+            const scrollRect = scrollArea ? scrollArea.getBoundingClientRect() : null;
 
-            const tr = TableManager.UI.triggerRow;
-            tr.style.top = (cellRect.top + scrollY) + 'px';
-            tr.style.height = cellRect.height + 'px';
-            tr.style.left = (tableRect.left + scrollX - 22) + 'px';
-            tr.classList.add('visible');
+            const toggleAt = (el, topPx, leftPx, isInBounds, sizeStyles = null) => {
+                if (!el) return;
+                if (!isInBounds) {
+                    el.classList.remove('visible');
+                    return;
+                }
+                el.style.top = (topPx + scrollY) + 'px';
+                el.style.left = (leftPx + scrollX) + 'px';
+                if (sizeStyles) Object.assign(el.style, sizeStyles);
+                el.classList.add('visible');
+            };
 
-            const tc = TableManager.UI.triggerCol;
-            tc.style.top = (tableRect.top + scrollY - 22) + 'px';
-            tc.style.left = (cellRect.left + scrollX) + 'px';
-            tc.style.width = cellRect.width + 'px';
-            tc.classList.add('visible');
+            const isVertIn = (top, bottom) => !scrollRect || (bottom > scrollRect.top + 2 && top < scrollRect.bottom - 2);
+            const isHorizIn = (left, right) => !scrollRect || (right > scrollRect.left - 24 && left < scrollRect.right + 4);
 
-            const tMove = TableManager.UI.triggerMove;
-            tMove.style.top = (tableRect.top + scrollY - 22) + 'px';
-            tMove.style.left = (tableRect.left + scrollX - 22) + 'px';
-            tMove.classList.add('visible');
+            const tmTop = cellRect.top - 10;
+            const tmLeft = cellRect.right - 15;
+            toggleAt(
+                TableManager.UI.triggerMain,
+                tmTop,
+                tmLeft,
+                isVertIn(tmTop, tmTop + 26) && isHorizIn(tmLeft, tmLeft + 26)
+            );
+
+            const trTop = scrollRect ? Math.max(scrollRect.top, cellRect.top) : cellRect.top;
+            const trBottom = scrollRect ? Math.min(scrollRect.bottom, cellRect.bottom) : cellRect.bottom;
+            const trHeight = Math.max(0, trBottom - trTop);
+            const trLeft = tableRect.left - 22;
+            toggleAt(
+                TableManager.UI.triggerRow,
+                trTop,
+                trLeft,
+                trHeight >= 10 && isHorizIn(trLeft, trLeft + 18),
+                { height: trHeight + 'px' }
+            );
+
+            const tcTop = tableRect.top - 22;
+            const tcLeft = scrollRect ? Math.max(scrollRect.left, cellRect.left) : cellRect.left;
+            const tcRight = scrollRect ? Math.min(scrollRect.right, cellRect.right) : cellRect.right;
+            const tcWidth = Math.max(0, tcRight - tcLeft);
+            toggleAt(
+                TableManager.UI.triggerCol,
+                tcTop,
+                tcLeft,
+                isVertIn(tcTop, tcTop + 18) && tcWidth >= 10,
+                { width: tcWidth + 'px' }
+            );
+
+            const mvTop = tableRect.top - 22;
+            const mvLeft = tableRect.left - 22;
+            toggleAt(
+                TableManager.UI.triggerMove,
+                mvTop,
+                mvLeft,
+                isVertIn(mvTop, mvTop + 20) && isHorizIn(mvLeft, mvLeft + 20)
+            );
         },
 
         hideTriggers: () => {
@@ -371,6 +439,7 @@ Object.assign(TableManager, {
             const svgRight = `<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M3 6h18v2H3V6zm6 5h12v2H9v-2zm-6 5h18v2H3v-2z"/></svg>`;
 
             const isMergedCell = (parseInt(cell.getAttribute('rowspan')) || 1) > 1 || (parseInt(cell.getAttribute('colspan')) || 1) > 1;
+            const activeCellColor = TableManager.getCommonHighlightColor([cell]);
             const menuItems = [];
 
             if (isMergedCell) {
@@ -400,7 +469,7 @@ Object.assign(TableManager, {
                 label: I18n.t('table_ui.cell_bg'),
                 type: 'submenu',
                 items: [
-                    { type: 'custom', html: TableManager.getColorGridHTML('colorCell') }
+                    { type: 'custom', html: TableManager.getColorGridHTML('colorCell', activeCellColor) }
                 ]
             });
 
@@ -413,7 +482,9 @@ Object.assign(TableManager, {
             if (!cell) return;
             const row = cell.parentElement;
             if (!row) return;
-            const isHeaderRow = Array.from(row.children).every(c => c.tagName.toLowerCase() === 'th');
+            const rowCells = Array.from(row.children);
+            const isHeaderRow = rowCells.every(c => c.tagName.toLowerCase() === 'th');
+            const activeRowColor = TableManager.getCommonHighlightColor(rowCells);
             const chk = ' <span style="color:var(--accent-color); font-weight:bold; float:right;">✓</span>';
 
             const menuItems = [
@@ -423,7 +494,7 @@ Object.assign(TableManager, {
                 { icon: Icons.h, label: I18n.t('table_ui.row_header') + (isHeaderRow ? chk : ''), onClick: () => TableManager.UI.performAction('setRowType', isHeaderRow ? 'td' : 'th') },
                 { type: 'divider' },
                 { icon: Icons.palette, label: I18n.t('table_ui.row_bg'), type: 'submenu', items: [
-                    { type: 'custom', html: TableManager.getColorGridHTML('colorRow') }
+                    { type: 'custom', html: TableManager.getColorGridHTML('colorRow', activeRowColor) }
                 ]},
                 { type: 'divider' },
                 { icon: Icons.trash, label: I18n.t('table_ui.row_delete'), danger: true, onClick: () => TableManager.UI.performAction('deleteRow') }
@@ -448,7 +519,17 @@ Object.assign(TableManager, {
             if (!cellPos) return;
 
             // Verifica rigorosa tramite la matrice 2D su tutta la colonna geometrica
+            const colCells = [];
+            const seenColCells = new Set();
+            for (let y = 0; y < grid.length; y++) {
+                const c = grid[y] && grid[y][cellPos.x];
+                if (c && !seenColCells.has(c)) {
+                    seenColCells.add(c);
+                    colCells.push(c);
+                }
+            }
             const isHeaderCol = grid.every(r => r[cellPos.x] && r[cellPos.x].tagName.toLowerCase() === 'th');
+            const activeColColor = TableManager.getCommonHighlightColor(colCells);
             const chk = ' <span style="color:var(--accent-color); font-weight:bold; float:right;">✓</span>';
 
             const menuItems = [
@@ -467,7 +548,7 @@ Object.assign(TableManager, {
                 { icon: Icons.h, label: I18n.t('table_ui.col_header') + (isHeaderCol ? chk : ''), onClick: () => TableManager.UI.performAction('setColType', isHeaderCol ? 'td' : 'th') },
                 { type: 'divider' },
                 { icon: Icons.palette, label: I18n.t('table_ui.col_bg'), type: 'submenu', items: [
-                    { type: 'custom', html: TableManager.getColorGridHTML('colorCol') }
+                    { type: 'custom', html: TableManager.getColorGridHTML('colorCol', activeColColor) }
                 ]},
                 { type: 'divider' },
                 { icon: Icons.trash, label: I18n.t('table_ui.col_delete'), danger: true, onClick: () => TableManager.UI.performAction('deleteCol') }
@@ -828,6 +909,8 @@ Object.assign(TableManager, {
                         const wrap = table.closest('.simple-table-wrapper');
                         if (wrap) wrap.remove();
                         else table.remove();
+                        TableManager.activeCell = null;
+                        TableManager.currentTable = null;
                     }
                 }
             } 

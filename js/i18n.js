@@ -1782,6 +1782,7 @@ buttons: {
     warn_no_rows_matched: "Nessun record ha soddisfatto le condizioni. Operazione ignorata."
 },
 columns_widget: {
+    insert_line_below: "Inserisci riga sotto",
     opt_title: "Configura Colonne",
     col_count_group: "Numero di Colonne",
     col_1: "Testo Normale (Elimina colonne)",
@@ -3865,6 +3866,7 @@ buttons: {
     warn_no_rows_matched: "No records matched the criteria. Operation skipped."
 },
 columns_widget: {
+    insert_line_below: "Insert line below",
     opt_title: "Configure Columns",
     col_count_group: "Number of Columns",
     col_1: "Normal Text (Delete columns)",
@@ -5947,6 +5949,8 @@ buttons: {
     warn_no_rows_matched: "Ningún registro cumplió las condiciones. Operación ignorada."
 },
 columns_widget: {
+    insert_line_below: "Zeile darunter einfügen",
+    insert_line_below: "Insertar línea debajo",
     opt_title: "Configurar Columnas",
     col_count_group: "Número de Columnas",
     col_1: "Texto Normal (Eliminar columnas)",

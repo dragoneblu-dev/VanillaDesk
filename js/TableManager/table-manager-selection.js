@@ -13,6 +13,7 @@
  * residue, e delega alla formattazione testuale inline esclusivamente in caso di selezione parziale dentro una singola cella.
  * FIX RACE CONDITION: Protezione della selezione celle durante l'interazione con i menu contestuali di colore.
  * FEAT CLEAR MULTI-CELL ON CANC: Supporto all'azzeramento del contenuto delle celle su pressione del tasto CANC (Delete/Backspace).
+ * FEAT ACTIVE COLOR SWATCH: Evidenziazione del colore comune attivo nella palette sfondo della selezione multipla.
  */
 
 Object.assign(TableManager.Selection, {
@@ -553,6 +554,10 @@ Object.assign(TableManager.Selection, {
             `;
         }
 
+        const activeSelColor = typeof TableManager.getCommonHighlightColor === 'function'
+            ? TableManager.getCommonHighlightColor(TableManager.Selection.selectedCells)
+            : null;
+
         popover.innerHTML = `
             <button onclick="TableManager.UI.performAction('alignCell', 'text-left')" title="Allinea a Sinistra">${Icons.alignLeft}</button>
             <button onclick="TableManager.UI.performAction('alignCell', 'text-center')" title="Allinea al Centro">${Icons.alignCenter}</button>
@@ -565,7 +570,7 @@ Object.assign(TableManager.Selection, {
                     <span style="color:var(--accent-color);">${typeof Icons !== 'undefined' ? Icons.palette : '🎨'}</span> Sfondo
                 </button>
                 <div id="tblSelectionColorDrop" class="hidden" style="position:absolute; bottom:100%; margin-bottom:5px; right:0; padding:8px; width:max-content; z-index:10000; background:var(--sidebar-bg); border:1px solid var(--border-color); border-radius:8px; box-shadow:0 8px 24px rgba(0,0,0,0.25);">
-                    ${TableManager.getColorGridHTML('colorCell')}
+                    ${TableManager.getColorGridHTML('colorCell', activeSelColor)}
                 </div>
             </div>
             ${extraButtons}

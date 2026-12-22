@@ -23,6 +23,8 @@
  * Uscita pulita con Invio su riga vuota anche quando il blockquote risiede dentro un punto elenco (<li>).
  * Confinamento rigoroso di Backspace e Delete ai bordi delle aree editabili interne (celle di tabelle semplici e colonne).
  * FIX SIDEBAR SYNC ON BULK DELETE: handleBulkWidgetDeletion aggiorna la sidebar tramite UI.renderTree() dopo l'eliminazione dei widget.
+ * FIX EMPTY LINE SELECTION DELETE: Aggiunto _isWidgetStrictlyInRange per ignorare sfioramenti a contenuto nullo sui bordi e rimozione deterministica di blocchi vuoti selezionati in deleteSelection senza intaccare i widget adiacenti.
+ * FIX SAFE DELETE COLUMNS: Aggiunta delega a ColumnManager.destroyAndUnwrap in safeDeleteWidget per widget di tipo columns.
  */
 
 Object.assign(Editor, {
@@ -47,6 +49,8 @@ Object.assign(Editor, {
             if (typeof CodeManager !== 'undefined') CodeManager.destroy(widgetNode.id);
         } else if (type === 'buttonbar') {
             if (typeof ButtonManager !== 'undefined') ButtonManager.destroy(widgetNode.id);
+        } else if (type === 'columns') {
+            if (typeof ColumnManager !== 'undefined') ColumnManager.destroyAndUnwrap(widgetNode.id);
         } else if (widgetNode.classList.contains('block-citation')) {
             if (confirm(I18n.t('keyboard_mutations.confirm_delete_citation'))) {
                 widgetNode.remove();
@@ -58,6 +62,36 @@ Object.assign(Editor, {
             Editor.saveSnapshot();
             Store.triggerAutoSave();
         }
+    },
+
+    _isWidgetStrictlyInRange: (widget, range) => {
+        if (!widget || !widget.parentNode || !range) return false;
+        const wRange = document.createRange();
+        wRange.selectNode(widget);
+
+        if (range.compareBoundaryPoints(Range.START_TO_END, wRange) <= 0 ||
+            range.compareBoundaryPoints(Range.END_TO_START, wRange) >= 0) {
+            return false;
+        }
+
+        const startsBefore = range.compareBoundaryPoints(Range.START_TO_START, wRange) <= 0;
+        const endsAfter = range.compareBoundaryPoints(Range.END_TO_END, wRange) >= 0;
+        if (startsBefore && endsAfter) return true;
+
+        const inter = document.createRange();
+        inter.setStart(
+            startsBefore ? wRange.startContainer : range.startContainer,
+            startsBefore ? wRange.startOffset : range.startOffset
+        );
+        inter.setEnd(
+            endsAfter ? wRange.endContainer : range.endContainer,
+            endsAfter ? wRange.endOffset : range.endOffset
+        );
+        if (inter.collapsed) return false;
+
+        const frag = inter.cloneContents();
+        const txt = frag.textContent.replace(/[\u200B\uFEFF\u00A0\s\r\n]/g, '');
+        return txt !== '' || !!frag.querySelector('img, audio, iframe, input, table, pre, .widget-body > *');
     },
 
     handleBulkWidgetDeletion: () => {
@@ -83,14 +117,14 @@ Object.assign(Editor, {
             if (widget.classList.contains('simple-table-wrapper') || widget.getAttribute('data-widget-type') === 'simple-table') {
                 return;
             }
-            if (sel.containsNode(widget, true)) {
+            if (Editor._isWidgetStrictlyInRange(widget, range)) {
                 widgetsToDelete.push(widget);
             }
         });
 
         if (widgetsToDelete.length === 0 && WidgetManager.isProtectedBlock(container)) {
             const exactWidget = container.closest(WidgetManager.blockSelector);
-            if (exactWidget) widgetsToDelete.push(exactWidget);
+            if (exactWidget && Editor._isWidgetStrictlyInRange(exactWidget, range)) widgetsToDelete.push(exactWidget);
         }
 
         if (widgetsToDelete.length > 0) {
@@ -340,6 +374,77 @@ Object.assign(Editor, {
             }
             Store.triggerAutoSave();
             return;
+        }
+
+        // 3c. Rimozione deterministica di righe/blocchi vuoti selezionati (es. doppio click sul bordo laterale tra due widget)
+        const editorRoot = document.getElementById('noteContent');
+        if (editorRoot && editorRoot.contains(range.commonAncestorContainer) && !(node.closest && node.closest('td, th, li, blockquote, pre, .adv-widget-shell'))) {
+            const rangeText = range.toString().replace(/[\u200B\uFEFF\u00A0\s\r\n]/g, '');
+            const hasStrictWidgetInSel = Array.from(editorRoot.querySelectorAll(WidgetManager.blockSelector))
+                .some(w => Editor._isWidgetStrictlyInRange(w, range));
+            const hasAnyMediaInSel = hasStrictWidgetInSel || !!range.cloneContents().querySelector('img, audio, iframe, hr, svg, table, .adv-inline-shell');
+
+            if (rangeText === '' && !hasAnyMediaInSel) {
+                const selectedEmptyBlocks = Array.from(editorRoot.children).filter(child => {
+                    if (WidgetManager.isProtectedBlock(child) || ['HR', 'TABLE', 'UL', 'OL'].includes(child.tagName)) return false;
+                    if (!Editor.isEmptyBlock(child)) return false;
+
+                    const bRange = document.createRange();
+                    bRange.selectNodeContents(child);
+                    return (range.compareBoundaryPoints(Range.START_TO_END, bRange) > 0 &&
+                            range.compareBoundaryPoints(Range.END_TO_START, bRange) < 0) ||
+                           (child.contains(range.startContainer) && range.startContainer === range.endContainer);
+                });
+
+                if (selectedEmptyBlocks.length > 0) {
+                    e.preventDefault();
+                    Editor.saveSnapshot();
+
+                    const firstBlock = selectedEmptyBlocks[0];
+                    const lastBlock = selectedEmptyBlocks[selectedEmptyBlocks.length - 1];
+                    const prevSib = firstBlock.previousElementSibling;
+                    const nextSib = lastBlock.nextElementSibling;
+                    const editableBlockTags = ['P', 'DIV', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE'];
+
+                    if (editorRoot.children.length <= selectedEmptyBlocks.length) {
+                        selectedEmptyBlocks.slice(1).forEach(b => b.remove());
+                        firstBlock.innerHTML = '<br>';
+                        const r = document.createRange();
+                        r.setStart(firstBlock, 0);
+                        r.collapse(true);
+                        selection.removeAllRanges();
+                        selection.addRange(r);
+                    } else {
+                        selectedEmptyBlocks.forEach(b => b.remove());
+                        const targetSib = (prevSib && !WidgetManager.isProtectedBlock(prevSib) && editableBlockTags.includes(prevSib.tagName))
+                            ? { el: prevSib, toEnd: true }
+                            : ((nextSib && !WidgetManager.isProtectedBlock(nextSib) && editableBlockTags.includes(nextSib.tagName))
+                                ? { el: nextSib, toEnd: false }
+                                : null);
+
+                        if (targetSib) {
+                            const r = document.createRange();
+                            r.selectNodeContents(targetSib.el);
+                            r.collapse(!targetSib.toEnd);
+                            selection.removeAllRanges();
+                            selection.addRange(r);
+                        } else {
+                            selection.removeAllRanges();
+                        }
+                    }
+
+                    if (typeof Store !== 'undefined') Store.triggerAutoSave();
+                    return;
+                }
+            }
+        }
+
+        // Impedisce al browser nativo di eliminare un widget protetto sfiorato solo sul margine iniziale
+        const endProtected = endEl && endEl.closest ? endEl.closest(WidgetManager.blockSelector) : null;
+        if (endProtected && !endProtected.contains(range.startContainer) && !WidgetManager.isInsideEditableWidgetArea(endEl) && !Editor._isWidgetStrictlyInRange(endProtected, range)) {
+            range.setEndBefore(endProtected);
+            selection.removeAllRanges();
+            selection.addRange(range);
         }
 
         // 4. Testo Normale: Snapshot Undo (Ctrl+Z) e cancellazione nativa del browser (focus e cursore intatti)

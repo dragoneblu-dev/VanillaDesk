@@ -11,6 +11,7 @@
  * FIX RESIZE UNDO/REDO & ZERO-DELTA: Snapshot pre-resize catturato in startResize e registrato in undoStack prima di applicare le nuove larghezze in handleMouseUp; ripristino immediato alle larghezze iniziali se snappedDelta torna a 0.
  * CLEANUP MENU COLONNE: Rimossa la voce ridondante "Elimina" da ColumnManager.openMenu.
  * FEAT UNIFIED DRAG/OPTIONS HANDLE: Rimossa .columns-opt-btn (⚙️); la maniglia .columns-drag-handle (⠿) gestisce sia drag sia menu contestuale (con guardia anti-drag).
+ * COMPACT SPACING & LINE BREAK MENU: Ridotto il margine esterno del widget colonne in render() e aggiunta la voce "Inserisci riga sotto" in openMenu().
  */
 
 const ColumnManager = {
@@ -313,14 +314,15 @@ const ColumnManager = {
             state.contents = state.contents.map(c => ColumnManager._sanitizeColumnHTMLForStorage(c));
         }
 
+        const isCited = id.includes('_cited_');
+        const isEdit = AppState.isEditMode && !isCited;
+
         if (typeof WidgetManager !== 'undefined') {
             WidgetManager.updateShellUI(id, { hideHeader: true });
         }
+        wrapper.style.margin = isEdit ? '4px 0' : '0';
 
         let bodyContainer = wrapper.querySelector('.widget-body') || wrapper;
-
-        const isCited = id.includes('_cited_');
-        const isEdit = AppState.isEditMode && !isCited;
         
         let innerHTML = '';
         if (state.mode === 'continuous') {
@@ -401,7 +403,9 @@ const ColumnManager = {
             { type: 'divider' },
             { type: 'custom', html: `<div class="adv-dropdown-title" style="padding:0 4px; margin-bottom:4px;">${I18n.t('columns_widget.behavior_group')}</div>` },
             { icon: Icons.listFilter, label: I18n.t('columns_widget.mode_continuous') + (state.mode === 'continuous' ? chk : ''), onClick: () => ColumnManager.setMode(id, 'continuous') },
-            { icon: Icons.viewBoard, label: I18n.t('columns_widget.mode_independent') + (state.mode === 'independent' ? chk : ''), onClick: () => ColumnManager.setMode(id, 'independent') }
+            { icon: Icons.viewBoard, label: I18n.t('columns_widget.mode_independent') + (state.mode === 'independent' ? chk : ''), onClick: () => ColumnManager.setMode(id, 'independent') },
+            { type: 'divider' },
+            { icon: Icons.down, label: I18n.t('columns_widget.insert_line_below'), onClick: () => WidgetManager.insertLineBreakAfter(id) }
         ];
 
         UI.Menu.buildContextMenu(`col-opt-${id}`, menuItems);

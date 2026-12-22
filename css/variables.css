@@ -80,7 +80,7 @@
 
 [data-theme="white"] {
     --bg-color: #f9fafb;
-    --sidebar-bg: #f8f8f8;
+    --sidebar-bg: #f6f6f7;
     --box-bg: #00000005;
     --editor-bg: #ffffff;
     --text-primary: #000000;
@@ -88,8 +88,9 @@
     --accent-color: #2563eb;
     --accent-hover: #1d4ed8;
     --border-color: #e5e5e5;
-    --item-hover: #f1f3f5;
+    --item-hover: #f0f0f0;
     --item-active: #eff6ff;
+    --marked-border: #0290e7;
     --code-bg: #f4f4f5;
     --code-text: #1f2937;
     --block-citations-bg: #0066ff12;

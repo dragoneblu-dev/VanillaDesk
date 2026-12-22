@@ -8,7 +8,7 @@
  * FEAT GRAPH VIEW DISPATCH: Apertura nativa a schermo intero (In-App Fullscreen) con zero latenza,
  * focalizzazione automatica del nodo corrente e chiusura istantanea su selezione.
  * FEAT DUAL TITLE HEADER & AZURE BADGE: Metodo updateHeaderTitles per visualizzare Workspace (riga 1)
- * con badge azzurro e icona vettoriale Icons.globe quando attivo in memoria browser (e indicatore backup mancante/vecchio con promemoria all'avvio tramite checkBrowserBackupReminder), e Documento attivo (riga 2).
+ * con badge azzurro e icona vettoriale Icons.globe quando attivo in memoria browser (e indicatore backup mancante/vecchio con promemoria persistente a 5 giorni tramite checkBrowserBackupReminder e lock anti-duplicato), e Documento attivo (riga 2).
  * FEAT BROWSER WORKSPACE MANAGER: Gestione condivisa e Drawer per i Workspace memorizzati nel Browser (IndexedDB)
  * con rendering riutilizzabile tra la schermata di Onboarding (ultimi 2 recenti) e il pannello laterale.
  * CLEAN I18N CALLS: Chiamate dirette a I18n.t() senza controlli ternari o stringhe di fallback duplicate.
@@ -19,6 +19,7 @@ window.UI = {
     tooltipTimeout: null,
     _drawerCloseTimer: null,
     _remindedBackupWsIds: new Set(),
+    _checkingBackupWsIds: new Set(),
 
     escapeHTML: (str) => {
         if (str === null || str === undefined) return '';
@@ -119,15 +120,25 @@ window.UI = {
         if (!lastBackupAt) return true;
         const ts = new Date(lastBackupAt).getTime();
         if (isNaN(ts)) return true;
-        return (Date.now() - ts) > (7 * 24 * 60 * 60 * 1000);
+        return (Date.now() - ts) > (5 * 24 * 60 * 60 * 1000);
+    },
+
+    _dismissToastByEl: (btn) => {
+        const toast = btn && btn.closest ? btn.closest('.toast-msg') : null;
+        if (!toast) return;
+        toast.classList.add('toast-exit');
+        toast.classList.remove('show');
+        setTimeout(() => {
+            if (toast.parentNode) toast.parentNode.removeChild(toast);
+        }, 300);
     },
 
     checkBrowserBackupReminder: async () => {
         if (AppState.storageMode !== 'idb' || !AppState.workspaceId) return;
         const wsId = AppState.workspaceId;
-        if (UI._remindedBackupWsIds.has(wsId)) return;
-        UI._remindedBackupWsIds.add(wsId);
+        if (UI._remindedBackupWsIds.has(wsId) || UI._checkingBackupWsIds.has(wsId)) return;
 
+        UI._checkingBackupWsIds.add(wsId);
         try {
             if (typeof Store === 'undefined' || typeof Store.idbListWorkspaces !== 'function') return;
             const workspaces = await Store.idbListWorkspaces();
@@ -138,25 +149,34 @@ window.UI = {
             if (lastBackupAt) AppState.lastBackupAt = lastBackupAt;
 
             const aliveCount = Array.isArray(AppState.notes) ? AppState.notes.filter(n => !n.deletedAt).length : 0;
-            const createdTs = activeWs.createdAt ? new Date(activeWs.createdAt).getTime() : Date.now();
-            const isOlderThan3Days = !isNaN(createdTs) && (Date.now() - createdTs) > (3 * 24 * 60 * 60 * 1000);
+            const createdTs = activeWs.createdAt ? new Date(activeWs.createdAt).getTime() : NaN;
+            const isOlderThan5Days = !isNaN(createdTs) && (Date.now() - createdTs) > (5 * 24 * 60 * 60 * 1000);
 
-            if (aliveCount < 2 && !isOlderThan3Days) return;
+            if (!isOlderThan5Days && aliveCount < 2) return;
             if (!UI._isBrowserBackupStale(lastBackupAt)) return;
+
+            UI._remindedBackupWsIds.add(wsId);
 
             if (typeof UI.showToast === 'function') {
                 const msgHtml = `
-                    <div>${I18n.t('idb_storage.backup_reminder_toast')}</div>
-                    <div style="margin-top:6px;">
-                        <button class="btn" style="padding:3px 9px; font-size:0.78rem; border-color:var(--border-color); color:var(--text-primary);" onclick="Store.downloadSnapshot();">
-                            <span style="display:inline-flex; align-items:center; gap:4px;">${Icons.download} ${I18n.t('idb_storage.btn_download_backup')}</span>
-                        </button>
+                    <div style="flex:1;">
+                        <div>${I18n.t('idb_storage.backup_reminder_toast')}</div>
+                        <div style="margin-top:8px; display:flex; gap:6px; flex-wrap:wrap;">
+                            <button class="btn btn-primary" style="padding:3px 9px; font-size:0.78rem;" onclick="Store.downloadSnapshot(); UI._dismissToastByEl(this);">
+                                <span style="display:inline-flex; align-items:center; gap:4px;">${Icons.download} ${I18n.t('idb_storage.btn_download_backup')}</span>
+                            </button>
+                            <button class="btn" style="padding:3px 9px; font-size:0.78rem; border-color:var(--border-color); color:var(--text-primary);" onclick="UI._dismissToastByEl(this);">
+                                ${I18n.t('common.close')}
+                            </button>
+                        </div>
                     </div>
                 `;
-                UI.showToast(msgHtml, 'warning');
+                UI.showToast(msgHtml, 'warning', true);
             }
         } catch (err) {
             console.warn('[UI] Impossibile verificare promemoria backup browser:', err);
+        } finally {
+            UI._checkingBackupWsIds.delete(wsId);
         }
     },
 

@@ -2,18 +2,17 @@
  * tests/test-editor-keyboard-navigation.js
  * Suite Modulare di Collaudo Unitario e di Integrazione.
  * Modulo testato: editor-keyboard-navigation
- * Conteggio test case: 25
  * 
  * Verifiche coperte:
- * - Navigazione fine corsa e smart-exit della formattazione (handleFormatEscape)
+ * - Navigazione fine corsa e smart-exit della formattazione (handleFormatEscape, incluse colonne .col-box)
  * - Risoluzione salti cursore tra span e stili annidati (tx-c*, hl-c*, b, i)
- * - Preservazione della digitazione continua con Spazio
- * - Attraversamento con le 4 frecce di Snippet copiabili e cuscinetti \u200B
- * - Navigazione a griglia geometrica 2D nelle tabelle (handleTableNavigation)
- * - Indentazione contestuale tramite Tab e Shift+Tab (Liste, Checklist, Codice)
+ * - Preservazione della digitazione continua con Spazio e selezione verticale (handleVerticalShiftSelection)
+ * - Attraversamento con le 4 frecce di Snippet copiabili, Checklist e cuscinetti \u200B
+ * - Navigazione a griglia geometrica 2D nelle tabelle con colspan/rowspan ed esclusione .adv-table (handleTableNavigation)
+ * - Indentazione contestuale tramite Tab e Shift+Tab (Liste, Checklist, Codice multilinea, Paragrafi, Diario)
  */
 
-describe("Editor Keyboard Navigation: Frecce, Snippet, Tabelle & Format Escape (25 Test)", () => {
+describe("Editor Keyboard Navigation: Frecce, Snippet, Tabelle & Format Escape", () => {
 
     // Helper per inizializzare l'editor pulito nella sandbox
     const setupEditor = (html) => {
@@ -175,6 +174,37 @@ describe("Editor Keyboard Navigation: Frecce, Snippet, Tabelle & Format Escape (
         Assert.strictEqual(curRange.startOffset, 2);
     });
 
+    test("Format Escape: ArrowRight tra colonne (.col-box) entra nella colonna successiva e poi esce dal widget", () => {
+        const editor = setupEditor(`
+            <div id="cols_esc" class="adv-widget-shell widget-type-columns" data-widget-type="columns">
+                <div class="adv-columns-independent">
+                    <div class="col-box widget-editable-area"><p id="cb1">Uno</p></div>
+                    <div class="col-box widget-editable-area"><ul><li id="cb2_li">Due</li></ul></div>
+                </div>
+            </div>
+        `);
+        const cb1 = editor.querySelector('#cb1');
+        const cb2Li = editor.querySelector('#cb2_li');
+
+        setCaret(cb1.firstChild, 3);
+        let prevented1 = false;
+        Editor.handleFormatEscape({ key: 'ArrowRight', shiftKey: false, preventDefault: () => { prevented1 = true; } });
+
+        Assert.isTrue(prevented1);
+        const sel = window.getSelection();
+        Assert.isTrue(cb2Li.contains(sel.anchorNode), "Deve entrare nel primo elemento della colonna successiva");
+
+        setCaret(cb2Li.firstChild, 3);
+        let prevented2 = false;
+        Editor.handleFormatEscape({ key: 'ArrowRight', shiftKey: false, preventDefault: () => { prevented2 = true; } });
+
+        Assert.isTrue(prevented2);
+        const colsShell = editor.querySelector('#cols_esc');
+        Assert.isNotNull(colsShell.nextElementSibling);
+        Assert.strictEqual(colsShell.nextElementSibling.tagName, 'P');
+        Assert.isTrue(colsShell.nextElementSibling.contains(sel.anchorNode));
+    });
+
     test("Format Escape: tasto Spazio non viene intercettato da handleFormatEscape per preservare la digitazione continua", () => {
         const editor = setupEditor('<p id="test_p">Oggi c\'è il <span class="tx-c10">sole</span></p>');
         const spanTx = editor.querySelector('.tx-c10');
@@ -271,6 +301,54 @@ describe("Editor Keyboard Navigation: Frecce, Snippet, Tabelle & Format Escape (
         Assert.strictEqual(modifyDirection, "forward");
     });
 
+    test("Vertical Shift Selection: estende riga con fallback sel.modify e ignora pre.code-content", () => {
+        const editor = setupEditor('<p id="p_vs">Prima riga</p><pre class="code-content" id="pre_vs">codice</pre>');
+        const pVs = editor.querySelector('#p_vs');
+        setCaret(pVs.firstChild, 3);
+
+        let modifyArgs = null;
+        const sel = window.getSelection();
+        const origModify = sel.modify;
+        sel.modify = (alter, dir, gran) => { modifyArgs = [alter, dir, gran]; };
+
+        try {
+            const handled = Editor.handleVerticalShiftSelection({ key: 'ArrowDown', shiftKey: true, preventDefault: () => {} });
+            Assert.isTrue(handled);
+            Assert.isNotNull(modifyArgs);
+
+            const preVs = editor.querySelector('#pre_vs');
+            setCaret(preVs.firstChild, 2);
+            const ignoredInCode = Editor.handleVerticalShiftSelection({ key: 'ArrowUp', shiftKey: true, preventDefault: () => {} });
+            Assert.isFalse(ignoredInCode);
+        } finally {
+            if (origModify) sel.modify = origModify;
+        }
+    });
+
+    test("Checklist: _handleChecklistHorizontalEscape sposta il cursore tra voci contigue ai bordi", () => {
+        const editor = setupEditor(`
+            <ul class="adv-checklist">
+                <li class="adv-checklist-item"><input type="checkbox" class="adv-checklist-cb"><span class="checklist-text">Uno</span></li>
+                <li class="adv-checklist-item"><input type="checkbox" class="adv-checklist-cb"><span class="checklist-text">Due</span></li>
+            </ul>
+        `);
+        const spans = editor.querySelectorAll('.checklist-text');
+
+        setCaret(spans[1].firstChild, 0);
+        let preventedLeft = false;
+        const handledLeft = Editor._handleChecklistHorizontalEscape({ key: 'ArrowLeft', shiftKey: false, preventDefault: () => { preventedLeft = true; } });
+        Assert.isTrue(handledLeft);
+        Assert.isTrue(preventedLeft);
+        Assert.isTrue(spans[0].contains(window.getSelection().anchorNode));
+
+        setCaret(spans[0].firstChild, 3);
+        let preventedRight = false;
+        const handledRight = Editor._handleChecklistHorizontalEscape({ key: 'ArrowRight', shiftKey: false, preventDefault: () => { preventedRight = true; } });
+        Assert.isTrue(handledRight);
+        Assert.isTrue(preventedRight);
+        Assert.isTrue(spans[1].contains(window.getSelection().anchorNode));
+    });
+
     test("Snippet: ArrowRight dalla fine dello snippet scavalca il cuscinetto ZWS e atterra dopo di esso", () => {
         const editor = setupEditor('<p id="test_p">Testo <span class="adv-copy-snippet adv-inline-shell" data-widget-type="snippet"><span class="snippet-text">TOKEN123</span><span class="snippet-copy-btn">📋</span></span> finale</p>');
         const snippetText = editor.querySelector('.snippet-text');
@@ -365,6 +443,20 @@ describe("Editor Keyboard Navigation: Frecce, Snippet, Tabelle & Format Escape (
         Assert.isFalse(sel.isCollapsed, "La selezione deve risultare estesa tra i due blocchi");
     });
 
+    test("Snippet: _handleSnippetVerticalEscape su ArrowDown sposta sul blocco successivo senza creare paragrafi extra", () => {
+        const editor = setupEditor('<p id="p_sv1">Prima <span class="adv-copy-snippet adv-inline-shell"><span class="snippet-text">TK</span></span></p><p id="p_sv2">Dopo</p>');
+        const snippetText = editor.querySelector('.snippet-text');
+        setCaret(snippetText.firstChild, 1);
+
+        let defaultPrevented = false;
+        const handled = Editor._handleSnippetVerticalEscape({ key: 'ArrowDown', shiftKey: false, preventDefault: () => { defaultPrevented = true; } });
+
+        Assert.isTrue(handled);
+        Assert.isTrue(defaultPrevented);
+        Assert.strictEqual(editor.querySelectorAll('p').length, 2, "Non deve creare paragrafi superflui");
+        Assert.isTrue(editor.querySelector('#p_sv2').contains(window.getSelection().anchorNode));
+    });
+
     test("Snippet: _handleSnippetVerticalEscape ritorna false se il cursore non si trova nei pressi di uno snippet", () => {
         const editor = setupEditor('<p id="p_clean">Testo pulito senza alcun modulo inline</p>');
         const p = editor.querySelector('#p_clean');
@@ -457,6 +549,34 @@ describe("Editor Keyboard Navigation: Frecce, Snippet, Tabelle & Format Escape (
         const handled = Editor.handleTableNavigation(ev);
 
         Assert.isFalse(handled, "handleTableNavigation deve ritornare false se il cursore non si trova in td o th");
+    });
+
+    test("Table Navigation: esclude le tabelle Database relazionali (.adv-table) ritornando false", () => {
+        const editor = setupEditor('<div class="adv-table-wrapper"><table class="adv-table"><tr><td id="db_td">Val</td></tr></table></div>');
+        const td = editor.querySelector('#db_td');
+        setCaret(td.firstChild, 0);
+
+        const handled = Editor.handleTableNavigation({ key: 'ArrowLeft', shiftKey: false });
+        Assert.isFalse(handled);
+    });
+
+    test("Table Navigation: gestisce correttamente matrici 2D con celle unite (rowspan/colspan)", () => {
+        const editor = setupEditor(`
+            <table>
+                <tr><td rowspan="2" id="c_span">R1-2</td><td id="c_r1b">B1</td></tr>
+                <tr><td id="c_r2b">B2</td></tr>
+            </table>
+        `);
+        const cSpan = editor.querySelector('#c_span');
+        const cR2b = editor.querySelector('#c_r2b');
+
+        setCaret(cR2b.firstChild, 0);
+        let prevented = false;
+        const handled = Editor.handleTableNavigation({ key: 'ArrowLeft', shiftKey: false, preventDefault: () => { prevented = true; } });
+
+        Assert.isTrue(handled);
+        Assert.isTrue(prevented);
+        Assert.isTrue(cSpan.contains(window.getSelection().anchorNode), "ArrowLeft dalla riga 2 col 2 deve raggiungere la cella con rowspan");
     });
 
     test("Table Navigation: a metà testo della cella freccia destra non cambia cella e ritorna false", () => {
@@ -641,6 +761,49 @@ describe("Editor Keyboard Navigation: Frecce, Snippet, Tabelle & Format Escape (
         }
     });
 
+    test("Tab Key: Shift+Tab su selezione multilinea in pre.code-content rimuove fino a 4 spazi per riga", () => {
+        const editor = setupEditor('<div class="code-wrapper" data-widget-type="code"><pre class="code-content">    a<br>    b</pre></div>');
+        const pre = editor.querySelector('pre.code-content');
+
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        const r = document.createRange();
+        r.setStart(pre.firstChild, 0);
+        r.setEnd(pre.lastChild, pre.lastChild.nodeValue.length);
+        sel.addRange(r);
+
+        Editor.handleTabKey({ key: 'Tab', shiftKey: true, preventDefault: () => {} });
+
+        const raw = Editor._getRawText(pre).replace(/\n$/, '');
+        Assert.strictEqual(raw, 'a\nb');
+    });
+
+    test("Tab Key: Tab e Shift+Tab su checklist indentano e de-indentano la voce", () => {
+        const editor = setupEditor(`
+            <ul class="adv-checklist">
+                <li class="adv-checklist-item"><input type="checkbox" class="adv-checklist-cb"><span class="checklist-text">Padre</span></li>
+                <li class="adv-checklist-item" id="li_chk_sub"><input type="checkbox" class="adv-checklist-cb"><span class="checklist-text">Figlio</span></li>
+            </ul>
+        `);
+        const liSub = editor.querySelector('#li_chk_sub');
+        setCaret(liSub.querySelector('.checklist-text').firstChild, 0);
+
+        Editor.handleTabKey({ key: 'Tab', shiftKey: false, preventDefault: () => {} });
+        Assert.isNotNull(liSub.parentElement.closest('li.adv-checklist-item'), "Tab deve annidare la voce nella checklist padre");
+
+        Editor.handleTabKey({ key: 'Tab', shiftKey: true, preventDefault: () => {} });
+        Assert.isNull(liSub.parentElement.closest('li.adv-checklist-item'), "Shift+Tab deve riportare la voce al livello radice");
+    });
+
+    test("Tab Key: Shift+Tab su paragrafo rimuove spazi iniziali anche dentro tag <b>", () => {
+        const editor = setupEditor('<p id="p_ind_b"><b>\u00A0\u00A0\u00A0\u00A0Testo</b></p>');
+        const p = editor.querySelector('#p_ind_b');
+        setCaret(p.querySelector('b').firstChild, 4);
+
+        Editor.handleTabKey({ key: 'Tab', shiftKey: true, preventDefault: () => {} });
+        Assert.strictEqual(p.textContent.replace(/\u200B/g, ''), 'Testo');
+    });
+
     test("Tab Key: Tab su elemento di lista chiama indentazione senza distruggere la struttura", () => {
         const editor = setupEditor(`
             <ul>
@@ -670,11 +833,12 @@ describe("Editor Keyboard Navigation: Frecce, Snippet, Tabelle & Format Escape (
         }
     });
 
-    test("Tab Key: Tab all'interno di una cella di tabella non esegue indentazioni parassite", () => {
+    test("Tab Key: Tab all'interno di una cella di tabella o diario non esegue indentazioni parassite", () => {
         const editor = setupEditor(`
             <table>
                 <tr><td id="tbl_cell">Testo Cella</td></tr>
             </table>
+            <div class="adv-journal-wrapper"><div class="journal-content" id="j_cell">Log</div></div>
         `);
         const td = editor.querySelector('#tbl_cell');
         setCaret(td.firstChild, 3);
@@ -687,9 +851,13 @@ describe("Editor Keyboard Navigation: Frecce, Snippet, Tabelle & Format Escape (
         };
 
         Editor.handleTabKey(ev);
-
-        // Nelle tabelle il Tab è inibito per evitare alterazioni di layout non gestite
         Assert.isFalse(defaultPrevented, "Tab nelle tabelle deve uscire immediatamente senza alterare la griglia");
+
+        const jCell = editor.querySelector('#j_cell');
+        setCaret(jCell.firstChild, 1);
+        let journalPrevented = false;
+        Editor.handleTabKey({ key: 'Tab', shiftKey: false, preventDefault: () => { journalPrevented = true; } });
+        Assert.isFalse(journalPrevented, "Tab nei diari non deve alterare il layout");
     });
 
 });

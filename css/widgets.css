@@ -2,6 +2,7 @@
    WIDGETS.CSS
    Stili specifici per i Moduli Complessi e le Sandbox dell'Editor.
    Spostate qui da advanced-table.css le regole di .widget-drag-handle/.adv-drag-handle/.widget-options-btn; uniformate a left: -28px (.columns-drag-handle a -22px sul wrapper da -6px), visibili solo su hover/focus-within, con opacity: 1 !important su hover.
+   Ridotti margini e padding verticali di .adv-columns-container-wrap per eliminare lo spazio vuoto prima e dopo il blocco colonne.
    ========================================================================= */
 
 /* --- PROTEZIONE UI WIDGET (SANDBOX) --- */
@@ -398,8 +399,8 @@ blockquote.block-citation:not(.adv-widget-shell) .citation-body { padding: 15px;
 /* --- WIDGET COLONNE --- */
 .editor-content .adv-columns-container-wrap { 
     position: relative; 
-    margin: 15px 0 15px -6px; 
-    padding: 15px 10px 10px 6px; 
+    margin: 0 0 0 -6px; 
+    padding: 4px 10px 4px 6px; 
     border-left: 1px solid transparent; 
     transition: border-color 0.2s, background-color 0.2s; 
     /*background: rgba(0,0,0,0.01); */

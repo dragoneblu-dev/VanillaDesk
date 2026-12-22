@@ -2,6 +2,9 @@
  * tests/test-editor-keyboard.js
  * Suite Modulare di Collaudo Unitario e di Integrazione.
  * Modulo testato: editor-keyboard
+ * Aggiunta copertura per _getCurrentLineBounds, handleHomeKey multilinea in pre.code-content,
+ * handleBracketAutoClose (apice singolo in codice vs testo, quadre, blocco [[ in codice),
+ * e handleMarkdownShortcuts (trigger codice dopo <br> e skip - dentro ul esistente).
  */
 
 describe("Editor Keyboard: Smart Home, Auto-Close & Scorciatoie Markdown (test-editor-keyboard.js)", () => {
@@ -33,6 +36,22 @@ describe("Editor Keyboard: Smart Home, Auto-Close & Scorciatoie Markdown (test-e
         Assert.isTrue(Editor.isBlockElement(document.createElement('pre')));
         Assert.isFalse(Editor.isBlockElement(document.createElement('span')));
         Assert.isFalse(Editor.isBlockElement(document.createElement('a')));
+    });
+
+    test("Editor._getCurrentLineBounds: isola correttamente testo prima e dopo il cursore tra tag <br>", () => {
+        const editor = document.getElementById('noteContent');
+        editor.innerHTML = '<p id="p_br">Prima riga<br>Seconda riga</p>';
+
+        const p = editor.querySelector('#p_br');
+        const r = document.createRange();
+        r.setStart(p.lastChild, 7); // "Seconda| riga"
+        r.collapse(true);
+
+        const bounds = Editor._getCurrentLineBounds(p, r);
+        Assert.strictEqual(bounds.textBefore, 'Seconda');
+        Assert.strictEqual(bounds.textAfter, ' riga');
+        Assert.isNotNull(bounds.lastBrBefore);
+        Assert.isNull(bounds.firstBrAfter);
     });
 
     test("Editor: handleHomeKey ritorna false se Shift è premuto", () => {
@@ -96,6 +115,27 @@ describe("Editor Keyboard: Smart Home, Auto-Close & Scorciatoie Markdown (test-e
         pre.remove();
     });
 
+    test("Editor.handleHomeKey: su blocco pre.code-content multilinea (<br>) agisce sulla riga corrente", () => {
+        const pre = document.createElement('pre');
+        pre.className = 'code-content';
+        pre.innerHTML = 'riga1<br>    riga2';
+        document.body.appendChild(pre);
+
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        const r = document.createRange();
+        r.setStart(pre.lastChild, 7);
+        r.collapse(true);
+        sel.addRange(r);
+
+        Editor.handleHomeKey({ key: 'Home', shiftKey: false, preventDefault: () => {} });
+
+        // 'riga1' (5) + '<br>' (1) + 4 spazi = offset assoluto 10
+        const currentPos = Editor._getCodeOffset(pre, sel.anchorNode, sel.anchorOffset);
+        Assert.strictEqual(currentPos, 10);
+        pre.remove();
+    });
+
     test("Editor.handleHomeKey: seconda pressione su primo carattere salta a colonna 0", () => {
         const pre = document.createElement('pre');
         pre.className = 'code-content';
@@ -155,6 +195,31 @@ describe("Editor Keyboard: Smart Home, Auto-Close & Scorciatoie Markdown (test-e
         Assert.isNotNull(editor.querySelector('hr'));
     });
 
+    test("Editor.handleMarkdownShortcuts: '```' dopo <br> inserisce il blocco di codice", () => {
+        let editor = document.getElementById('noteContent');
+        editor.innerHTML = '<p>Testo<br>```</p>';
+
+        const p = editor.querySelector('p');
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        const r = document.createRange();
+        r.setStart(p.lastChild, 3);
+        r.collapse(true);
+        sel.addRange(r);
+
+        let codeInserted = false;
+        const origInsert = Editor.insertCodeBlock;
+        Editor.insertCodeBlock = () => { codeInserted = true; };
+
+        try {
+            AppState.isEditMode = true;
+            Editor.handleMarkdownShortcuts();
+            Assert.isTrue(codeInserted);
+        } finally {
+            Editor.insertCodeBlock = origInsert;
+        }
+    });
+
     test("Editor.handleMarkdownShortcuts: '- ' genera elenco puntato ul", () => {
         let editor = document.getElementById('noteContent');
         editor.innerHTML = '<p>-\u00A0</p>';
@@ -175,6 +240,31 @@ describe("Editor Keyboard: Smart Home, Auto-Close & Scorciatoie Markdown (test-e
             AppState.isEditMode = true;
             Editor.handleMarkdownShortcuts();
             Assert.isTrue(execCalled);
+        } finally {
+            document.execCommand = origExec;
+        }
+    });
+
+    test("Editor.handleMarkdownShortcuts: '- ' dentro <ul> già esistente viene ignorato", () => {
+        let editor = document.getElementById('noteContent');
+        editor.innerHTML = '<ul><li id="li_ex">-\u00A0</li></ul>';
+
+        const li = editor.querySelector('#li_ex');
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        const r = document.createRange();
+        r.setStart(li.firstChild, 2);
+        r.collapse(true);
+        sel.addRange(r);
+
+        let execCalled = false;
+        const origExec = document.execCommand;
+        document.execCommand = (cmd) => { if (cmd === 'insertUnorderedList') execCalled = true; };
+
+        try {
+            AppState.isEditMode = true;
+            Editor.handleMarkdownShortcuts();
+            Assert.isFalse(execCalled);
         } finally {
             document.execCommand = origExec;
         }
@@ -273,6 +363,101 @@ describe("Editor Keyboard: Smart Home, Auto-Close & Scorciatoie Markdown (test-e
             Assert.isTrue(checklistInserted);
         } finally {
             Editor.insertChecklist = origInsert;
+        }
+    });
+
+    test("Editor.handleBracketAutoClose: apice singolo non fa auto-close su testo normale ma è attivo in pre.code-content", () => {
+        const editor = document.getElementById('noteContent');
+        editor.innerHTML = '<p id="p_ap">ciao </p><pre class="code-content" id="pre_ap">let s = </pre>';
+
+        const p = editor.querySelector('#p_ap');
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        const r1 = document.createRange();
+        r1.setStart(p.firstChild, 5);
+        r1.collapse(true);
+        sel.addRange(r1);
+
+        let preventedText = false;
+        Editor.handleBracketAutoClose({ key: "'", target: p, preventDefault: () => { preventedText = true; } });
+        Assert.isFalse(preventedText, "Su testo normale l'apice singolo non deve fare auto-close");
+
+        const pre = editor.querySelector('#pre_ap');
+        const r2 = document.createRange();
+        r2.setStart(pre.firstChild, 8);
+        r2.collapse(true);
+        sel.removeAllRanges();
+        sel.addRange(r2);
+
+        let insertedCode = '';
+        const origExec = document.execCommand;
+        document.execCommand = (cmd, show, val) => { if (cmd === 'insertText') insertedCode = val; };
+        try {
+            let preventedCode = false;
+            Editor.handleBracketAutoClose({ key: "'", target: pre, preventDefault: () => { preventedCode = true; } });
+            Assert.isTrue(preventedCode);
+            Assert.strictEqual(insertedCode, "''");
+        } finally {
+            document.execCommand = origExec;
+        }
+    });
+
+    test("Editor.handleBracketAutoClose: '[' inserisce '[]' e ']' fa jump-over", () => {
+        const editor = document.getElementById('noteContent');
+        editor.innerHTML = '<p id="p_sq">test </p>';
+
+        const p = editor.querySelector('#p_sq');
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        const r1 = document.createRange();
+        r1.setStart(p.firstChild, 5);
+        r1.collapse(true);
+        sel.addRange(r1);
+
+        let insertedSq = '';
+        const origExec = document.execCommand;
+        document.execCommand = (cmd, show, val) => { if (cmd === 'insertText') insertedSq = val; };
+        try {
+            Editor.handleBracketAutoClose({ key: '[', target: p, preventDefault: () => {} });
+            Assert.strictEqual(insertedSq, '[]');
+        } finally {
+            document.execCommand = origExec;
+        }
+
+        p.textContent = '[]';
+        const r2 = document.createRange();
+        r2.setStart(p.firstChild, 1);
+        r2.collapse(true);
+        sel.removeAllRanges();
+        sel.addRange(r2);
+
+        let jumpPrevented = false;
+        Editor.handleBracketAutoClose({ key: ']', target: p, preventDefault: () => { jumpPrevented = true; } });
+        Assert.isTrue(jumpPrevented);
+        Assert.strictEqual(sel.anchorOffset, 2);
+    });
+
+    test("Editor.handleBracketAutoClose: '[[' dentro pre.code-content non apre LinkManager.openInternalModal", () => {
+        const editor = document.getElementById('noteContent');
+        editor.innerHTML = '<pre class="code-content" id="pre_sq">arr[</pre>';
+
+        const pre = editor.querySelector('#pre_sq');
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        const r = document.createRange();
+        r.setStart(pre.firstChild, 4);
+        r.collapse(true);
+        sel.addRange(r);
+
+        let linkModalOpened = false;
+        const origOpen = LinkManager.openInternalModal;
+        LinkManager.openInternalModal = () => { linkModalOpened = true; };
+
+        try {
+            Editor.handleBracketAutoClose({ key: '[', target: pre, preventDefault: () => {} });
+            Assert.isFalse(linkModalOpened);
+        } finally {
+            LinkManager.openInternalModal = origOpen;
         }
     });
 
