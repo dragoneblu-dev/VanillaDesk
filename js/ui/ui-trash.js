@@ -8,6 +8,7 @@
  * FEAT ORPHAN ATTACHMENTS AUDITING & PURGE: Rilevamento trasparente degli allegati orfani (immagini/audio rimossi dalle note)
  * con calcolo dimensione risparmiabile, lista espandibile dei file individuati e pulsante dedicato per la pulizia selettiva dal disco o da IndexedDB (idb_assets).
  * CLEAN I18N CALLS: Chiamate dirette a I18n.t() senza controlli ternari o stringhe di fallback duplicate.
+ * FIX ESCAPE TITOLO: n.title escapato con UI.escapeHTML() nel rendering della lista cestino.
  */
 
 Object.assign(UI, {
@@ -103,7 +104,7 @@ Object.assign(UI, {
                         <div class="ui-list-item">
                             <div class="ui-list-item-content">
                                 <div class="ui-list-item-title">
-                                    <span style="opacity:0.7; display:inline-flex;">${Icons.file}</span> ${n.title || I18n.t('editor.untitled')}
+                                    <span style="opacity:0.7; display:inline-flex;">${Icons.file}</span> ${UI.escapeHTML(n.title || I18n.t('editor.untitled'))}
                                 </div>
                                 <div class="ui-list-item-subtitle">${deletedLabel}</div>
                             </div>

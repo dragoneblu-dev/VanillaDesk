@@ -23,6 +23,7 @@
  *   (_captureTreeScrollAnchor / _restoreTreeScrollAnchor) sul capitolo o sulla nota corrente al cambio ambito,
  *   visualizzando sulla nota corrente sia la pillola con il numero di occorrenze che l'anteprima interattiva.
  * - Supporto alle variabili dedicate --shell-* (con fallback alle variabili standard) per icone e badge nella sidebar, mantenendo opacità piena sulle icone con colore caratteristico.
+ * - FIX ESCAPE TITOLO: node.title escapato con UI.escapeHTML() prima dell'inserimento in title.innerHTML.
  */
 
 Object.assign(UI, {
@@ -1063,7 +1064,7 @@ Object.assign(UI, {
         }
 
         const iconSpanStyle = iconColorStyle ? iconColorStyle : 'opacity:0.8;';
-        title.innerHTML = `<span style="${iconSpanStyle}">${customIcon}</span> <span>${node.title || I18n.t('editor.untitled')}</span>`;
+        title.innerHTML = `<span style="${iconSpanStyle}">${customIcon}</span> <span>${UI.escapeHTML(node.title || I18n.t('editor.untitled'))}</span>`;
 
         if (reqBook && !isGhost && node.content) {
             const commentMatch = node.content.match(/<span[^>]*class=["'][^"']*bookmark-comment-data[^"']*["'][^>]*>([\s\S]*?)<\/span>/i);

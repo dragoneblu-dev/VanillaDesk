@@ -21,6 +21,7 @@
  * disabilita il campo "Testo da visualizzare" e preserva intatti i nodi multimediali anziché sovrascriverli con testo semplice.
  * FIX PRESERVAZIONE TESTO DA VISUALIZZARE: Quando "Testo da visualizzare" è già valorizzato dal testo normale selezionato
  * (o in Link a File), l'inserimento dell'URL o la scelta del file non sovrascrivono la descrizione esistente.
+ * FIX SAFE TEXT CONTENT: confirmFileLink in modifica usa textContent invece di innerHTML (coerente col ramo creazione).
  */
 
 const LinkManager = {
@@ -693,7 +694,7 @@ const LinkManager = {
             }
 
             if (!hasMedia) {
-                targetLink.innerHTML = `📄 ${name}`;
+                targetLink.textContent = `📄 ${name}`;
             }
             LinkManager.editingLink = null;
             LinkManager.isEditingMode = false;

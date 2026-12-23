@@ -20,6 +20,9 @@
  * FIX PERSISTENZA ID CAPITOLI: Quando populate() genera un id 'blk_', imposta esplicitamente
  * note._isDirty = true, invalida l'hash disco e assegna l'ID direttamente sui nodi del DOM vivo
  * senza rimpiazzare innerHTML, preservando il Range di selezione e garantendo il salvataggio fisico su disco.
+ * FEAT REUSABLE PREVIEW TOOLTIP: showPreview() riutilizzabile anche fuori dal Drawer (hover su link interni),
+ * con auto-inizializzazione del portale, idratazione media, bonifica ID non-widget, posizionamento scalato corretto
+ * e larghezza di #docPreviewTooltip (528px * 0.5 = 264px esterni, 240px interni) uniformata all'anteprima YouTube.
  */
 
 UI.DocumentBrowser = {
@@ -102,7 +105,7 @@ UI.DocumentBrowser = {
             tooltip.id = 'docPreviewTooltip';
             tooltip.style.cssText = `
                 position: fixed; z-index: 10000; pointer-events: none; display: none;
-                width: 500px; max-height: 500px; transform: scale(0.5); transform-origin: top left;
+                width: 528px; max-height: 500px; transform: scale(0.5); transform-origin: top left;
                 overflow: hidden; background: var(--bg-color); border: 4px solid var(--accent-color);
                 border-radius: 12px; box-shadow: 0 20px 50px rgba(0,0,0,0.5); padding: 20px;
                 color: var(--text-primary);
@@ -186,10 +189,12 @@ UI.DocumentBrowser = {
     showPreview: (item, e) => {
         if (!item || !item.refType) return;
 
+        UI.DocumentBrowser.initTooltip();
+
         const tooltip = document.getElementById('docPreviewTooltip');
         const content = document.getElementById('docPreviewContent');
         const listEl = document.getElementById('docBrowserList');
-        if (!tooltip || !content || !listEl) return;
+        if (!tooltip || !content) return;
 
         const note = Store.getNote(item.noteId);
         if (!note) return;
@@ -202,12 +207,19 @@ UI.DocumentBrowser = {
         content.querySelectorAll('[contenteditable="true"]').forEach(el => el.setAttribute('contenteditable', 'false'));
         content.querySelectorAll('.adv-table-wrapper, .adv-journal-wrapper, .code-wrapper').forEach(el => el.style.pointerEvents = 'none');
 
+        if (typeof Editor !== 'undefined' && typeof Editor.hydrateMedia === 'function') {
+            Editor.hydrateMedia(content);
+        }
+
         if (typeof WidgetManager !== 'undefined') {
-            content.querySelectorAll(WidgetManager.blockSelector).forEach(wrapper => {
-                const trueId = wrapper.id;
-                if (trueId && !trueId.includes('_cited_')) {
-                    const cloneId = trueId + '_cited_' + Store.generateId();
-                    wrapper.id = cloneId;
+            content.querySelectorAll('[id]').forEach(el => {
+                if (el.matches(WidgetManager.blockSelector)) {
+                    const trueId = el.id;
+                    if (trueId && !trueId.includes('_cited_')) {
+                        el.id = trueId + '_cited_' + Store.generateId();
+                    }
+                } else {
+                    el.removeAttribute('id');
                 }
             });
 
@@ -222,27 +234,51 @@ UI.DocumentBrowser = {
 
         tooltip.style.display = 'block';
 
-        const listRect = listEl.getBoundingClientRect();
-        const tooltipRealWidth = 250; 
-        const tooltipRealHeight = tooltip.getBoundingClientRect().height * 0.5;
+        const tooltipRect = tooltip.getBoundingClientRect();
+        const tooltipRealWidth = tooltipRect.width || 264;
+        const tooltipRealHeight = tooltipRect.height || 250;
 
-        let x = listRect.right + 15;
-        let y = e.clientY - (tooltipRealHeight / 2);
+        const isBrowserOpen = !!(listEl && listEl.closest('.adv-drawer.open'));
+        const listRect = isBrowserOpen ? listEl.getBoundingClientRect() : null;
 
-        if (x + tooltipRealWidth > window.innerWidth) {
-            x = listRect.left - tooltipRealWidth - 15;
+        let x, y;
+        if (listRect && listRect.width > 0 && listRect.height > 0) {
+            x = listRect.right + 15;
+            y = e.clientY - (tooltipRealHeight / 2);
+
+            if (x + tooltipRealWidth > window.innerWidth) {
+                x = listRect.left - tooltipRealWidth - 15;
+            }
+
+            if (x < 0) {
+                x = e.clientX + 15;
+                y = e.clientY + 15;
+            }
+        } else {
+            const anchorRect = (e.currentTarget && typeof e.currentTarget.getBoundingClientRect === 'function')
+                ? e.currentTarget.getBoundingClientRect()
+                : null;
+            const refRect = (anchorRect && (anchorRect.width > 0 || anchorRect.height > 0))
+                ? anchorRect
+                : { left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY };
+
+            x = e.clientX - (tooltipRealWidth / 2);
+            y = refRect.top - tooltipRealHeight - 10;
+
+            if (y < 10) {
+                y = refRect.bottom + 10;
+            }
+            if (x + tooltipRealWidth > window.innerWidth - 10) {
+                x = window.innerWidth - tooltipRealWidth - 10;
+            }
         }
 
-        if (x < 0) {
-            x = e.clientX + 15;
-            y = e.clientY + 15;
-        }
-
+        if (x < 10) x = 10;
         if (y < 10) y = 10;
-        if (y + tooltipRealHeight > window.innerHeight) y = window.innerHeight - tooltipRealHeight - 10;
+        if (y + tooltipRealHeight > window.innerHeight - 10) y = Math.max(10, window.innerHeight - tooltipRealHeight - 10);
 
-        tooltip.style.left = x + 'px';
-        tooltip.style.top = y + 'px';
+        tooltip.style.left = Math.round(x) + 'px';
+        tooltip.style.top = Math.round(y) + 'px';
     },
 
     hidePreview: () => {

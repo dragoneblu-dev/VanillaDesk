@@ -20,7 +20,7 @@
  * Transizione storico multi-nota LRU tramite Editor.switchNoteHistory in addNote/selectNote e invalidazione su aggiornamento esterno da disco.
  * FIX SEARCH CLEAR BUTTON: addNote() nasconde #searchControls anziché #searchClearBtn per non far sparire permanentemente il tasto X.
  * FIX SEARCH SCOPE PILL SYNC: Aggiornamento delle pillole di ambito ricerca (renderPills) in selectNote() al cambio nota.
- * Aggiornamento colori inline dell'icona nodo in updateCurrentNote() tramite variabili --shell-*, mantenendo opacità piena sulle icone con colore caratteristico.
+ * Aggiornamento colori inline dell'icona nodo in updateCurrentNote() tramite variabili --shell-*, mantenendo opacità piena sulle icone con colore caratteristico, ed escape HTML di note.title.
  * FIX SCROLL RESTORE ASYNC IMAGES & HISTORY PRIORITY: Riallineamento di _lastScroll su requestAnimationFrame e su evento load delle immagini, con priorità al ripristino della posizione salvata durante la navigazione sullo storico anche in presenza di una ricerca o filtro segnalibri attivo.
  */
 
@@ -827,7 +827,7 @@ Object.assign(UI, {
             }
 
             const iconSpanStyle = iconColorStyle ? iconColorStyle : 'opacity:0.8;';
-            treeTitleContainer.innerHTML = `<span style="${iconSpanStyle}">${customIcon}</span> <span>${note.title || I18n.t('editor.untitled')}</span>`;
+            treeTitleContainer.innerHTML = `<span style="${iconSpanStyle}">${customIcon}</span> <span>${UI.escapeHTML(note.title || I18n.t('editor.untitled'))}</span>`;
         }
 
         UI.updateBreadcrumb(note);

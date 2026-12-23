@@ -10,6 +10,7 @@
  * - Le viste collegate e le macro appaiono solo nel tab Database e non inquinano mai il tab Note.
  * FIX TOOLTIP CONTRAST: Utilizzo di var(--tooltip-text-secondary) nei tooltip informativi di database, viste e bottoni.
  * Supporto alle variabili dedicate --shell-* (con fallback alle variabili standard) per icone di viste, bottoni e database nella sidebar, a piena opacità.
+ * FIX ESCAPE HTML: Applicato UI.escapeHTML() a parentNoteName nei tooltip e a depState.title / dbState.title nell'albero.
  */
 
 Object.assign(UI, {
@@ -99,7 +100,7 @@ Object.assign(UI, {
         const sizeKb = UI._formatBytes(JSON.stringify(dbState).length);
 
         // Struttura HTML compatta e lineare con white-space: normal per evitare espansioni anomale da white-space: pre-wrap
-        const html = `<div style="width: max-content; min-width: 200px; padding: 2px; white-space: normal;"><div style="font-size:0.8rem; color:var(--tooltip-text-secondary); margin-bottom:4px; display:flex; align-items:center; gap:5px;"><span style="opacity:0.7; display:inline-flex; width:14px; justify-content:center;">${Icons.file}</span> ${I18n.t('tree_db.in_note')}: <b>${parentNoteName}</b></div>${statsHTML}<div style="margin-top:4px; font-size:0.75rem; color:var(--tooltip-text-secondary); text-align:right;"><span style="opacity:0.5;">${I18n.t('tree_db.weight')}: ${sizeKb}</span></div></div>`;
+        const html = `<div style="width: max-content; min-width: 200px; padding: 2px; white-space: normal;"><div style="font-size:0.8rem; color:var(--tooltip-text-secondary); margin-bottom:4px; display:flex; align-items:center; gap:5px;"><span style="opacity:0.7; display:inline-flex; width:14px; justify-content:center;">${Icons.file}</span> ${I18n.t('tree_db.in_note')}: <b>${UI.escapeHTML(parentNoteName)}</b></div>${statsHTML}<div style="margin-top:4px; font-size:0.75rem; color:var(--tooltip-text-secondary); text-align:right;"><span style="opacity:0.5;">${I18n.t('tree_db.weight')}: ${sizeKb}</span></div></div>`;
 
         tooltip.innerHTML = html;
         UI._positionCustomTooltip(e, tooltip);
@@ -137,7 +138,7 @@ Object.assign(UI, {
 
         const html = `<div style="width: max-content; min-width: 190px; padding: 2px; white-space: normal;">
                     <div style="font-size:0.85rem; font-weight:bold; color:var(--view-color); margin-bottom:4px;">${UI.escapeHTML(viewState.title || viewTypeName)}</div>
-                    <div style="font-size:0.78rem; color:var(--tooltip-text-secondary); margin-bottom:4px; display:flex; align-items:center; gap:5px;"><span style="opacity:0.7; display:inline-flex; width:14px; justify-content:center;">${Icons.file}</span> ${I18n.t('tree_db.in_note')}: <b>${parentNoteName}</b></div></div>`;
+                    <div style="font-size:0.78rem; color:var(--tooltip-text-secondary); margin-bottom:4px; display:flex; align-items:center; gap:5px;"><span style="opacity:0.7; display:inline-flex; width:14px; justify-content:center;">${Icons.file}</span> ${I18n.t('tree_db.in_note')}: <b>${UI.escapeHTML(parentNoteName)}</b></div></div>`;
 
         tooltip.innerHTML = html;
         UI._positionCustomTooltip(e, tooltip);
@@ -163,7 +164,7 @@ Object.assign(UI, {
         const btnsList = btnLabels.length > 0 ? btnLabels.map(l => `• ${UI.escapeHTML(l)}`).join('<br>') : I18n.t('tree_db.no_buttons_configured');
 
         const html = `<div style="width: max-content; min-width: 200px; padding: 2px; white-space: normal;"><div style="font-size:0.85rem; font-weight:bold; color:var(--tx-c4); margin-bottom:4px; display:flex; align-items:center; gap:4px;">${Icons.lightning} ${I18n.t('tree_db.macro_button_bar')}</div>
-                    <div style="font-size:0.78rem; color:var(--tooltip-text-secondary); margin-bottom:4px; display:flex; align-items:center; gap:5px;"><span style="opacity:0.7; display:inline-flex; width:14px; justify-content:center;">${Icons.file}</span> ${I18n.t('tree_db.in_note')}: <b>${parentNoteName}</b></div>
+                    <div style="font-size:0.78rem; color:var(--tooltip-text-secondary); margin-bottom:4px; display:flex; align-items:center; gap:5px;"><span style="opacity:0.7; display:inline-flex; width:14px; justify-content:center;">${Icons.file}</span> ${I18n.t('tree_db.in_note')}: <b>${UI.escapeHTML(parentNoteName)}</b></div>
                     <div style="display:flex; flex-direction:column; gap:3px; margin-top:4px; padding-top:4px; border-top:1px solid var(--border-color); font-size:0.8rem;">${I18n.t('tree_db.buttons_label')}:<div style="font-size:0.75rem; color:var(--tooltip-text-secondary); margin-top:2px; line-height:1.4;">${btnsList}</div></div></div>`;
 
         tooltip.innerHTML = html;
@@ -218,7 +219,7 @@ Object.assign(UI, {
                     viewContent.className = 'node-content db-view-node';
                     if (AppState.currentNoteId === depId) viewContent.classList.add('active');
 
-                    viewContent.innerHTML = `<div class="toggle-btn" style="width:20px; display:flex; justify-content:center; align-items:center; cursor:default;"><span style="opacity:0.3; font-size:18px;">•</span></div><span class="node-title"><span style="color:var(--shell-bookmark-color, var(--view-color));">${viewIcon}</span> <span>${depState.title || I18n.t('tree_db.view_fallback')}</span></span>`;
+                    viewContent.innerHTML = `<div class="toggle-btn" style="width:20px; display:flex; justify-content:center; align-items:center; cursor:default;"><span style="opacity:0.3; font-size:18px;">•</span></div><span class="node-title"><span style="color:var(--shell-bookmark-color, var(--view-color));">${viewIcon}</span> <span>${UI.escapeHTML(depState.title || I18n.t('tree_db.view_fallback'))}</span></span>`;
                     
                     viewContent.onmouseenter = (e) => UI._showViewTooltip(depId, depState, dbState, e);
                     viewContent.onmouseleave = (e) => {
@@ -349,7 +350,7 @@ Object.assign(UI, {
         const title = document.createElement('span');
         title.className = 'node-title';
 
-        title.innerHTML = `<span style="${iconStyle}">${iconHtml}</span> <span>${dbState.title || defaultTitle}</span>`;
+        title.innerHTML = `<span style="${iconStyle}">${iconHtml}</span> <span>${UI.escapeHTML(dbState.title || defaultTitle)}</span>`;
 
         content.onclick = (e) => {
             if (!e.target.closest('.toggle-btn')) {

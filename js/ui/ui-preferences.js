@@ -12,7 +12,8 @@
  * Esclusione di .link-modal-overlay e #advRelationPeekModalOverlay dal listener di chiusura del Drawer,
  * ed esclusione di #navHistoryPreviewBox dal listener di chiusura menu in capture phase per consentirne il click diretto.
  * Protezione del tooltip custom (#advCustomTooltip) quando il cursore passa sopra i nodi nella sidebar.
- * Anteprima on-the-fly della thumbnail YouTube al passaggio del mouse sui link <a> di YouTube.
+ * Anteprima on-the-fly della thumbnail YouTube al passaggio del mouse sui link <a> di YouTube (markup compatto con white-space:normal per evitare righe vuote da pre-wrap).
+ * Anteprima dei link interni (.internal-link) al passaggio del mouse tramite riuso diretto di UI.DocumentBrowser.showPreview.
  * Soppressione del tooltip custom sugli elementi già attivi con toolbar contestuale e anti-collisione con i popover fluttuanti.
  * Chiusura immediata del tooltip custom all'avvio di qualsiasi operazione di drag & drop (dragstart).
  * Sincronizzazione evidenziazioni e contatore ricerca al cambio modalità Modifica/Lettura in toggleEditMode.
@@ -696,6 +697,9 @@ Object.assign(UI, {
         clearTimeout(UI.tooltipTimeout);
         const tooltipEl = document.getElementById('advCustomTooltip');
         if (tooltipEl) tooltipEl.style.opacity = '0';
+        if (typeof UI.DocumentBrowser !== 'undefined' && typeof UI.DocumentBrowser.hidePreview === 'function') {
+            UI.DocumentBrowser.hidePreview();
+        }
     },
 
     initCustomTooltips: () => {
@@ -709,12 +713,22 @@ Object.assign(UI, {
             tooltipEl.style.opacity = '0';
             activeTarget = null;
             if (observer) { observer.disconnect(); observer = null; }
+            if (typeof UI.DocumentBrowser !== 'undefined' && typeof UI.DocumentBrowser.hidePreview === 'function') {
+                UI.DocumentBrowser.hidePreview();
+            }
         };
 
         document.addEventListener('dragstart', () => {
             UI.hideCustomTooltip();
             activeTarget = null;
             if (observer) { observer.disconnect(); observer = null; }
+        }, true);
+
+        document.addEventListener('mousedown', () => {
+            if (activeTarget && activeTarget.tagName === 'A') {
+                clearTimeout(UI.tooltipTimeout);
+                hideTooltip();
+            }
         }, true);
 
         document.addEventListener('mouseover', (e) => {
@@ -735,6 +749,45 @@ Object.assign(UI, {
                 
                 if (target.hasAttribute('title')) {
                     target.removeAttribute('title');
+                }
+
+                if (typeof LinkManager !== 'undefined' && LinkManager.activeLink && target === LinkManager.activeLink) {
+                    clearTimeout(UI.tooltipTimeout);
+                    hideTooltip();
+                    return;
+                }
+
+                if (target.classList.contains('internal-link')) {
+                    const noteId = target.getAttribute('data-note-id');
+                    const refId = target.getAttribute('data-ref-id') || null;
+                    const anchor = target.getAttribute('data-anchor') || null;
+                    const refType = !refId ? 'note' : (anchor ? 'chapter' : 'element');
+
+                    if (noteId && typeof UI.DocumentBrowser !== 'undefined' && typeof UI.DocumentBrowser.showPreview === 'function') {
+                        if (activeTarget === target) return;
+                        const mouseX = e.clientX;
+                        const mouseY = e.clientY;
+                        const previewTarget = target;
+
+                        activeTarget = target;
+                        clearTimeout(UI.tooltipTimeout);
+                        tooltipEl.style.opacity = '0';
+
+                        if (observer) observer.disconnect();
+                        observer = new MutationObserver(() => {
+                            if (!document.body.contains(activeTarget)) hideTooltip();
+                        });
+                        observer.observe(document.body, { childList: true, subtree: true });
+
+                        UI.tooltipTimeout = setTimeout(() => {
+                            if (activeTarget !== previewTarget || !document.body.contains(previewTarget)) return;
+                            UI.DocumentBrowser.showPreview(
+                                { noteId, refId, refType },
+                                { clientX: mouseX, clientY: mouseY, currentTarget: previewTarget }
+                            );
+                        }, 300);
+                        return;
+                    }
                 }
                 
                 const userNote = target.getAttribute('data-link-note') || '';
@@ -769,14 +822,7 @@ Object.assign(UI, {
                         ? `<div style="margin-top:4px; font-size:0.78rem;"><b>${I18n.t('preferences.note_prefix')}</b> ${userNote}</div>`
                         : '';
 
-                    htmlText = `
-                        <div style="display:flex; flex-direction:column; width:240px;">
-                            <img src="${thumbUrl}" alt="YouTube Preview" style="width:240px; height:135px; object-fit:cover; border-radius:4px; display:block; background:#000;" onerror="this.style.display='none'">
-                            ${channelHtml}
-                            ${noteHtml}
-                            <div style="opacity:0.65; font-size:0.72rem; margin-top:4px; word-break:break-all;">${UI.escapeHTML(displayPathInfo)}</div>
-                        </div>
-                    `;
+                    htmlText = `<div style="display:flex; flex-direction:column; width:240px; white-space:normal;"><img src="${thumbUrl}" alt="YouTube Preview" style="width:240px; height:135px; object-fit:cover; border-radius:4px; display:block; background:#000;" onerror="this.style.display='none'">${channelHtml}${noteHtml}<div style="opacity:0.65; font-size:0.72rem; margin-top:4px; word-break:break-all;">${UI.escapeHTML(displayPathInfo)}</div></div>`;
                 } else if (userNote) {
                     htmlText = `<b>${I18n.t('preferences.note_prefix')}</b> ${userNote}<br><span style="opacity:0.6; font-size:0.75rem; margin-top:4px; display:block;">[ ${I18n.t('preferences.path_prefix')} ${displayPathInfo} ]</span>`;
                 } else if (displayPathInfo && displayPathInfo !== '#' && displayPathInfo !== I18n.t('preferences.internal_note_badge')) {
@@ -828,6 +874,9 @@ Object.assign(UI, {
         document.addEventListener('mouseout', (e) => {
             // Se stiamo navigando tra elementi interni di un nodo della sidebar, non spegnere il tooltip
             if (e.target.closest && e.target.closest('.node-content')) {
+                return;
+            }
+            if (e.relatedTarget && activeTarget && activeTarget.contains(e.relatedTarget)) {
                 return;
             }
             if (e.target.closest('[data-tooltip]') || e.target.closest('.inline-note-marker') || e.target.closest('a')) {

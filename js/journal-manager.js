@@ -11,6 +11,7 @@
  * con conservazione della data di creazione sui task pendenti e collocazione coerente a fine storico.
  * FIX SIDEBAR SYNC ON DELETE: deleteJournal invoca UI.renderTree() per aggiornare la sidebar alla rimozione del diario.
  * FIX FOCUS POST-RENDER: Applicazione sincrona immediata del focus su _focusAfterRender (delegando al setTimeout il solo scroll) e fallback di ripristino cursore su voci con soli <br> in focusBackup.
+ * FIX ESCAPE TITOLO: state.title escapato con UI.escapeHTML() nel template iniziale di wrapper.innerHTML.
  */
 
 const JournalManager = {
@@ -708,7 +709,7 @@ const JournalManager = {
                     <span class="widget-drag-handle adv-drag-handle" style="${isEdit ? 'display:flex;' : 'display:none;'}">${Icons.dragHandle}</span>
                     <span class="widget-options-btn adv-drag-handle" style="${isEdit ? 'display:flex;' : 'display:none;'}">${Icons.dotsVertical}</span>
                     <span class="widget-icon" style="display:inline-flex;">${Icons.journal}</span>
-                    <span class="widget-title adv-table-title" contenteditable="${isEdit ? 'true' : 'false'}">${state.title || I18n.t('journal.default_title')}</span>
+                    <span class="widget-title adv-table-title" contenteditable="${isEdit ? 'true' : 'false'}">${UI.escapeHTML(state.title || I18n.t('journal.default_title'))}</span>
                     <div class="widget-tools adv-tools"></div>
                 </div>
                 <div class="widget-body"></div>

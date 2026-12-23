@@ -8,6 +8,9 @@
  * FIX SYNC IMMEDIATO: confirmCitation sincronizza istantaneamente curNote.content in RAM per prevenire
  * sovrascritture stantie prima del debounce dell'autosave.
  * CLEAN I18N CALLS: Chiamate dirette a I18n.t() senza controlli ternari o stringhe di fallback duplicate.
+ * FIX ID DUPLICATI CITAZIONI: renderLiveCitations rimuove gli attributi id dei nodi non-widget (es. blk_*, bkm_*)
+ * e suffissa _cited_ ai widget con id valorizzato, evitando che document.getElementById(refId) colpisca le copie nascoste in Home.
+ * FIX ESCAPE TITOLO HOME: fullTitle escapato con UI.escapeHTML() in renderHomeCitations.
  */
 
 const CitationManager = {
@@ -322,7 +325,7 @@ const CitationManager = {
                         <div class="widget-header adv-table-header compact-header" style="cursor: grab;">
                             <span class="widget-drag-handle adv-drag-handle" style="display:flex; margin-right:5px;" title="Trascina per riordinare">${Icons.dragHandle}</span>
                             <span class="widget-icon" style="display:inline-flex;">${Icons.link}</span>
-                            <span class="widget-title adv-table-title" contenteditable="false" style="flex: 0 1 auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 50px;">${I18n.t('citation.title_prefix', { title: fullTitle })}</span>
+                            <span class="widget-title adv-table-title" contenteditable="false" style="flex: 0 1 auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 50px;">${I18n.t('citation.title_prefix', { title: UI.escapeHTML(fullTitle) })}</span>
                             <div class="widget-tools adv-tools" style="flex-shrink: 0;">
                                 <button class="adv-tool-btn" title="${I18n.t('citation.open_action')}" onclick="UI.selectNote('${cit.noteId}', null, '${cit.refId || ''}')"><span style="display:inline-flex; align-items:center;">${Icons.arrowRightUp}</span></button>
                                 <button class="adv-tool-btn active" title="${I18n.t('citation.btn_remove_home')}" onclick="CitationManager.removeHomeCitation(${idx})"><span style="display:inline-flex; align-items:center;">${Icons.close}</span></button>
@@ -592,11 +595,14 @@ const CitationManager = {
             body.querySelectorAll('[contenteditable="true"]').forEach(el => el.setAttribute('contenteditable', 'false'));
 
             if (typeof WidgetManager !== 'undefined') {
-                body.querySelectorAll(WidgetManager.blockSelector).forEach(wrapper => {
-                    const trueId = wrapper.id;
-                    if (!trueId.includes('_cited_')) {
-                        const cloneId = trueId + '_cited_' + Store.generateId();
-                        wrapper.id = cloneId;
+                body.querySelectorAll('[id]').forEach(el => {
+                    if (el.matches(WidgetManager.blockSelector)) {
+                        const trueId = el.id;
+                        if (trueId && !trueId.includes('_cited_')) {
+                            el.id = trueId + '_cited_' + Store.generateId();
+                        }
+                    } else {
+                        el.removeAttribute('id');
                     }
                 });
 
