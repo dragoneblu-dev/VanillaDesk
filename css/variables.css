@@ -15,7 +15,7 @@
     --item-active: #f2e9d1; /*eff6ff;*/
     --marked-bg: #fffbeb;
     --marked-border: #44a400;/*fbbf24*/
-    --danger-color: #ef3333;
+    --danger-color: #f44040;
     --sidebar-width: 320px;
     --font-editor: "Menlo", "Consolas", "Monaco", "Courier New", monospace;
     --reading-font-size: 16px;
@@ -170,7 +170,7 @@
     --item-active: #283e5c;
     --marked-bg: #283e5c;
     --marked-border: #fbed24; /* fbbf24 */
-    --danger-color: #ea5353;
+    --danger-color: #ec2f2f;
     --code-bg: #222222;
     --code-text: #d4d4d4;
     --block-citations-bg: #0066ff12;
@@ -235,7 +235,7 @@
     --item-active: rgba(255, 255, 255, 0.11);
     --marked-bg: rgba(35, 131, 226, 0.15);
     --marked-border: #cbf53f;
-    --danger-color: #f45050;
+    --danger-color: #be1d1d;
     --code-bg: #252525;
     --code-text: #d4d4d4;
     --block-citations-bg: #747a3912;
@@ -299,7 +299,7 @@
     --item-active:#d0f4ee;
     --marked-bg: #FEFCBF;
     --marked-border: #00ca6c; /*dbbb00;*/
-    --danger-color: #FC7171;
+    --danger-color: #f75c5c;
     --code-bg: #e2e8f0;
     --code-text: #1a202c;
     --block-citations-bg: #0066ff12;

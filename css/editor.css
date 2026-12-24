@@ -304,8 +304,8 @@ input.title-input[readonly] { cursor: default; }
 mark.search-highlight { 
     background-color: #fef08a !important; 
     color: #000000 !important; 
-    padding: 0 1px; 
-    border-radius: 3px; 
+    padding: 0px; 
+    border-radius: 2px; 
     font-weight: 600;
     text-shadow: none !important;
 }
@@ -330,8 +330,9 @@ mark.active-highlight {
     background-color: #f97316 !important; 
     color: #ffffff !important; 
     font-weight: 700 !important; 
-    border-radius: 4px; 
-    outline: 2px solid #ffffff !important; 
+    padding: 0 1px;
+    border-radius: 3px; 
+    outline: 1px solid #ffffff !important; 
     box-shadow: 0 0 10px rgba(0, 0, 0, 0.6) !important; 
     text-shadow: none !important;
 }

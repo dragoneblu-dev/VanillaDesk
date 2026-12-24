@@ -20,7 +20,7 @@
  * Mutua esclusione click su immagini linkate in Edit Mode (evita sovrapposizione con toolbar immagine).
  * Normalizzazione immediata del cursore per impedire digitazioni nella zona morta ZWS.
  * Chiusura automatica della toolbar fluttuante del link all'uscita del cursore.
- * Sincronizzazione dell'indice delle occorrenze di ricerca al movimento nell'editor (scroll manuale o cursore).
+ * Sincronizzazione dell'indice delle occorrenze di ricerca solo al movimento del cursore/click (rimosso il cambio automatico su scroll manuale).
  * Persistenza immediata su saveToIndexedDB() alla chiusura della scheda se in modalità Browser.
  * FIX CTRL+X SIMPLE TABLES: Esclusione coerente di .simple-table-wrapper dal blocco su Ctrl+X (allineato a editor-copy.js).
  * FEAT LOCAL SEARCH ESC CARET: In Edit Mode, ESC su ricerca locale dall'editor conserva la selezione sull'occorrenza attiva.
@@ -34,7 +34,6 @@ window.EventsGlobal = window.EventsGlobal || {};
 Object.assign(EventsGlobal, {
     _lastMiddleClickTime: 0,
     _initialized: false,
-    _searchScrollSyncTimer: null,
     _lastUserScrollInput: 0,
 
     // Risoluzione ed esecuzione diretta dei link (usata da click, auxclick e Ctrl+Click)
@@ -120,7 +119,7 @@ Object.assign(EventsGlobal, {
             EventsGlobal.initDragAndDrop(editorEl, scrollArea);
         }
 
-        // Sincronizza l'indicatore delle occorrenze solo su scroll manuale reale dell'utente
+        // Traccia lo scroll manuale dell'utente e la fine dell'auto-scroll verso i risultati di ricerca
         if (scrollArea) {
             const markUserScroll = () => {
                 EventsGlobal._lastUserScrollInput = Date.now();
@@ -139,26 +138,11 @@ Object.assign(EventsGlobal, {
             }, { passive: true });
 
             scrollArea.addEventListener('scroll', () => {
-                if (!AppState._totalHighlights || AppState.isSwitchingNote) return;
-
-                if (AppState._isAutoScrollingToHighlight) {
-                    clearTimeout(EventsGlobal._searchScrollSyncTimer);
-                    clearTimeout(AppState._autoScrollHighlightTimer);
-                    AppState._autoScrollHighlightTimer = setTimeout(() => {
-                        AppState._isAutoScrollingToHighlight = false;
-                    }, 180);
-                    return;
-                }
-
-                if (Date.now() - EventsGlobal._lastUserScrollInput > 1200) return;
-
-                clearTimeout(EventsGlobal._searchScrollSyncTimer);
-                EventsGlobal._searchScrollSyncTimer = setTimeout(() => {
-                    if (AppState._isAutoScrollingToHighlight || AppState.isSwitchingNote) return;
-                    if (typeof AppState.syncHighlightToPosition === 'function') {
-                        AppState.syncHighlightToPosition(false);
-                    }
-                }, 150);
+                if (!AppState._isAutoScrollingToHighlight) return;
+                clearTimeout(AppState._autoScrollHighlightTimer);
+                AppState._autoScrollHighlightTimer = setTimeout(() => {
+                    AppState._isAutoScrollingToHighlight = false;
+                }, 180);
             }, { passive: true });
         }
 
@@ -220,7 +204,7 @@ Object.assign(EventsGlobal, {
 
             if (!target || !target.closest) return;
 
-            if (target.closest('.adv-dropdown') || target.closest('.link-modal-list') || target.closest('.adv-floating-popover') || target.closest('#navHistoryPreviewBox') || target.closest('#docPreviewTooltip')) {
+            if (target.closest('.adv-dropdown') || target.closest('.link-modal-overlay') || target.closest('.adv-floating-popover') || target.closest('#navHistoryPreviewBox') || target.closest('#docPreviewTooltip')) {
                 return;
             }
 

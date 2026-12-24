@@ -2,18 +2,14 @@
  * AdvancedTableAutomations-UI.js
  * INTERFACCIA UTENTE: Rendering Pannello (Drawer), Builder, Eventi Drag&Drop.
  * FIX FILTRI: Aggiunta opzione SYS_JS_FORMULA per creare Trigger dinamici.
- * FIX UI FORMULE: Qualsiasi azione di tipo formula ora apre la Textarea estesa.
- * REFACTOR: Usa AutomationUIBuilder per generare i selettori di Colore e abbattere duplicazioni.
  * FEAT RECORD NOTE PROPS: Integrazione dinamica di tutte le proprietà e tag da SYS_PROPERTIES_DB
  * per campi di tipo record_note, sia tra le Condizioni (WHERE) che tra le Azioni (SET).
  * FIX INITIAL TRIGGER MISMATCH: Normalizzazione e risoluzione del trigger e dell'azione di default
  * per impedire disallineamenti grafici (es. Creazione Nuova Riga con operatore '=' e campo testo)
  * quando la prima colonna del database è di tipo 'record_note' o non supporta assegnazioni dirette.
- * FIX COLUMN TYPE ICONS: Riuso centralizzato di AdvancedTable.getColumnTypeIcon.
  * FEAT AUTOINCREMENT: Esclusione delle colonne autoincrement dalle azioni modificabili manualmente.
  * FEAT FORMULA CONDITION PARITY: La condizione SYS_JS_FORMULA adotta il medesimo layout full-width delle Azioni Formula JS
  * con banner informativo AI Prompt e riquadro di anteprima live del risultato.
- * REFACTOR I18N: Sostituzione di tutte le stringhe fisse dell'interfaccia con I18n.t().
  */
 
 Object.assign(AdvancedAutomations, {
@@ -106,8 +102,8 @@ Object.assign(AdvancedAutomations, {
                                 <span style="opacity:0.3; font-size:1.2rem;">⠿</span>
                                 ${safeName}
                             </span>
-                            <label style="display:flex; align-items:center; gap:5px; font-size:0.8rem; cursor:pointer; pointer-events:auto; background: ${isActive ? 'rgba(34, 197, 94, 0.1)' : 'var(--item-hover)'}; color: ${isActive ? '#166534' : 'var(--text-secondary)'}; padding: 4px 8px; border-radius: 12px; font-weight: bold;">
-                                <input type="checkbox" style="margin:0;" ${isActive ? 'checked' : ''} ${!auto.isValid ? 'disabled' : ''} onchange="AdvancedAutomations.toggleActive(event, '${tableId}', '${auto.id}', this.checked)">
+                            <label style="display:flex; align-items:center; gap:5px; font-size:0.8rem; cursor:pointer; pointer-events:auto; background: ${isActive ? '#008000d0' : (auto.isValid ? 'var(--item-hover)' : 'var(--danger-color)')}; color: ${isActive || !auto.isValid ? '#ffffff' : 'var(--text-secondary)'}; border: 1px solid ${isActive || !auto.isValid ? 'transparent' : 'var(--border-color)'}; padding: 4px 8px; border-radius: 12px; font-weight: bold;">
+                                <input type="checkbox" style="margin:0; accent-color:#166534;" ${isActive ? 'checked' : ''} ${!auto.isValid ? 'disabled' : ''} onchange="AdvancedAutomations.toggleActive(event, '${tableId}', '${auto.id}', this.checked)">
                                 ${isActive ? I18n.t('adv_automations.status_active') : (auto.isValid ? I18n.t('adv_automations.status_inactive') : I18n.t('adv_automations.status_blocked'))}
                             </label>
                         </div>
@@ -116,7 +112,7 @@ Object.assign(AdvancedAutomations, {
                             
                             <button class="adv-icon-btn" style="padding:0 12px; background: color-mix(in srgb, var(--accent-color) 8%, transparent); border: 1px solid color-mix(in srgb, var(--accent-color) 25%, transparent); border-radius:4px; color: var(--accent-color); display:flex; align-items:center; justify-content:center;" onclick="AdvancedAutomations.runMassiveAutomation(event, '${tableId}', '${auto.id}')" title="${I18n.t('adv_automations.title_run_all')}">${Icons.play}</button>
 
-                            <button class="adv-icon-btn danger" style="padding:0 12px; background: rgba(239, 68, 68, 0.05); border: 1px solid rgba(239, 68, 68, 0.2); border-radius:4px; color: var(--danger-color); display:flex; align-items:center; justify-content:center;" onclick="AdvancedAutomations.deleteAutomation(event, '${tableId}', '${auto.id}')" title="${I18n.t('common.delete')}">${Icons.trash}</button>
+                            <button class="adv-icon-btn danger" style="padding:0 12px; background: rgba(239, 68, 68, 0.05); border: 1px solid rgba(239, 68, 68, 0.35); border-radius:4px; color: var(--danger-color); display:flex; align-items:center; justify-content:center;" onclick="AdvancedAutomations.deleteAutomation(event, '${tableId}', '${auto.id}')" title="${I18n.t('common.delete')}">${Icons.trash}</button>
                         </div>
                     </div>
                 `;

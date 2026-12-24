@@ -17,7 +17,7 @@ Lingue: [English](README.md) | [Italiano](README.it.md)
 ![Vanilla JS](https://img.shields.io/badge/Vanilla_JS-1572B6?style=for-the-badge&logo=javascript&logoColor=white)
 ![HTML5](https://img.shields.io/badge/HTML5-1572B6?style=for-the-badge&logo=html5&logoColor=white)
 ![CSS3](https://img.shields.io/badge/CSS3-1572B6?style=for-the-badge&logo=css3&logoColor=white)
-![License](https://img.shields.io/badge/License-MIT-blue.svg?style=for-the-badge)
+![License](https://img.shields.io/badge/License-GPLv3-blue.svg?style=for-the-badge)
 ![Local First](https://img.shields.io/badge/Architecture-Local_First-success?style=for-the-badge)
 ![AI Assisted](https://img.shields.io/badge/AI_Assisted_Development-8A2BE2?style=for-the-badge&logo=openai&logoColor=white)
 
@@ -81,4 +81,4 @@ Se la tua azienda ha bisogno di un consulente, di uno sviluppatore o di un esper
 📧 **Email:** [dragoneblu@gmail.com](mailto:dragoneblu@gmail.com)
 
 ## Licenza
-Questo progetto è rilasciato sotto licenza **MIT**. Sei libero di usarlo, studiarlo, modificarlo e distribuirlo, anche per scopi commerciali. Vedi il file [LICENSE.txt](LICENSE.txt) per i dettagli.
+Questo progetto è rilasciato sotto licenza **GNU General Public License v3.0 (GPLv3)**. Sei libero di usarlo, studiarlo, modificarlo e distribuirlo, nel rispetto delle condizioni della GPLv3. Vedi il file [LICENSE.txt](LICENSE.txt) per i dettagli.

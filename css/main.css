@@ -1,11 +1,3 @@
-/* Stili principali VanillaDesk.
- * Aggiunto stato .search-preview-anchor per evidenziare la riga sidebar (nota/TOC) e invertire i colori della pillola conteggio durante l'anteprima risultati.
- * Supporto alle variabili dedicate --shell-* (con fallback alle variabili standard) per personalizzare indipendentemente barra superiore e barra laterale.
- * Rimossa l'opacità forzata 0.7 da .node-title svg e .tree-title-pill-portal svg per preservare il pieno contrasto dei colori caratteristici in sidebar.
- * Ripristinata opacity: 1 su .toc-node:hover (e .toc-icon) per garantire piena leggibilità anche sui sottotitoli H2/H3 non troncati.
- * Limitato l'uso delle variabili --shell-* per .node-content, .toggle-btn e .children-block-inner al solo #sidebar per preservare il contrasto nel Drawer/DocumentBrowser.
- */
-
 /* --- INTEGRAZIONE FONT CUSTOM LOCALE --- */
 @font-face {
     font-family: 'EasyReading PRO';
@@ -322,6 +314,14 @@ body > header .icon-btn.active,
 
 .adv-icon-btn.danger {
     color: var(--danger-color);
+    opacity: 0.9;
+}
+
+.adv-icon-btn.danger:hover {
+    opacity: 1 !important;
+    background: var(--danger-color) !important;
+    border-color: var(--danger-color) !important;
+    color: #ffffff !important;
 }
 
 /* --- BADGE CONTATORE HEADER PER PROPRIETÀ E BACKLINK --- */
@@ -379,6 +379,17 @@ body > header .btn:not(.btn-primary):hover,
 
 .btn-primary:hover {
     background: var(--accent-hover);
+}
+
+.btn-danger {
+    background: var(--danger-color);
+    color: #ffffff;
+    border-color: var(--danger-color);
+}
+
+.btn-danger:hover {
+    background: var(--danger-color);
+    filter: brightness(0.9);
 }
 
 .btn-editing {
@@ -543,8 +554,8 @@ aside.collapsed {
 }
 
 .search-clear-btn:hover {
-    background: rgba(239, 68, 68, 0.18);
-    color: var(--shell-danger-color, var(--danger-color));
+    background: var(--danger-color);
+    color: #ffffff;
 }
 
 /* --- PILLOLA CONTEGGIO OCCORRENZE RICERCA NELL'ALBERO (DINAMICA PER OGNI TEMA) --- */

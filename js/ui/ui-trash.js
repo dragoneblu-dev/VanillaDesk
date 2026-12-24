@@ -9,6 +9,7 @@
  * con calcolo dimensione risparmiabile, lista espandibile dei file individuati e pulsante dedicato per la pulizia selettiva dal disco o da IndexedDB (idb_assets).
  * CLEAN I18N CALLS: Chiamate dirette a I18n.t() senza controlli ternari o stringhe di fallback duplicate.
  * FIX ESCAPE TITOLO: n.title escapato con UI.escapeHTML() nel rendering della lista cestino.
+ * FIX CONTRASTO SVUOTA CESTINO: Utilizzo della classe .btn-danger per testo bianco su sfondo rosso.
  */
 
 Object.assign(UI, {
@@ -125,7 +126,7 @@ Object.assign(UI, {
             const canEmpty = deletedNotes.length > 0 || orphanStats.count > 0;
             const footerHTML = canEmpty ? `
                 <button class="btn" onclick="UI.closeDrawer()">${I18n.t('common.close')}</button>
-                <button class="btn" style="background:var(--danger-color); border-color:var(--danger-color);" onclick="UI.Trash.empty()"><span style="margin-right:5px; display:inline-flex; align-items:center;">${Icons.trash}</span> ${I18n.t('trash.empty_trash_btn')}</button>
+                <button class="btn btn-danger" onclick="UI.Trash.empty()"><span style="margin-right:5px; display:inline-flex; align-items:center;">${Icons.trash}</span> ${I18n.t('trash.empty_trash_btn')}</button>
             ` : `<button class="btn" onclick="UI.closeDrawer()">${I18n.t('common.close')}</button>`;
 
             UI.openDrawer(`<span style="display:inline-flex; align-items:center; gap:5px;">${Icons.trash} ${I18n.t('trash.title')}</span>`, bodyHTML, footerHTML);

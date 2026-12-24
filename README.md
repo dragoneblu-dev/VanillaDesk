@@ -17,7 +17,7 @@ Languages: [English](README.md) | [Italiano](README.it.md)
 ![Vanilla JS](https://img.shields.io/badge/Vanilla_JS-1572B6?style=for-the-badge&logo=javascript&logoColor=white)
 ![HTML5](https://img.shields.io/badge/HTML5-1572B6?style=for-the-badge&logo=html5&logoColor=white)
 ![CSS3](https://img.shields.io/badge/CSS3-1572B6?style=for-the-badge&logo=css3&logoColor=white)
-![License](https://img.shields.io/badge/License-MIT-blue.svg?style=for-the-badge)
+![License](https://img.shields.io/badge/License-GPLv3-blue.svg?style=for-the-badge)
 ![Local First](https://img.shields.io/badge/Architecture-Local_First-success?style=for-the-badge)
 ![AI Assisted](https://img.shields.io/badge/AI_Assisted_Development-8A2BE2?style=for-the-badge&logo=openai&logoColor=white)
 
@@ -76,4 +76,6 @@ The application is a true serverless Single Page Application (SPA).
 📧 **Email:** [dragoneblu@gmail.com](mailto:dragoneblu@gmail.com)
 
 ## License
-This project is licensed under the **MIT License**. You are free to use, study, modify, and distribute it, even for commercial purposes. See the [LICENSE](LICENSE) file for details.
+This project is licensed under the **GNU General Public License v3.0 (GPLv3)**. You are free to use, study, modify, and distribute it under the terms of the GPLv3. See the [LICENSE](LICENSE) file for details.
+
+Previous versions released before the license change remain available under the **MIT License**.

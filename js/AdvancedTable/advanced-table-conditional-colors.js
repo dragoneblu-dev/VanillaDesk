@@ -8,6 +8,7 @@
  * L'immagine fantasma del trascinamento (setDragImage) è stata riprogrammata per mostrare l'intera Card.
  * FEAT CELL-LEVEL RULES: Supporto all'ambito per cella singola (targetScope: 'row' | 'cell') con selezione colonna bersaglio.
  * REFACTOR I18N: Integrazione completa dei testi e dei placeholder localizzati tramite I18n.t().
+ * FIX CONTRASTO PILLOLA STATO: Sfondo pieno #15803d/bianco per Attiva e bordo neutro per Disattiva.
  */
 
 const AdvancedTableConditionalColors = {
@@ -205,8 +206,8 @@ const AdvancedTableConditionalColors = {
                                 ${I18n.t('adv_cond_colors.rule_title', { index: idx + 1 })} <span style="font-size:0.75rem; color:var(--accent-color); font-weight:normal; margin-left:4px;">${scopeBadgeText}</span>
                             </span>
                             <div style="display:flex; gap:10px; align-items:center;">
-                                <label style="display:flex; align-items:center; gap:5px; font-size:0.8rem; cursor:pointer; background: ${isActive ? 'rgba(34, 197, 94, 0.1)' : 'var(--item-hover)'}; color: ${isActive ? '#166534' : 'var(--text-secondary)'}; padding: 4px 8px; border-radius: 12px; font-weight: bold;">
-                                    <input type="checkbox" style="margin:0;" ${isActive ? 'checked' : ''} onchange="AdvancedTableConditionalColors._toggleCondActive('${tableId}', ${idx}, this.checked)">
+                                <label style="display:flex; align-items:center; gap:5px; font-size:0.8rem; cursor:pointer; background: ${isActive ? '#008000d0' : 'var(--item-hover)'}; color: ${isActive ? '#ffffff' : 'var(--text-secondary)'}; border: 1px solid ${isActive ? 'transparent' : 'var(--border-color)'}; padding: 4px 8px; border-radius: 12px; font-weight: bold;">
+                                    <input type="checkbox" style="margin:0; accent-color:#166534;" ${isActive ? 'checked' : ''} onchange="AdvancedTableConditionalColors._toggleCondActive('${tableId}', ${idx}, this.checked)">
                                     ${isActive ? I18n.t('adv_cond_colors.btn_active') : I18n.t('adv_cond_colors.btn_inactive')}
                                 </label>
                                 <button class="adv-icon-btn danger" style="padding:4px;" onclick="AdvancedTableConditionalColors._deleteCondRule('${tableId}', ${idx})" title="${I18n.t('adv_cond_colors.delete_rule_title')}">${Icons.trash}</button>

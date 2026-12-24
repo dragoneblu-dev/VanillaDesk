@@ -478,7 +478,7 @@ Object.assign(UI, {
                     const matchedObj = sorted.find(o => o.lower === lowerPart);
                     if (matchedObj) cls += ` ${matchedObj.colorClass}`;
                 }
-                result += `<mark class="${cls}" style="padding:0 2px;">${UI.escapeHTML(part)}</mark>`;
+                result += `<mark class="${cls}" style="padding:0;">${UI.escapeHTML(part)}</mark>`;
             } else {
                 result += UI.escapeHTML(part);
             }
