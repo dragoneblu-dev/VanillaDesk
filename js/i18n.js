@@ -36,6 +36,7 @@ common: {
     occurrences_found: "{count} occorrenze trovate"
 },
 menu: {
+    import_onenote: "Importa da OneNote...",
     theme_orange: "Scorza d'arancia",
     default_font: "Carattere Predefinito",
     import: "Importa...",
@@ -767,6 +768,7 @@ adv_sort: {
     clear_all: "Rimuovi Tutte le Regole"
 },
 adv_filter: {
+    more_items: "Mostra altri {batch} di {remaining}",
     title: "Filtra Dati per Campo",
     tooltip_info: "Usa i simboli &gt;, &lt;, != o dividi con ; per cercare più termini.\nInizia con = per match esatto.\nPer i range di date puoi usare la freccia ➔",
     clear_filter_title: "Cancella filtro",
@@ -2124,6 +2126,7 @@ common: {
     occurrences_found: "{count} occurrences found"
 },
 menu: {
+    import_onenote: "Import from OneNote...",
     theme_orange: "Orange Peel",
     default_font: "Default Font",
     import: "Import...",
@@ -2852,6 +2855,7 @@ adv_sort: {
     clear_all: "Remove All Rules"
 },
 adv_filter: {
+    more_items: "Show {batch} more of {remaining}",
     title: "Filter Data by Field",
     tooltip_info: "Use >, <, != symbols or split with ; for multiple terms.\nStart with = for exact match.\nFor date ranges use arrow ➔",
     clear_filter_title: "Clear filter",
@@ -4207,6 +4211,7 @@ common: {
     occurrences_found: "{count} apariciones encontradas"
 },
 menu: {
+    import_onenote: "Importar desde OneNote...",
     theme_orange: "Piel de naranja",
     default_font: "Fuente Predeterminada",
     import: "Importar...",
@@ -4935,6 +4940,7 @@ adv_sort: {
     clear_all: "Eliminar Todas las Reglas"
 },
 adv_filter: {
+    more_items: "Mostrar {batch} más de {remaining}",
     title: "Filtrar Datos por Campo",
     tooltip_info: "Usa los símbolos &gt;, &lt;, != o separa con ; para buscar múltiples términos.\nComienza con = para coincidencia exacta.\nPara rangos de fechas puedes usar la flecha ➔",
     clear_filter_title: "Borrar filtro",
@@ -6290,6 +6296,7 @@ common: {
     occurrences_found: "{count} Treffer gefunden"
 },
 menu: {
+    import_onenote: "Aus OneNote importieren...",
     theme_orange: "Orangenschale",
     default_font: "Standardschriftart",
     import: "Importieren...",
@@ -7018,6 +7025,7 @@ adv_sort: {
     clear_all: "Alle Regeln entfernen"
 },
 adv_filter: {
+    more_items: "{batch} weitere von {remaining} anzeigen",
     title: "Daten nach Feld filtern",
     tooltip_info: "Verwende die Symbole >, <, != oder trenne mit ; für mehrere Begriffe.\nBeginne mit = für genaue Übereinstimmung.\nFür Datumsbereiche verwende ➔",
     clear_filter_title: "Filter löschen",

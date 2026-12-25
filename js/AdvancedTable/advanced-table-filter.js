@@ -15,6 +15,9 @@
  * Placeholder esplicito per guidare l'utente nei campi di tipo checkbox.
  * FIX DATE AUTOCOMPLETE SORT: Ordinamento cronologico decrescente (dalla più recente alla più vecchia)
  * per i suggerimenti delle colonne data (incluse le colonne raggruppate Pivot).
+ * PERF AUTOCOMPLETE LIMIT & INCREMENTAL FILTER: Limitato il rendering DOM della tendina a 200 elementi con
+ * voce cliccabile "Mostra altri {batch} di {remaining}" per caricare i successivi a blocchi, scrematura incrementale in memoria
+ * sull'elenco completo non troncato e ordinamento accelerato tramite Intl.Collator.
  */
 
 Object.assign(AdvancedTable, {
@@ -67,9 +70,10 @@ Object.assign(AdvancedTable, {
     },
 
     // Renderizza nel portale solo le voci coerenti con la porzione digitata dopo l'ultimo ';'
-    _renderFilterAutocompleteItems: (tableId, targetColId, inputEl, valArray, isCheckbox = false) => {
+    _renderFilterAutocompleteItems: (tableId, targetColId, inputEl, valArray, isCheckbox = false, preserveScroll = false) => {
         const query = AdvancedTable._extractCurrentFilterQuery(inputEl.value);
         let popup = document.getElementById('adv-filter-autocomplete-portal');
+        const prevScrollTop = (preserveScroll && popup) ? popup.scrollTop : 0;
 
         if (isCheckbox) {
             const cbOpts = [
@@ -100,9 +104,19 @@ Object.assign(AdvancedTable, {
             return;
         }
 
+        const cache = AdvancedTable._activeAutocompleteData;
+        const canIncremental = cache && cache.tableId === tableId && cache.colId === targetColId &&
+            cache.lastQuery !== null && query.startsWith(cache.lastQuery) && Array.isArray(cache.lastMatched);
+        const sourcePool = canIncremental ? cache.lastMatched : valArray;
+
         const filteredVals = query
-            ? valArray.filter(v => v.toLowerCase().includes(query))
+            ? sourcePool.filter(v => v.toLowerCase().includes(query))
             : valArray;
+
+        if (cache && cache.tableId === tableId && cache.colId === targetColId) {
+            cache.lastQuery = query;
+            cache.lastMatched = filteredVals;
+        }
 
         if (filteredVals.length === 0) {
             if (popup) popup.style.display = 'none';
@@ -116,17 +130,35 @@ Object.assign(AdvancedTable, {
             document.body.appendChild(popup);
         }
 
+        const limit = (cache && cache.tableId === tableId && cache.colId === targetColId && cache.displayLimit) ? cache.displayLimit : 200;
+        const visibleVals = filteredVals.slice(0, limit);
+
         let html = '';
-        filteredVals.forEach(v => {
+        visibleVals.forEach(v => {
             const safeAttr = v.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
             const safeText = v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
             html += `<div class="adv-filter-autocomplete-item" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" data-val="${safeAttr}" data-full-title="${safeAttr}" onmouseenter="if (this.scrollWidth > this.clientWidth) { this.title = this.getAttribute('data-full-title'); } else { this.removeAttribute('title'); }" onmousedown="event.preventDefault(); AdvancedTable.selectAutocompleteValue('${tableId}', '${targetColId}', this.getAttribute('data-val'))">${safeText}</div>`;
         });
 
+        if (filteredVals.length > limit) {
+            const remaining = filteredVals.length - limit;
+            const batch = Math.min(200, remaining);
+            const moreLabel = I18n.t('adv_filter.more_items', { batch, remaining });
+            html += `<div class="adv-filter-autocomplete-item" style="text-align:center; font-size:0.75rem; font-weight:600; color:var(--accent-color); border-top:1px dashed var(--border-color); margin-top:2px; padding-top:6px; opacity:0.9;" onmousedown="event.preventDefault(); event.stopPropagation(); AdvancedTable.loadMoreFilterAutocomplete('${tableId}', '${targetColId}')">${moreLabel}</div>`;
+        }
+
         popup.innerHTML = html;
         AdvancedTable._positionFilterAutocompletePopup(popup, inputEl);
-        popup.scrollTop = 0;
+        popup.scrollTop = preserveScroll ? prevScrollTop : 0;
         popup.style.display = 'block';
+    },
+
+    loadMoreFilterAutocomplete: (tableId, targetColId) => {
+        const cache = AdvancedTable._activeAutocompleteData;
+        const inputEl = AdvancedTable._currentFilterInput;
+        if (!cache || !inputEl || cache.tableId !== tableId || cache.colId !== targetColId) return;
+        cache.displayLimit = (cache.displayLimit || 200) + 200;
+        AdvancedTable._renderFilterAutocompleteItems(tableId, targetColId, inputEl, cache.values, cache.isCheckbox, true);
     },
 
     // Aggiornamento rapido durante la digitazione sfruttando la cache già estratta al focus
@@ -136,6 +168,7 @@ Object.assign(AdvancedTable, {
         const cache = AdvancedTable._activeAutocompleteData;
 
         if (cache && cache.tableId === tableId && cache.colId === targetColId) {
+            cache.displayLimit = 200;
             AdvancedTable._renderFilterAutocompleteItems(tableId, targetColId, inputEl, cache.values, cache.isCheckbox);
             return;
         }
@@ -750,9 +783,10 @@ Object.assign(AdvancedTable, {
                 return b.localeCompare(a);
             });
         } else {
+            const collator = new Intl.Collator();
             valArray.sort((a, b) => {
                 if (!isNaN(parseFloat(a)) && !isNaN(parseFloat(b))) return parseFloat(a) - parseFloat(b);
-                return a.localeCompare(b);
+                return collator.compare(a, b);
             });
         }
 
@@ -760,7 +794,10 @@ Object.assign(AdvancedTable, {
             tableId,
             colId: targetColId,
             values: valArray,
-            isCheckbox: false
+            isCheckbox: false,
+            displayLimit: 200,
+            lastQuery: null,
+            lastMatched: valArray
         };
 
         AdvancedTable._renderFilterAutocompleteItems(tableId, targetColId, inputEl, valArray, false);

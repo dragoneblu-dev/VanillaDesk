@@ -107,7 +107,7 @@ const Manual = {
             indexHTML += `
                 <div style="background: var(--bg-color); border: 1px solid var(--border-color); border-radius: 6px; padding: 12px; display: flex; flex-direction: column;">
                     <div style="margin-bottom: 8px;">
-                        <a href="javascript:void(0)" onclick="document.getElementById('${sec.id}').scrollIntoView({behavior:'smooth', block:'start'})" 
+                        <a href="javascript:void(0)" onclick="document.getElementById('${sec.id}').scrollIntoView({behavior:'instant', block:'start'})" 
                            style="color:var(--accent-color); text-decoration:none; font-weight:bold; font-size:0.9rem; display:block;">
                             ${sec.title}
                         </a>
@@ -120,7 +120,7 @@ const Manual = {
                     indexHTML += `
                         <li style="padding-left:10px; text-indent:-10px; margin-bottom:2px;">
                             <span style="color:var(--text-secondary); opacity:0.6;">➔</span> 
-                            <a href="javascript:void(0)" onclick="const el=document.getElementById('${sub.id}'); if(el){ el.scrollIntoView({behavior:'smooth', block:'start'}); el.style.transition='background 0.5s'; el.style.background='var(--accent-soft-bg)'; setTimeout(()=>el.style.background='', 1200); }" 
+                            <a href="javascript:void(0)" onclick="const el=document.getElementById('${sub.id}'); if(el){ el.scrollIntoView({behavior:'instant', block:'start'}); el.style.transition='background 0.5s'; el.style.background='var(--accent-soft-bg)'; setTimeout(()=>el.style.background='', 1200); }" 
                                style="color:var(--text-primary); text-decoration:none;">
                                 ${sub.title}
                             </a>
@@ -169,7 +169,7 @@ const Manual = {
                     </div>
                 </div>
                 
-                <div class="link-modal-list" style="padding: 25px 35px; font-size: 0.95rem; line-height: 1.7; color: var(--text-primary); overflow-y: auto; scroll-behavior: smooth;" id="manualScrollArea">
+                <div class="link-modal-list" style="padding: 25px 35px; font-size: 0.95rem; line-height: 1.7; color: var(--text-primary); overflow-y: auto; scroll-behavior: instant;" id="manualScrollArea">
                     ${welcomeHTML}
                     ${indexHTML}
                     ${bodyContentHTML}

@@ -134,6 +134,24 @@ Object.assign(UI, {
                         icon: Icons.file,
                         label: I18n.t('menu.import_markdown'),
                         onClick: () => ExportManager.importMarkdown()
+                    },
+                    { type: 'divider' },
+                    {
+                        icon: Icons.book || Icons.file,
+                        label: I18n.t('menu.import_onenote'),
+                        onClick: () => {
+                            Manual.open();
+                            setTimeout(() => {
+                                const el = document.getElementById('sec-11-onenote');
+                                const target = el ? (el.closest('li') || el) : null;
+                                if (target) {
+                                    target.scrollIntoView({ behavior: 'instant', block: 'start' });
+                                    target.style.transition = 'background 0.5s';
+                                    target.style.background = 'var(--accent-soft-bg)';
+                                    setTimeout(() => { target.style.background = ''; }, 1500);
+                                }
+                            }, 50);
+                        }
                     }
                 ]
             },
