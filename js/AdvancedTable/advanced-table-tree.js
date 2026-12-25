@@ -24,9 +24,28 @@
  * - FEAT AUTOINCREMENT: Generazione ID auto-incrementale per sotto-attività (addSubtask).
  * - FEAT SELECT ALL VISIBLE IN TREE FOOTER: Pulsante per selezionare tutti i nodi visibili nella schermata,
  *   rimozione del tasto ridondante "Apri Record" e ottimizzazione tooltip compatti per display ridotti.
+ * - PERF TREE RENDERING & SORTING: Pre-ordinamento globale unico O(N log N) al posto di sort ricorsivi per nodo,
+ *   limite incrementale per singolo genitore espanso (50 figli) e cap globale DOM (250 righe) su espansioni massive.
  */
 
 const AdvancedTree = {
+    _expandedChildrenLimits: {},
+    _renderLimits: {},
+
+    loadMoreChildren: (e, tableId, parentRowId, step = 50) => {
+        if (e) e.stopPropagation();
+        AdvancedTree._expandedChildrenLimits = AdvancedTree._expandedChildrenLimits || {};
+        const key = `${tableId}_${parentRowId}`;
+        AdvancedTree._expandedChildrenLimits[key] = (AdvancedTree._expandedChildrenLimits[key] || 50) + step;
+        AdvancedTable.renderTable(tableId);
+    },
+
+    loadMoreRows: (e, tableId, step = 250) => {
+        if (e) e.stopPropagation();
+        AdvancedTree._renderLimits = AdvancedTree._renderLimits || {};
+        AdvancedTree._renderLimits[tableId] = (AdvancedTree._renderLimits[tableId] || 250) + step;
+        AdvancedTable.renderTable(tableId);
+    },
 
     setView: (tableId, relColId, direction = null) => {
         let state = AdvancedTable.getState(tableId);
@@ -106,6 +125,9 @@ const AdvancedTree = {
             state.treeCollapsedNodes = Array.from(allParentIds);
         } else {
             state.treeCollapsedNodes = [];
+            if (AdvancedTree._renderLimits) {
+                AdvancedTree._renderLimits[tableId] = 250;
+            }
         }
 
         AdvancedTable.setState(tableId, state);
@@ -116,11 +138,14 @@ const AdvancedTree = {
     addSubtask: async (tableId, parentRowId) => {
         if (!AppState.isEditMode) return;
         const realTableId = AdvancedTable._resolveSourceId(tableId);
+        let viewState = AdvancedTable.getState(tableId);
         let state = AdvancedTable.getState(realTableId);
         if (!state) return;
 
-        const relColId = state.treeRelationColId;
-        const direction = state.treeRelationDirection || 'children';
+        const relColId = (viewState && viewState.treeRelationColId) || state.treeRelationColId;
+        const direction = (viewState && viewState.treeRelationDirection) || state.treeRelationDirection || 'children';
+        if (!relColId) return;
+
         const parentRow = parentRowId ? (AdvancedTable.getRow(realTableId, parentRowId) || state.rows.find(r => r.id === parentRowId)) : null;
         if (!parentRow) return;
 
@@ -165,6 +190,10 @@ const AdvancedTree = {
         }
 
         // Se il genitore era collassato, espandilo per mostrare il nuovo subtask
+        if (viewState && viewState.treeCollapsedNodes) {
+            viewState.treeCollapsedNodes = viewState.treeCollapsedNodes.filter(id => id !== parentRowId);
+            if (tableId !== realTableId) AdvancedTable.setState(tableId, viewState);
+        }
         if (state.treeCollapsedNodes) {
             state.treeCollapsedNodes = state.treeCollapsedNodes.filter(id => id !== parentRowId);
         }
@@ -373,10 +402,12 @@ const AdvancedTree = {
                 if (!allRowIds.has(targetId) || targetId === r.id) return;
 
                 if (direction === 'children') {
-                    childrenMap.get(r.id).push(targetId);
+                    const list = childrenMap.get(r.id);
+                    if (!list.includes(targetId)) list.push(targetId);
                     parentMap.set(targetId, r.id);
                 } else {
-                    childrenMap.get(targetId).push(r.id);
+                    const list = childrenMap.get(targetId);
+                    if (!list.includes(r.id)) list.push(r.id);
                     parentMap.set(r.id, targetId);
                 }
             });
@@ -411,12 +442,16 @@ const AdvancedTree = {
             });
         }
 
-        // 8. Ordinamento Gerarchico tra Fratelli
+        // 8. Ordinamento Gerarchico tra Fratelli tramite indice ordinato calcolato una sola volta
+        const siblingRankMap = new Map();
+        if (hasSort) {
+            const allSorted = AdvancedTable.sortRows(Array.from(virtualRowsMap.values()), state);
+            allSorted.forEach((r, idx) => siblingRankMap.set(r.id, idx));
+        }
+
         const sortSiblingRowIds = (idList) => {
             if (!hasSort || idList.length <= 1) return idList;
-            const rowsToSort = idList.map(id => virtualRowsMap.get(id)).filter(Boolean);
-            const sortedRows = AdvancedTable.sortRows(rowsToSort, state);
-            return sortedRows.map(r => r.id);
+            return [...idList].sort((a, b) => (siblingRankMap.get(a) ?? 0) - (siblingRankMap.get(b) ?? 0));
         };
 
         rootRowIds = sortSiblingRowIds(rootRowIds);
@@ -440,7 +475,7 @@ const AdvancedTree = {
         const startIdx = (currentPage - 1) * pageSize;
         const pagedRootIds = rootRowIds.slice(startIdx, startIdx + pageSize);
 
-        // 10. Appiattimento Ricorsivo con Protezione da Cicli
+        // 10. Appiattimento Ricorsivo con Protezione da Cicli e Limite per Singolo Genitore
         const flatTreeRows = [];
         const visitedCycles = new Set();
 
@@ -449,7 +484,10 @@ const AdvancedTree = {
             visitedCycles.add(rowId);
 
             const vRow = virtualRowsMap.get(rowId);
-            if (!vRow) return;
+            if (!vRow) {
+                visitedCycles.delete(rowId);
+                return;
+            }
 
             let children = childrenMap.get(rowId) || [];
             if (isFilteredMode) {
@@ -471,9 +509,21 @@ const AdvancedTree = {
             });
 
             if (hasChildren && !isCollapsed) {
-                children.forEach(childId => {
+                const childLimit = (AdvancedTree._expandedChildrenLimits && AdvancedTree._expandedChildrenLimits[`${tableId}_${rowId}`]) || 50;
+                const visibleChildren = children.slice(0, childLimit);
+                visibleChildren.forEach(childId => {
                     traverseTree(childId, level + 1);
                 });
+                if (children.length > childLimit) {
+                    const remaining = children.length - childLimit;
+                    flatTreeRows.push({
+                        isMoreChildrenMarker: true,
+                        parentRowId: rowId,
+                        level: level + 1,
+                        remaining: remaining,
+                        batch: Math.min(50, remaining)
+                    });
+                }
             }
 
             visitedCycles.delete(rowId);
@@ -482,6 +532,14 @@ const AdvancedTree = {
         pagedRootIds.forEach(rootId => {
             traverseTree(rootId, 0);
         });
+
+        const renderLimit = (AdvancedTree._renderLimits && AdvancedTree._renderLimits[tableId]) || 250;
+        let renderedTreeRows = flatTreeRows.slice(0, renderLimit);
+        const totalExpandedCount = flatTreeRows.filter(i => !i.isMoreChildrenMarker).length;
+        let realRenderedCount = renderedTreeRows.filter(i => !i.isMoreChildrenMarker).length;
+        if (flatTreeRows.length > renderLimit && totalExpandedCount === realRenderedCount) {
+            renderedTreeRows = flatTreeRows;
+        }
 
         // 11. Costruzione Markup Tabella Fluida
         let html = '';
@@ -554,7 +612,7 @@ const AdvancedTree = {
 
         const totalStoredRows = state.rows ? state.rows.length : 0;
 
-        if (flatTreeRows.length === 0) {
+        if (renderedTreeRows.length === 0) {
             if (totalStoredRows > 0 && isFilteredMode) {
                 const noMatchesMsg = I18n.t('adv_render.no_filter_matches', { total: totalStoredRows });
                 const clearBtnLabel = I18n.t('adv_render.clear_filters_btn');
@@ -571,7 +629,16 @@ const AdvancedTree = {
                 html += `<tr><td colspan="${visibleCols.length + 1}" style="text-align:center; color:var(--text-secondary); padding:25px;">${I18n.t('tree_view.no_records_match_filters')}</td></tr>`;
             }
         } else {
-            flatTreeRows.forEach(item => {
+            renderedTreeRows.forEach(item => {
+                if (item.isMoreChildrenMarker) {
+                    const indentPx = Math.max(8, 8 + (item.level * 22));
+                    const moreLabel = I18n.t('tree_view.show_more_children', { batch: item.batch, remaining: item.remaining });
+                    html += `<tr class="adv-tree-row"><td colspan="${visibleCols.length + 1}" style="padding:4px 10px 4px ${indentPx}px;">
+                        <button class="adv-add-btn" style="padding:2px 8px; font-size:0.75rem; color:var(--accent-color); border:1px dashed var(--border-color);" onclick="event.stopPropagation(); AdvancedTree.loadMoreChildren(event, '${tableId}', '${item.parentRowId}')">${moreLabel}</button>
+                    </td></tr>`;
+                    return;
+                }
+
                 const row = item.row;
                 const isMatchDirect = item.isMatchDirect;
                 const isRowSelected = state.selectedRows && state.selectedRows.includes(row.id);
@@ -706,6 +773,15 @@ const AdvancedTree = {
                 let actionCell = `<button class="adv-icon-btn" title="${I18n.t('adv_render.open_record')}" onclick="AdvancedTable.openRecordView('${tableId}', '${row.id}')" style="padding:2px; color:currentColor;">${Icons.recordView}</button>`;
                 html += `<td class="adv-action-cell"><div class="adv-action-cell-content">${actionCell}</div></td></tr>`;
             });
+
+            const capRemaining = totalExpandedCount - realRenderedCount;
+            if (capRemaining > 0) {
+                const capBatch = Math.min(250, capRemaining);
+                const capLabel = I18n.t('tree_view.show_more_rows_cap', { shown: realRenderedCount, total: totalExpandedCount, batch: capBatch });
+                html += `<tr><td colspan="${visibleCols.length + 1}" style="text-align:center; padding:8px;">
+                    <button class="adv-add-btn" style="border:1px dashed var(--border-color); color:var(--accent-color); font-size:0.78rem;" onclick="event.stopPropagation(); AdvancedTree.loadMoreRows(event, '${tableId}', 250)">${capLabel}</button>
+                </td></tr>`;
+            }
         }
 
         html += `</tbody></table></div>`;
@@ -733,7 +809,7 @@ const AdvancedTree = {
                     if (state.selectedRows && state.selectedRows.length > 0) {
                         html += `<span style="width:1px; height:14px; background:var(--border-color); margin:0 2px; display:inline-block;"></span>`;
 
-                        const visibleTreeRows = flatTreeRows.map(item => item.row);
+                        const visibleTreeRows = renderedTreeRows.filter(item => !item.isMoreChildrenMarker && item.row).map(item => item.row);
                         const allVisibleSelected = visibleTreeRows.length > 0 && visibleTreeRows.every(r => state.selectedRows.includes(r.id));
                         if (!allVisibleSelected) {
                             html += `<button class="adv-add-btn" title="${I18n.t('table.select_all_visible_tooltip')}" onclick="AdvancedTable.selectAllVisibleRows('${tableId}')"><span style="display:inline-flex; align-items:center; gap:5px;">${Icons.checkSquare} ${I18n.t('table.select_all_visible')}</span></button>`;

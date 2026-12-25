@@ -5,6 +5,7 @@
  * FIX OGGI: Garantito lo scorrimento accurato della data corrente anche su scale temporali ampie.
  * FIX JUMP & NEGATIVE PX: Corretto ID barra in jumpToTask (bar-tableId-taskId) e normalizzazione modulo negativo in _getDateFromPx.
  * FEAT GROUPABLE TYPES: Estesi i raggruppamenti Timeline a select, multi-select, checkbox, formula, rollup, relation e relation_backlink (escluso columns[0]).
+ * PERF ZOOM & HOVER: Riutilizzo sincrono delle righe virtuali su zoom puro, lookup O(1) per corsia in updateLaneNav, skip su stessa corsia in handleLaneHover, tooltip lazy su hover (ensureBarTooltip) ed espansione on-demand per record senza data.
  */
 
 const AdvancedTimeline = {
@@ -14,9 +15,11 @@ const AdvancedTimeline = {
     preservedCenterMs: undefined,
     linkDragState: null,
 
-    // Cache dati per navigazione rapida e hover corsie
+    // Cache dati per navigazione rapida, zoom sincrono e hover corsie
     _timelineData: {},
     _currentHoveredLane: {},
+    _reuseViewRowsForTableId: null,
+    _unscheduledExpanded: {},
 
     _getPxFromDate: (targetMs, startDateMs, colWidth) => {
         const dTarget = new Date(targetMs);
@@ -134,6 +137,7 @@ const AdvancedTimeline = {
 
         state.timelineZoom = newZoom;
         AdvancedTable.setState(tableId, state);
+        AdvancedTimeline._reuseViewRowsForTableId = tableId;
         AdvancedTable.renderTable(tableId);
     },
 
@@ -163,6 +167,7 @@ const AdvancedTimeline = {
         state.timelineZoom = currentZoom;
         AdvancedTable.setState(tableId, state);
         if (centerMs) AdvancedTimeline.preservedCenterMs = centerMs;
+        AdvancedTimeline._reuseViewRowsForTableId = tableId;
         AdvancedTable.renderTable(tableId);
     },
 
@@ -200,6 +205,43 @@ const AdvancedTimeline = {
         AdvancedTable.renderTable(tableId);
     },
 
+    showAllUnscheduled: (tableId) => {
+        AdvancedTimeline._unscheduledExpanded[tableId] = true;
+        AdvancedTable.renderTable(tableId);
+    },
+
+    ensureBarTooltip: (barEl, tableId) => {
+        if (!barEl || barEl.hasAttribute('data-tooltip')) return;
+        const rowId = barEl.getAttribute('data-row-id');
+        const data = AdvancedTimeline._timelineData[tableId];
+        if (!rowId || !data || !data.rowsById) return;
+        const r = data.rowsById.get(rowId);
+        if (!r) return;
+
+        const currentLocale = (typeof I18n !== 'undefined' && I18n.currentLang) ? I18n.currentLang : 'it';
+        const formatDate = (ms) => {
+            const d = new Date(ms);
+            if (data.dateColType === 'datetime') {
+                return d.toLocaleDateString(currentLocale, { day: '2-digit', month: '2-digit', year: 'numeric' }) + ' ' +
+                       d.toLocaleTimeString(currentLocale, { hour: '2-digit', minute: '2-digit' });
+            }
+            return d.toLocaleDateString(currentLocale, { day: '2-digit', month: '2-digit', year: 'numeric' });
+        };
+
+        let tVal = r.virtualCells[data.titleCol.id] || I18n.t('editor.untitled');
+        if (data.titleCol.type === 'record_note') {
+            const noteObj = typeof Store !== 'undefined' ? Store.getNote(tVal) : null;
+            if (noteObj) tVal = noteObj.title || I18n.t('editor.untitled');
+        }
+
+        const timeLabelText = (r._isIncompleteDate || r._isPointMilestone)
+            ? formatDate(r._timeStart)
+            : `${formatDate(r._timeStart)} ➔ ${formatDate(r._timeEnd)}`;
+
+        const tooltipHtml = AdvancedTable.buildEventTooltipHTML(tVal, timeLabelText, r, data.propCols);
+        barEl.setAttribute('data-tooltip', tooltipHtml.replace(/&quot;/g, '"'));
+    },
+
     // =========================================================================
     // MOTORE DI NAVIGAZIONE RAPIDA: FRECCE PER EVENTI FUORI VISTA
     // =========================================================================
@@ -229,6 +271,10 @@ const AdvancedTimeline = {
             return;
         }
 
+        if (AdvancedTimeline._currentHoveredLane[tableId] === hoveredLane) {
+            return;
+        }
+
         AdvancedTimeline._currentHoveredLane[tableId] = hoveredLane;
         AdvancedTimeline.updateLaneNav(tableId);
     },
@@ -248,7 +294,9 @@ const AdvancedTimeline = {
             return;
         }
 
-        const laneTasks = data.scheduledRows.filter(r => r._lane === hoveredLane);
+        const laneTasks = data.lanesMap
+            ? (data.lanesMap.get(hoveredLane) || [])
+            : data.scheduledRows.filter(r => r._lane === hoveredLane);
         if (laneTasks.length === 0) {
             prevBtn.style.display = 'none';
             nextBtn.style.display = 'none';
@@ -345,7 +393,7 @@ const AdvancedTimeline = {
         const scrollArea = document.getElementById(`timeline-scroll-${tableId}`);
         if (!data || !scrollArea) return;
 
-        const task = data.scheduledRows.find(r => r.id === taskId);
+        const task = data.rowsById ? data.rowsById.get(taskId) : data.scheduledRows.find(r => r.id === taskId);
         if (!task) return;
 
         const startPx = AdvancedTimeline._getPxFromDate(task._timeStart, data.startDateMs, data.colWidth);

@@ -8,7 +8,7 @@
  *   con esclusione coerente dei nodi nascosti o decorativi (appunti inline, commenti segnalibri).
  * - Motore di coordinate lineare per codice e testo con tag BR (_getCodeOffset, _setCodeOffset, _getRawText).
  * - Espulsione dalla zona morta del cuscinetto \u200B (adjustCaretAwayFromZwsDeadZone).
- * - Posizionamento O(1) post-widget inline (setCaretAfterInlineElement).
+ * - Posizionamento O(1) post-widget inline senza alterare lo scroll della pagina (setCaretAfterInlineElement).
  * - Accompagnamento visivo automatico dello scorrimento verticale durante la digitazione e la selezione estesa (ensureCaretVisible).
  */
 
@@ -148,6 +148,9 @@ Object.assign(Editor, {
         const editorEl = document.getElementById('noteContent');
         if (!editorEl) return;
 
+        const scrollContainer = document.getElementById('editorScrollContent') || document.querySelector('.editor-scroll-content');
+        const preservedScrollTop = scrollContainer ? scrollContainer.scrollTop : null;
+
         // Gestione puramente locale del cuscinetto: assicura che il nodo adiacente esista e inizi con ZWS
         let next = element.nextSibling;
         if (!next || next.nodeType !== Node.TEXT_NODE) {
@@ -158,7 +161,7 @@ Object.assign(Editor, {
             next.nodeValue = '\u200B' + next.nodeValue;
         }
 
-        editorEl.focus();
+        editorEl.focus({ preventScroll: true });
 
         const sel = window.getSelection();
         const range = document.createRange();
@@ -171,8 +174,8 @@ Object.assign(Editor, {
         // Aggiorna lo snapshot della selezione per proteggere i successivi comandi della toolbar
         Editor.savedRange = range.cloneRange();
 
-        if (element.scrollIntoView) {
-            element.scrollIntoView({ behavior: 'auto', block: 'nearest' });
+        if (scrollContainer && preservedScrollTop !== null && scrollContainer.scrollTop !== preservedScrollTop) {
+            scrollContainer.scrollTop = preservedScrollTop;
         }
     },
 

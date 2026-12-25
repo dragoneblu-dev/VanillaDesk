@@ -123,6 +123,7 @@ calendar_view: {
     days_initials: ["L", "M", "M", "G", "V", "S", "D"]
 },
 timeline_render: {
+    show_all_unscheduled: "+ Mostra altri {count}",
     group_btn: "Raggruppa",
     nav_back: "Indietro",
     nav_today: "Centra sulla data di oggi",
@@ -138,6 +139,8 @@ timeline_render: {
     unscheduled_records: "Record senza data ({count}):"
 },
 tree_view: {
+    show_more_children: "Mostra altri {batch} di {remaining}...",
+    show_more_rows_cap: "Visualizzate {shown} di {total} righe — Mostra altre {batch}",
     collapse_all: "Comprimi Tutto",
     expand_all: "Espandi Tutto",
     collapse_all_title: "Comprimi tutti i rami aperti",
@@ -395,6 +398,9 @@ adv_core: {
     default_item_1: "Elemento 1"
 },
 adv_pivot: {
+    pivot_label: "Pivot",
+    pivot_tooltip: "Modifica Vista Analitica",
+    rows_count: "{count} gruppi",
     title_prefix: "Analisi: ",
     default_group_prefix: "Gruppo {num}",
     default_metric: "Metrica",
@@ -2213,6 +2219,7 @@ calendar_view: {
     days_initials: ["M", "T", "W", "T", "F", "S", "S"]
 },
 timeline_render: {
+    show_all_unscheduled: "+ Show {count} more",
     group_btn: "Group",
     nav_back: "Back",
     nav_today: "Center on today's date",
@@ -2228,6 +2235,8 @@ timeline_render: {
     unscheduled_records: "Unscheduled records ({count}):"
 },
 tree_view: {
+    show_more_children: "Show {batch} more of {remaining}...",
+    show_more_rows_cap: "Showing {shown} of {total} rows — Show {batch} more",
     collapse_all: "Collapse All",
     expand_all: "Expand All",
     collapse_all_title: "Collapse all open branches",
@@ -2482,6 +2491,9 @@ adv_core: {
     default_item_1: "Item 1"
 },
 adv_pivot: {
+    pivot_label: "Pivot",
+    pivot_tooltip: "Edit Analytics View",
+    rows_count: "{count} groups",
     title_prefix: "Analysis: ",
     default_group_prefix: "Group {num}",
     default_metric: "Metric",
@@ -4298,6 +4310,7 @@ calendar_view: {
     days_initials: ["L", "M", "M", "J", "V", "S", "D"]
 },
 timeline_render: {
+    show_all_unscheduled: "+ Mostrar {count} más",
     group_btn: "Agrupar",
     nav_back: "Atrás",
     nav_today: "Centrar en la fecha de hoy",
@@ -4313,6 +4326,8 @@ timeline_render: {
     unscheduled_records: "Registros sin fecha ({count}):"
 },
 tree_view: {
+    show_more_children: "Mostrar {batch} más de {remaining}...",
+    show_more_rows_cap: "Mostrando {shown} de {total} filas — Mostrar {batch} más",
     collapse_all: "Contraer Todo",
     expand_all: "Expandir Todo",
     collapse_all_title: "Contraer todas las ramas abiertas",
@@ -4567,6 +4582,9 @@ adv_core: {
     default_item_1: "Elemento 1"
 },
 adv_pivot: {
+    pivot_label: "Pivot",
+    pivot_tooltip: "Editar Vista Analítica",
+    rows_count: "{count} grupos",
     title_prefix: "Análisis: ",
     default_group_prefix: "Grupo {num}",
     default_metric: "Métrica",
@@ -6383,6 +6401,7 @@ calendar_view: {
     days_initials: ["M", "D", "M", "D", "F", "S", "S"]
 },
 timeline_render: {
+    show_all_unscheduled: "+ {count} weitere anzeigen",
     group_btn: "Gruppieren",
     nav_back: "Zurück",
     nav_today: "Auf heutiges Datum zentrieren",
@@ -6398,6 +6417,8 @@ timeline_render: {
     unscheduled_records: "Datensätze ohne Datum ({count}):"
 },
 tree_view: {
+    show_more_children: "{batch} weitere von {remaining} anzeigen...",
+    show_more_rows_cap: "{shown} von {total} Zeilen angezeigt — {batch} weitere anzeigen",
     collapse_all: "Alle einklappen",
     expand_all: "Alle ausklappen",
     collapse_all_title: "Alle geöffneten Zweige einklappen",
@@ -6652,6 +6673,9 @@ adv_core: {
     default_item_1: "Element 1"
 },
 adv_pivot: {
+    pivot_label: "Pivot",
+    pivot_tooltip: "Analyseansicht bearbeiten",
+    rows_count: "{count} Gruppen",
     title_prefix: "Analyse: ",
     default_group_prefix: "Gruppe {num}",
     default_metric: "Metrik",

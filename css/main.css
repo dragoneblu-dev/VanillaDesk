@@ -995,7 +995,7 @@ aside.collapsed {
 .toc-icon {
     margin-right: 2px;
     font-size: 0.7rem;
-    color: var(--shell-active-text, var(--accent-color));
+    color: inherit;
     opacity: 0.5;
     font-family: monospace;
     flex-shrink: 0;

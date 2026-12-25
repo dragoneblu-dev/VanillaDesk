@@ -9,6 +9,9 @@
  * Motore dedicato buildTimeSeriesChartData per grafici temporali continui con granularità, finestre e limite di sicurezza.
  * FIX TOOLTIP CONTRAST: Utilizzo di var(--tooltip-text-secondary) nel tooltip di colonna Pivot.
  * FIX TIME SERIES DECOUPLING: Disaccoppiato fillTimeGaps da granularità e finestra temporale (con supporto a 15d e 160d) e valorizzazione monthLabel anche senza gap filling.
+ * PERF PIVOT PAGINATION: Introdotta paginazione nativa (10/25/50/100/200 righe per pagina) sulla vista Tabella Pivot
+ * per prevenire il blocco del DOM su raggruppamenti ad alta cardinalità, lasciando intatti Grafici e CSV.
+ * FIX PIVOT TOOLBAR BUTTON: Mostrato il pulsante dedicato "Pivot" (che apre la configurazione vista analitica) quando hasChart è false, riservando il pulsante "Grafico" alla sola vista grafico.
  */
 
 const AdvancedPivot = {
@@ -190,6 +193,8 @@ const AdvancedPivot = {
             groupBy: groupByArr,
             aggregations: aggregations,
             freeWidth: false,
+            pageSize: 25,
+            currentPage: 1,
             columns:[],
             filters: {},
             sorts: [],
@@ -204,6 +209,8 @@ const AdvancedPivot = {
                 pivotState.freeWidth = oldState.freeWidth;
                 pivotState.filters = oldState.filters || {};
                 pivotState.sorts = oldState.sorts ||[];
+                pivotState.pageSize = oldState.pageSize || 25;
+                pivotState.currentPage = oldState.currentPage || 1;
                 
                 if (chartConfig) {
                     pivotState.chartConfig = chartConfig;
@@ -812,8 +819,12 @@ const AdvancedPivot = {
 
         if (typeof WidgetManager !== 'undefined') {
             const tools =[];
-            if (isEdit && typeof AdvancedTableCharts !== 'undefined') {
-                tools.push({ icon: Icons.data, label: I18n.t('adv_pivot.chart_label'), title: I18n.t('adv_pivot.chart_tooltip'), active: hasChart, onClick: () => AdvancedTableCharts.openConfigMenu(tableId) });
+            if (isEdit) {
+                if (hasChart && typeof AdvancedTableCharts !== 'undefined') {
+                    tools.push({ icon: Icons.data, label: I18n.t('adv_pivot.chart_label'), title: I18n.t('adv_pivot.chart_tooltip'), active: true, onClick: () => AdvancedTableCharts.openConfigMenu(tableId) });
+                } else if (!hasChart && typeof AdvancedPivotMenus !== 'undefined') {
+                    tools.push({ icon: Icons.tablePivot, label: I18n.t('adv_pivot.pivot_label'), title: I18n.t('adv_pivot.pivot_tooltip'), active: false, onClick: () => AdvancedPivotMenus.openCreateWizard(tableId, false) });
+                }
             }
             
             tools.push({ id: `adv-sort-btn-${tableId}`, icon: Icons.sort, title: I18n.t('adv_pivot.sort_pivot_title'), active: hasSort, editOnly: false, onClick: AdvancedTable.openSortMenu });
@@ -852,6 +863,18 @@ const AdvancedPivot = {
                 </div>
             `;
         } else {
+            let pageSize = state.pageSize ? parseInt(state.pageSize, 10) : 25;
+            if (isNaN(pageSize) || pageSize <= 0) pageSize = 25;
+            if (pageSize > 200) pageSize = 200;
+            let currentPage = state.currentPage || 1;
+            const totalPivotRows = pivotRows.length;
+            const totalPages = Math.max(1, Math.ceil(totalPivotRows / pageSize));
+            if (currentPage > totalPages) currentPage = totalPages;
+            if (currentPage < 1) currentPage = 1;
+            state.currentPage = currentPage;
+            const startIdx = (currentPage - 1) * pageSize;
+            const pagedPivotRows = pivotRows.slice(startIdx, startIdx + pageSize);
+
             const zebraClass = (state.striped !== false) ? 'table-striped' : '';
             const tableWidthClass = state.freeWidth ? '' : 'adv-table-full-width';
             html += `<div class="adv-scroll-container"><table class="adv-table ${zebraClass} ${tableWidthClass}"><thead><tr>`;
@@ -889,10 +912,11 @@ const AdvancedPivot = {
             });
             html += `</tr></thead><tbody>`;
 
-            if (pivotRows.length === 0) {
+            if (pagedPivotRows.length === 0) {
                 html += `<tr><td colspan="${state.columns.length}" style="text-align:center; color:var(--text-secondary); padding:20px;">${I18n.t('adv_pivot.no_results_filtered')}</td></tr>`;
             } else {
-                pivotRows.forEach(row => {
+                const renderCache = {};
+                pagedPivotRows.forEach(row => {
                     
                     let rowColorClass = '';
                     let rowOpacity = '100';
@@ -982,6 +1006,22 @@ const AdvancedPivot = {
                 });
             }
             html += `</tbody></table></div>`;
+
+            if (totalPages > 1 || totalPivotRows > 0) {
+                const formattedCount = String(totalPivotRows).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+                const prevDisabled = (currentPage === 1) ? 'opacity:0.3; pointer-events:none;' : '';
+                const nextDisabled = (currentPage >= totalPages) ? 'opacity:0.3; pointer-events:none;' : '';
+                html += `<div class="adv-table-footer-controls">
+                            <div class="adv-footer-left" style="align-items:center; gap:6px;">
+                                <span class="adv-table-count-label" style="font-variant-numeric:tabular-nums; display:inline-flex; align-items:center;">${I18n.t('adv_pivot.rows_count', { count: formattedCount })}</span>
+                            </div>
+                            <div class="adv-footer-right">
+                                <button class="adv-add-btn" style="padding:4px 8px; ${prevDisabled}" onclick="AdvancedTable.changePage('${tableId}', -1)">${Icons.chevronLeft}</button>
+                                <div id="adv-page-btn-${tableId}" class="adv-add-btn" style="cursor:${isEdit ? 'pointer' : 'default'}; margin:0; font-weight:normal;" ${isEdit ? `onclick="AdvancedTable.togglePageSizeMenu(event, '${tableId}')"` : ''}>${I18n.t('table.page_info', { current: currentPage, total: totalPages })}</div>
+                                <button class="adv-add-btn" style="padding:4px 8px; ${nextDisabled}" onclick="AdvancedTable.changePage('${tableId}', 1)">${Icons.chevronRight}</button>
+                            </div>
+                         </div>`;
+            }
         }
 
         bodyContainer.innerHTML = html;

@@ -469,7 +469,6 @@ Object.assign(Editor, {
                     </div>
                     <div id="bookmarkCommentInput" class="editor-content adv-scroll-container" contenteditable="true" style="outline: none; flex:1; min-height:0; background:var(--bg-color); border:1px solid var(--border-color); padding:12px; border-radius:4px; overflow-y:auto; line-height:1.5;">${currentHTML}</div>
                 </div>
-                <p style="font-size:0.75rem; color:var(--text-secondary); margin:0; flex-shrink:0;">${I18n.t('bookmarks.drawer_comment_hint')}</p>
             </div>
         `;
 
