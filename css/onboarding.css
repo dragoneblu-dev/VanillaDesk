@@ -1,0 +1,120 @@
+/* =========================================================================
+   css/onboarding.css
+   Stili dedicati alla vista Onboarding (raccoglitore unificato a schede)
+   e al badge Workspace in memoria del browser nell'header.
+   ========================================================================= */
+
+/* Evidenziazione del titolo Workspace in memoria del browser (con fallback su --shell-idb-*) */
+.header-workspace-idb-badge {
+    color: var(--shell-idb-color, var(--col_memBro)) !important;
+    background: var(--shell-idb-bg, rgba(2, 132, 199, 0.12));
+    border-radius: 6px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+
+/* Blocco Unico Raccoglitore Onboarding */
+.onboarding-single-container {
+    width: 100%;
+    max-width: 580px;
+    margin: 0 auto 25px auto;
+}
+
+/* Barra delle linguette superiori saldata al pannello */
+.onboarding-segmented-control {
+    display: flex;
+    gap: 2px;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    background: transparent;
+    border: none;
+    position: relative;
+    z-index: 2;
+    box-sizing: border-box;
+}
+
+.onboarding-segment-btn {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 11px 14px;
+    border: 1px solid var(--border-color);
+    border-radius: 8px 8px 0 0;
+    background: var(--sidebar-bg);
+    color: var(--text-secondary);
+    font-size: 0.88rem;
+    font-weight: 600;
+    cursor: pointer;
+    opacity: 0.85;
+    transition: background-color 0.2s ease, color 0.2s ease, opacity 0.2s ease;
+    user-select: none;
+}
+
+.onboarding-segment-btn:hover {
+    opacity: 1;
+    color: var(--text-primary);
+    background: var(--item-hover);
+}
+
+.onboarding-segment-btn.active {
+    background: var(--bg-color);
+    color: var(--text-primary);
+    opacity: 1;
+    border-bottom-color: var(--bg-color);
+    position: relative;
+    z-index: 2;
+    margin-bottom: -1px;
+    padding-bottom: 12px;
+}
+
+.onboarding-segment-btn.active.segment-folder {
+    box-shadow: inset 0 3px 0 var(--accent-color);
+}
+
+.onboarding-segment-btn.active.segment-browser {
+    box-shadow: inset 0 3px 0 var(--col_memBro);
+}
+
+.onboarding-storage-card {
+    background: var(--bg-color);
+    border: 1px solid var(--border-color);
+    border-radius: 0 0 8px 8px;
+    padding: 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    text-align: left;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.04);
+    box-sizing: border-box;
+    position: relative;
+    z-index: 1;
+    transition: border-color 0.2s ease;
+}
+
+.onboarding-storage-card-desc {
+    font-size: 0.88rem;
+    color: var(--text-secondary);
+    line-height: 1.55;
+}
+
+.onboarding-storage-card-actions {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-top: 6px;
+}
+
+@media (max-height: 780px) {
+    .onboarding-hero-icon { display: none !important; }
+    #onboardingView { padding: 14px 15px 20px 15px !important; }
+    #onboardingView h1 { font-size: 1.55rem !important; margin-bottom: 4px !important; }
+    #onboardingView p { font-size: 0.92rem !important; line-height: 1.45 !important; margin-bottom: 14px !important; }
+    .onboarding-single-container { margin-bottom: 14px !important; }
+    .onboarding-segment-btn { padding: 9px 12px; }
+    .onboarding-segment-btn.active { padding-bottom: 10px; }
+    .onboarding-storage-card { padding: 14px !important; gap: 10px !important; }
+}

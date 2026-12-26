@@ -39,8 +39,9 @@ const AdvancedTableConditionalColors = {
         });
 
         let listHTML = '';
+        const isEmptyRules = rules.length === 0;
 
-        if (rules.length === 0) {
+        if (isEmptyRules) {
             listHTML = `
                 <div style="text-align:center; padding:30px 10px; background: rgba(0,0,0,0.02); border-radius: 8px; border: 1px dashed var(--border-color);">
                     <div style="margin-bottom:10px; color:var(--accent-color);">${Icons.palette}</div>
@@ -226,14 +227,17 @@ const AdvancedTableConditionalColors = {
             listHTML += `<div class="drag-item" ondragover="AdvancedTableConditionalColors._onCondDragOver(event)" ondragleave="AdvancedTableConditionalColors._onCondDragLeave(event)" ondrop="AdvancedTableConditionalColors._onCondDrop(event, '${tableId}', ${rules.length})" style="height:15px;"></div>`;
         }
 
+        const addRuleBtnClass = isEmptyRules ? 'btn btn-primary' : 'btn';
+        const addRuleBtnMargin = isEmptyRules ? 'margin-top:12px;' : 'margin-top:4px;';
+
         const bodyHTML = `
-            <div style="margin-bottom:20px;">
-                <p style="font-size:0.85rem; color:var(--text-secondary); line-height:1.5;">
+            <div style="margin-bottom:16px;">
+                <p style="font-size:0.85rem; color:var(--text-secondary); line-height:1.5; margin:0;">
                     ${I18n.t('adv_cond_colors.panel_desc')}
                 </p>
-                <button class="btn btn-primary" style="width:100%; justify-content:center; padding:10px; font-size:0.9rem;" onclick="AdvancedTableConditionalColors._addCondRule('${tableId}')"><span style="margin-right:8px; display:flex;">${Icons.palette}</span> ${I18n.t('adv_cond_colors.btn_new_rule')}</button>
             </div>
             ${listHTML}
+            <button class="${addRuleBtnClass}" style="width:100%; justify-content:center; padding:10px; font-size:0.9rem; ${addRuleBtnMargin}" onclick="AdvancedTableConditionalColors._addCondRule('${tableId}')"><span style="margin-right:8px; display:flex;">${Icons.palette}</span> ${I18n.t('adv_cond_colors.btn_new_rule')}</button>
         `;
 
         const footerHTML = `

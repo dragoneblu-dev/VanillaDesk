@@ -11,6 +11,7 @@
  * FIX TOOLTIP CONTRAST: Utilizzo di var(--tooltip-text-secondary) nei tooltip informativi di database, viste e bottoni.
  * Supporto alle variabili dedicate --shell-* (con fallback alle variabili standard) per icone di viste, bottoni e database nella sidebar, a piena opacità.
  * FIX ESCAPE HTML: Applicato UI.escapeHTML() a parentNoteName nei tooltip e a depState.title / dbState.title nell'albero.
+ * FIX DB TITLE SEARCH: buildDatabaseVirtualTreeElement rispetta searchCurrentNoteOnly e usa AppState.parseSearchTerms con normalizzazione NBSP per il match sul titolo.
  */
 
 Object.assign(UI, {
@@ -172,15 +173,21 @@ Object.assign(UI, {
     },
 
     buildDatabaseVirtualTreeElement: (dbId, dbState, dbNotes, forceExpandForActiveNote = false, isExplicitDbMode = false) => {
-        const filter = AppState.searchFilter ? AppState.searchFilter.toLowerCase() : null;
         const activePropFilters = AppState.activePropertyFilters || [];
+        const isLocalNoteSearch = Boolean(AppState.searchCurrentNoteOnly && AppState.currentNoteId && activePropFilters.length === 0);
+        const rawFilter = (!isLocalNoteSearch && AppState.searchFilter) ? AppState.searchFilter.toLowerCase() : null;
+        const searchTerms = rawFilter
+            ? (typeof AppState.parseSearchTerms === 'function' ? AppState.parseSearchTerms(rawFilter) : [rawFilter])
+            : [];
+        const hasTerms = searchTerms.length > 0;
         const reqBook = AppState.showBookmarksInTree;
         const reqFav = AppState.showFavoritesInTree;
-        const isFiltering = !!(filter || reqBook || reqFav || activePropFilters.length > 0);
+        const isFiltering = !!(hasTerms || reqBook || reqFav || activePropFilters.length > 0);
 
         let dbTitleMatch = false;
-        if (filter && dbState.title && dbState.title.toLowerCase().includes(filter)) {
-            dbTitleMatch = true;
+        if (hasTerms && dbState.title) {
+            const normDbTitle = dbState.title.toLowerCase().replace(/\u00A0/g, ' ');
+            dbTitleMatch = searchTerms.every(t => normDbTitle.includes(t));
         }
 
         let childElements = [];

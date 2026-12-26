@@ -4,7 +4,7 @@
  * - Inizio, trascinamento e termine del drag (handleDragStart, handleDragEnd).
  * - Calcolo delle zone di inserimento (top, middle, bottom) e feedback visivo (handleDragOverNode, handleDragOverRoot, handleDragLeaveRoot).
  * - Risoluzione del rilascio (handleDropNode, handleDropRoot).
- * - Spostamento gerarchico nell'albero e aggiornamento parentId (executeMove).
+ * - Spostamento gerarchico nell'albero e aggiornamento parentId (executeMove) con validazione preventiva di position e targetId prima dello splice.
  * - Verifica relazioni di discendenza anti-ciclo (isDescendant).
  */
 
@@ -130,17 +130,22 @@ Object.assign(UI, {
     },
     
     executeMove: (dragId, targetId, position) => { 
+        if (!['root', 'middle', 'top', 'bottom'].includes(position)) return;
         const dragIndex = AppState.notes.findIndex(n => n.id === dragId); 
         if (dragIndex === -1) return; 
+        if (position !== 'root' && !AppState.notes.some(n => n.id === targetId)) return;
+
         const [draggedNote] = AppState.notes.splice(dragIndex, 1); 
         if (position === 'root') { 
             draggedNote.parentId = null; AppState.notes.push(draggedNote); 
         } else if (position === 'middle') { 
             draggedNote.parentId = targetId; const targetNote = Store.getNote(targetId); if (targetNote) targetNote.expanded = true; AppState.notes.push(draggedNote); 
         } else { 
-            const targetIndex = AppState.notes.findIndex(n => n.id === targetId); const targetNote = AppState.notes[targetIndex]; draggedNote.parentId = targetNote.parentId; 
+            const targetIndex = AppState.notes.findIndex(n => n.id === targetId);
+            if (targetIndex === -1) { AppState.notes.splice(dragIndex, 0, draggedNote); return; }
+            const targetNote = AppState.notes[targetIndex]; draggedNote.parentId = targetNote.parentId; 
             if (position === 'top') AppState.notes.splice(targetIndex, 0, draggedNote); 
-            else if (position === 'bottom') AppState.notes.splice(targetIndex + 1, 0, draggedNote); 
+            else AppState.notes.splice(targetIndex + 1, 0, draggedNote); 
         } 
         draggedNote._isDirty = true;
         UI.renderTree(); 

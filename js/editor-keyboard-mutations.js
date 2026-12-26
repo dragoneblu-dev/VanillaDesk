@@ -113,8 +113,9 @@ Object.assign(Editor, {
         const widgetsToDelete = [];
 
         allWidgets.forEach(widget => {
-            // Le tabelle semplici sono puro HTML ripristinabile al 100% con Ctrl+Z: nessun blocco di conferma
-            if (widget.classList.contains('simple-table-wrapper') || widget.getAttribute('data-widget-type') === 'simple-table') {
+            // Tabelle semplici e testo in colonne sono ripristinabili al 100% con Ctrl+Z: nessun blocco di conferma
+            if (widget.classList.contains('simple-table-wrapper') || widget.getAttribute('data-widget-type') === 'simple-table' ||
+                widget.classList.contains('widget-type-columns') || widget.getAttribute('data-widget-type') === 'columns') {
                 return;
             }
             if (Editor._isWidgetStrictlyInRange(widget, range)) {
@@ -124,7 +125,8 @@ Object.assign(Editor, {
 
         if (widgetsToDelete.length === 0 && WidgetManager.isProtectedBlock(container)) {
             const exactWidget = container.closest(WidgetManager.blockSelector);
-            if (exactWidget && Editor._isWidgetStrictlyInRange(exactWidget, range)) widgetsToDelete.push(exactWidget);
+            const isColumns = exactWidget && (exactWidget.classList.contains('widget-type-columns') || exactWidget.getAttribute('data-widget-type') === 'columns');
+            if (exactWidget && !isColumns && Editor._isWidgetStrictlyInRange(exactWidget, range)) widgetsToDelete.push(exactWidget);
         }
 
         if (widgetsToDelete.length > 0) {

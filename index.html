@@ -22,117 +22,9 @@
     <link rel="stylesheet" href="css/code.css">
     <link rel="stylesheet" href="css/modals.css">
     <link rel="stylesheet" href="graph/graph.css">
+    <link rel="stylesheet" href="css/onboarding.css">
     
     <link rel="stylesheet" href="css/custom.css">
-
-    <style>
-        /* Evidenziazione del titolo Workspace in memoria del browser (con fallback su --shell-idb-*) */
-        .header-workspace-idb-badge {
-            color: var(--shell-idb-color, var(--col_memBro)) !important;
-            background: var(--shell-idb-bg, rgba(2, 132, 199, 0.12));
-            border-radius: 6px;
-            display: inline-flex;
-            align-items: center;
-            gap: 5px;
-        }
-
-        /* Segmented Switcher a schede per Onboarding */
-        .onboarding-segmented-control {
-            display: flex;
-            background: var(--sidebar-bg);
-            border: 1px solid var(--border-color);
-            border-radius: 10px;
-            padding: 4px;
-            gap: 4px;
-            width: 100%;
-            max-width: 580px;
-            margin: 0 auto 16px auto;
-            box-sizing: border-box;
-        }
-
-        .onboarding-segment-btn {
-            flex: 1;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            gap: 8px;
-            padding: 10px 14px;
-            border: 1px solid transparent;
-            border-radius: 8px;
-            background: transparent;
-            color: var(--text-secondary);
-            font-size: 0.88rem;
-            font-weight: 600;
-            cursor: pointer;
-            transition: all 0.2s ease;
-            user-select: none;
-        }
-
-        .onboarding-segment-btn:hover {
-            color: var(--text-primary);
-        }
-
-        .onboarding-segment-btn.active {
-            background: var(--bg-color);
-            color: var(--text-primary);
-            border-color: var(--border-color);
-            box-shadow: 0 2px 8px rgba(0,0,0,0.06);
-        }
-
-        .onboarding-segment-btn.active.segment-folder {
-            border-left: 3px solid var(--accent-color);
-            border-right: 3px solid var(--accent-color);
-        }
-
-        .onboarding-segment-btn.active.segment-browser {
-            border-left: 3px solid var(--col_memBro);
-            border-right: 3px solid var(--col_memBro);
-        }
-
-        /* Card Unificata Centrale */
-        .onboarding-single-container {
-            width: 100%;
-            max-width: 580px;
-            margin: 0 auto 25px auto;
-        }
-
-        .onboarding-storage-card {
-            background: var(--bg-color);
-            border: 1px solid var(--border-color);
-            border-radius: 10px;
-            padding: 24px;
-            display: flex;
-            flex-direction: column;
-            gap: 16px;
-            text-align: left;
-            box-shadow: 0 4px 16px rgba(0,0,0,0.04);
-            box-sizing: border-box;
-            transition: border-color 0.2s ease;
-        }
-
-        .onboarding-storage-card-desc {
-            font-size: 0.88rem;
-            color: var(--text-secondary);
-            line-height: 1.55;
-        }
-
-        .onboarding-storage-card-actions {
-            display: flex;
-            gap: 10px;
-            flex-wrap: wrap;
-            margin-top: 6px;
-        }
-
-        @media (max-height: 780px) {
-            .onboarding-hero-icon { display: none !important; }
-            #onboardingView { padding: 14px 15px 20px 15px !important; }
-            #onboardingView h1 { font-size: 1.55rem !important; margin-bottom: 4px !important; }
-            #onboardingView p { font-size: 0.92rem !important; line-height: 1.45 !important; margin-bottom: 14px !important; }
-            .onboarding-segmented-control { margin-bottom: 10px !important; }
-            .onboarding-single-container { margin-bottom: 14px !important; }
-            .onboarding-storage-card { padding: 14px !important; gap: 10px !important; }
-        }
-    </style>
 
     <script src="js/icons.js"></script>
     <script src="js/i18n.js"></script>
@@ -294,20 +186,20 @@
                         <script>document.write(I18n.t('onboarding.desc'))</script>
                     </p>
 
-                    <!-- SELECTOR SEGMENTED A SCHEDE: Scelta pulita tra Cartella Locale e Memoria Browser -->
-                    <div class="onboarding-segmented-control" id="onboardingSegmentedControl">
-                        <button class="onboarding-segment-btn active segment-folder" id="btnTabFolder" onclick="switchOnboardingMode('folder')">
-                            <span style="color:var(--accent-color); display:inline-flex;"><script>document.write(Icons.folderOpen)</script></span>
-                            <span><script>document.write(I18n.t('onboarding.folder_mode_title'))</script></span>
-                        </button>
-                        <button class="onboarding-segment-btn segment-browser" id="btnTabBrowser" onclick="switchOnboardingMode('browser')">
-                            <span style="color:var(--col_memBro); display:inline-flex;"><script>document.write(Icons.globe)</script></span>
-                            <span><script>document.write(I18n.t('onboarding.browser_mode_title'))</script></span>
-                        </button>
-                    </div>
-
-                    <!-- CARD UNIFICATA CENTRALE (DIMEZZA IL CARICO COGNITIVO) -->
+                    <!-- BLOCCO UNIFICATO A RACCOGLITORE CON SCHEDE -->
                     <div class="onboarding-single-container">
+
+                        <!-- LINGUETTE DEL RACCOGLITORE: Scelta tra Cartella Locale e Memoria Browser -->
+                        <div class="onboarding-segmented-control" id="onboardingSegmentedControl">
+                            <button class="onboarding-segment-btn active segment-folder" id="btnTabFolder" onclick="switchOnboardingMode('folder')">
+                                <span style="color:var(--accent-color); display:inline-flex;"><script>document.write(Icons.folderOpen)</script></span>
+                                <span><script>document.write(I18n.t('onboarding.folder_mode_title'))</script></span>
+                            </button>
+                            <button class="onboarding-segment-btn segment-browser" id="btnTabBrowser" onclick="switchOnboardingMode('browser')">
+                                <span style="color:var(--col_memBro); display:inline-flex;"><script>document.write(Icons.globe)</script></span>
+                                <span><script>document.write(I18n.t('onboarding.browser_mode_title'))</script></span>
+                            </button>
+                        </div>
                         
                         <!-- PANNELLO 1: CARTELLA FISICA SU DISCO -->
                         <div class="onboarding-storage-card" id="cardFolderStorage">

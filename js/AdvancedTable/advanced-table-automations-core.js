@@ -12,6 +12,11 @@
  * FIX GLOBAL WINDOW EXPORT: Esposizione esplicita dell'istanza su window.AdvancedAutomations per interoperabilità e test.
  * REFACTOR TYPE GUARDS: Sfrutta AppState.getRelationalDatabaseIds() eliminando iterazioni su widget non-tabellari.
  * REFACTOR I18N: Sostituzione integrale di alert, messaggi di validazione, toast e conferme con chiavi multilingua I18n.t().
+ * FIX CORE AUTOMATIONS: Prevenuta la moltiplicazione Nx delle azioni globali in Cron/CrossDB, corretto salvataggio record_note
+ * (_isDirty + rowChanged + esclusione cestino), lettura virtualCells per oldRowContext su formula/rollup, propagazione
+ * locale in ricorsione (crossDbTriggerId = null + snapshot pre-regola), validazione DB eliminati e blocco salvataggio
+ * regole invalide, supporto autoincrement e selezione colonna testuale target in insert_row.
+ * FIX ASYNC PERSISTENCE: Aggiunto Store.triggerAutoSave() in startCronEngine, triggerOnLoad, triggerFromNoteChange e triggerFromPropertyChange a valle delle mutazioni.
  */
 
 const AdvancedAutomations = {
@@ -42,6 +47,7 @@ const AdvancedAutomations = {
             const currentHourMinute = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
             const currentMinuteStr = `${now.getFullYear()}-${mm}-${dd} ${currentHourMinute}`;
             const todayStr = `${now.getFullYear()}-${mm}-${dd}`;
+            let anyDbPersisted = false;
 
             for (const tId of AppState.getRelationalDatabaseIds()) {
                 const state = AppState.databases[tId];
@@ -148,26 +154,31 @@ const AdvancedAutomations = {
                     if (isTimeTriggerFired) {
                         auto._lastFired = currentMinuteStr;
                         AdvancedTable.setState(tId, state);
+                        anyDbPersisted = true;
 
                         const hasRowUpdates = auto.actions.some(a => a.colId !== 'SYS_ACTION' || a.type === 'color_row');
                         const hasSystemActions = auto.actions.some(a => a.colId === 'SYS_ACTION' && a.type !== 'color_row');
 
                         let tableUpdated = false;
 
-                        // 1. Azioni di sistema scattano una sola volta
+                        // 1. Azioni di sistema scattano una sola volta (sulla prima riga che soddisfa le condizioni, o mockRow se vuota)
                         if (hasSystemActions) {
-                            const mockRow = (state.rows && state.rows.length > 0) 
-                                ? state.rows[0] 
-                                : { id: 'sys_cron_mock', createdAt: Date.now(), updatedAt: Date.now(), cells: {} };
+                            const sysExecutedSet = new Set();
+                            const rowsToCheck = (state.rows && state.rows.length > 0)
+                                ? state.rows
+                                : [{ id: 'sys_cron_mock', createdAt: Date.now(), updatedAt: Date.now(), cells: {} }];
 
-                            const changed = await AdvancedAutomations.evaluate(tId, mockRow.id, false, null, null, true, null, auto.id, false, 0, true);
-                            if (changed) tableUpdated = true;
+                            for (const row of rowsToCheck) {
+                                const changed = await AdvancedAutomations.evaluate(tId, row.id, false, null, null, true, null, auto.id, false, 0, true, sysExecutedSet);
+                                if (changed) tableUpdated = true;
+                                if (sysExecutedSet.has(auto.id)) break;
+                            }
                         }
 
-                        // 2. Modifiche a colonne di riga vengono iterate sulle righe reali della tabella
+                        // 2. Modifiche a colonne di riga vengono iterate sulle righe reali della tabella senza rieseguire le azioni globali
                         if (hasRowUpdates && state.rows && state.rows.length > 0) {
                             for (const row of state.rows) {
-                                const changed = await AdvancedAutomations.evaluate(tId, row.id, false, null, null, true, null, auto.id, false, 0, false);
+                                const changed = await AdvancedAutomations.evaluate(tId, row.id, false, null, null, true, null, auto.id, false, 0, false, null, hasSystemActions);
                                 if (changed) tableUpdated = true;
                             }
                         }
@@ -177,6 +188,7 @@ const AdvancedAutomations = {
                         }
                     } else if (fireForSpecificRows.length > 0) {
                         AdvancedTable.setState(tId, state);
+                        anyDbPersisted = true;
                         let timerChanged = false;
                         for (const rowId of fireForSpecificRows) {
                             const changed = await AdvancedAutomations.evaluate(tId, rowId, false, null, null, true, null, auto.id, false, 0);
@@ -187,6 +199,10 @@ const AdvancedAutomations = {
                         }
                     }
                 }
+            }
+
+            if (anyDbPersisted && typeof Store !== 'undefined' && typeof Store.triggerAutoSave === 'function') {
+                Store.triggerAutoSave();
             }
         }, 60000); 
     },
@@ -208,8 +224,13 @@ const AdvancedAutomations = {
             }
         }
         
-        if (hasFired && document.getElementById(tableId)) {
-            AdvancedTable.renderTable(tableId);
+        if (hasFired) {
+            if (document.getElementById(tableId)) {
+                AdvancedTable.renderTable(tableId);
+            }
+            if (typeof Store !== 'undefined' && typeof Store.triggerAutoSave === 'function') {
+                Store.triggerAutoSave();
+            }
         }
     },
 
@@ -221,23 +242,40 @@ const AdvancedAutomations = {
             const state = AppState.databases[tId];
             if (!state || !state.automations) continue;
             
-            const hasCrossDbListener = state.automations.some(a => a.active && a.triggers.some(t => t.colId === 'SYS_CROSS_DB' && t.value === sourceTableId));
+            const crossAutos = state.automations.filter(a => a.active && a.triggers.some(t => t.colId === 'SYS_CROSS_DB' && t.value === sourceTableId));
             
-            if (hasCrossDbListener && state.rows) {
-                for (const r of state.rows) {
-                    await AdvancedAutomations.evaluate(tId, r.id, false, null, sourceTableId, false, null, null, false, recursionDepth + 1);
+            for (const auto of crossAutos) {
+                const hasRowCondition = auto.triggers.some(t => !t.colId.startsWith('SYS_') || t.colId === 'SYS_JS_FORMULA');
+                const hasRowUpdates = auto.actions.some(a => a.colId !== 'SYS_ACTION' || a.type === 'color_row');
+                const hasSystemActions = auto.actions.some(a => a.colId === 'SYS_ACTION' && a.type !== 'color_row');
+
+                if (!hasRowCondition && hasSystemActions) {
+                    const mockOrFirstId = (state.rows && state.rows.length > 0) ? state.rows[0].id : 'sys_cross_mock';
+                    await AdvancedAutomations.evaluate(tId, mockOrFirstId, false, null, sourceTableId, false, null, auto.id, false, recursionDepth + 1, true);
+                    if (hasRowUpdates && state.rows) {
+                        for (const r of state.rows) {
+                            await AdvancedAutomations.evaluate(tId, r.id, false, null, sourceTableId, false, null, auto.id, false, recursionDepth + 1, false, null, true);
+                        }
+                    }
+                } else if (state.rows) {
+                    for (const r of state.rows) {
+                        await AdvancedAutomations.evaluate(tId, r.id, false, null, sourceTableId, false, null, auto.id, false, recursionDepth + 1);
+                    }
                 }
             }
         }
     },
 
-    triggerFromNoteChange: (tableId, rowId, fieldColId, oldVal, newVal) => {
+    triggerFromNoteChange: async (tableId, rowId, fieldColId, oldVal, newVal) => {
         const override = {
             colId: fieldColId,
             oldVal: oldVal,
             newVal: newVal
         };
-        AdvancedAutomations.evaluate(tableId, rowId, false, null, null, false, override, null, false, 0);
+        const changed = await AdvancedAutomations.evaluate(tableId, rowId, false, null, null, false, override, null, false, 0);
+        if (changed && typeof Store !== 'undefined' && typeof Store.triggerAutoSave === 'function') {
+            Store.triggerAutoSave();
+        }
     },
 
     // Innesca le automazioni su qualsiasi tabella collegata quando un tag o proprietà di una nota viene modificato
@@ -277,8 +315,13 @@ const AdvancedAutomations = {
                 }
             }
 
-            if (tableChanged && document.getElementById(tId)) {
-                AdvancedTable.renderTable(tId);
+            if (tableChanged) {
+                if (document.getElementById(tId)) {
+                    AdvancedTable.renderTable(tId);
+                }
+                if (typeof Store !== 'undefined' && typeof Store.triggerAutoSave === 'function') {
+                    Store.triggerAutoSave();
+                }
             }
         }
     },
@@ -286,13 +329,20 @@ const AdvancedAutomations = {
     _validateAutomation: (auto, state) => {
         let errors = [];
         const propsDb = AppState.databases && AppState.databases['SYS_PROPERTIES_DB'];
+        const isSysDb = !!(state && (state.isSystemDB || state.id === 'SYS_PROPERTIES_DB' || state.title === 'Proprietà e Tag di Pagina'));
 
         auto.triggers.forEach((t, i) => {
+            if (t.colId === 'SYS_CROSS_DB') {
+                if (!t.value || !AppState.databases || !AppState.databases[t.value]) {
+                    errors.push(I18n.t('adv_auto_core.err_cond_db_deleted', { num: i + 1 }));
+                }
+                return;
+            }
             if (t.colId.startsWith('SYS_')) return;
             
             if (t.colId.includes('_PROP_')) {
                 const parts = t.colId.split('_PROP_');
-                const baseCol = (state.id === 'SYS_PROPERTIES_DB' || state.title === 'Proprietà e Tag di Pagina') ? state.columns.find(col => col.id === parts[1]) : state.columns.find(col => col.id === parts[0]);
+                const baseCol = isSysDb ? state.columns.find(col => col.id === parts[1]) : state.columns.find(col => col.id === parts[0]);
                 if (!baseCol) {
                     errors.push(I18n.t('adv_auto_core.err_cond_page_col_deleted', { num: i + 1 }));
                 } else if (!propsDb || !propsDb.columns.some(c => c.id === parts[1])) {
@@ -315,11 +365,16 @@ const AdvancedAutomations = {
         });
 
         auto.actions.forEach((a, i) => {
-            if (a.colId === 'SYS_ACTION') return; 
+            if (a.colId === 'SYS_ACTION') {
+                if (a.type === 'insert_row' && (!a.value || !AppState.databases || !AppState.databases[a.value])) {
+                    errors.push(I18n.t('adv_auto_core.err_act_db_deleted', { num: i + 1 }));
+                }
+                return;
+            }
 
             if (a.colId.includes('_PROP_')) {
                 const parts = a.colId.split('_PROP_');
-                const baseCol = (state.id === 'SYS_PROPERTIES_DB' || state.title === 'Proprietà e Tag di Pagina') ? state.columns.find(col => col.id === parts[1]) : state.columns.find(col => col.id === parts[0]);
+                const baseCol = isSysDb ? state.columns.find(col => col.id === parts[1]) : state.columns.find(col => col.id === parts[0]);
                 if (!baseCol) {
                     errors.push(I18n.t('adv_auto_core.err_act_page_col_deleted', { num: i + 1 }));
                 } else if (!propsDb || !propsDb.columns.some(c => c.id === parts[1])) {
@@ -355,6 +410,13 @@ const AdvancedAutomations = {
             alert(I18n.t('adv_auto_core.alert_empty_triggers'));
             return;
         }
+
+        const validationErrors = AdvancedAutomations._validateAutomation(auto, state);
+        if (validationErrors.length > 0) {
+            alert(I18n.t('adv_automations.config_error') + '\n' + validationErrors.join('\n'));
+            return;
+        }
+        auto.isValid = true;
 
         if (!auto.name || auto.name.trim() === '') {
             let tName = I18n.t('adv_auto_core.default_trigger_name');
@@ -478,7 +540,7 @@ const AdvancedAutomations = {
         return new Date(dateStr).getTime();
     },
 
-    evaluate: async (tableId, rowId, isNewRow = false, oldRowContext = null, crossDbTriggerId = null, isTimerEvent = false, noteChangeOverride = null, targetAutoId = null, isOnLoadEvent = false, recursionDepth = 0, isSystemActionOnly = false, executedAutoIds = null) => {
+    evaluate: async (tableId, rowId, isNewRow = false, oldRowContext = null, crossDbTriggerId = null, isTimerEvent = false, noteChangeOverride = null, targetAutoId = null, isOnLoadEvent = false, recursionDepth = 0, isSystemActionOnly = false, executedAutoIds = null, skipGlobalSystemActions = false) => {
         
         // Controllo del loop dipendente dalla profondità di ricorsione
         if (recursionDepth > 10) {
@@ -503,12 +565,17 @@ const AdvancedAutomations = {
             executedAutoIds = new Set();
         }
 
-        const isSysPropertiesContext = (tableId === 'SYS_PROPERTIES_DB' || (state && state.title === "Proprietà e Tag di Pagina"));
+        const isSysPropertiesContext = (tableId === 'SYS_PROPERTIES_DB' || (state && (state.isSystemDB || state.title === "Proprietà e Tag di Pagina")));
         const propsDb = isSysPropertiesContext ? state : (AppState.databases && AppState.databases['SYS_PROPERTIES_DB']);
         
         try {
             let stopAllExecution = false;
             let vRow = AdvancedTable.buildVirtualRow(tableId, row, state);
+            const preEvalRowContext = {
+                ...row,
+                cells: JSON.parse(JSON.stringify(row.cells || {})),
+                virtualCells: JSON.parse(JSON.stringify(vRow.virtualCells || {}))
+            };
 
             for (const auto of state.automations) {
                 if (stopAllExecution) break;
@@ -605,7 +672,11 @@ const AdvancedAutomations = {
                     if (!colDef) { allMatch = false; break; }
 
                     let cellValRaw = vRow.virtualCells[realColId] !== undefined ? vRow.virtualCells[realColId] : row.cells[realColId];
-                    let oldCellValRaw = oldRowContext ? oldRowContext.cells[realColId] : null;
+                    let oldCellValRaw = oldRowContext
+                        ? (oldRowContext.virtualCells && oldRowContext.virtualCells[realColId] !== undefined
+                            ? oldRowContext.virtualCells[realColId]
+                            : oldRowContext.cells[realColId])
+                        : null;
 
                     if (isNoteField) {
                         if (noteChangeOverride && noteChangeOverride.colId === t.colId) {
@@ -647,7 +718,7 @@ const AdvancedAutomations = {
                             if (actType === 'stop_execution') {
                                 stopAllExecution = true;
                             }
-                            else if (actType === 'show_toast' || actType === 'alarm') {
+                            else if ((actType === 'show_toast' || actType === 'alarm') && !skipGlobalSystemActions) {
                                 let msg = act.value || '';
                                 if (msg.startsWith('=')) {
                                     msg = await AdvancedTable.executeAsyncScript(msg.substring(1), row, state.columns, tableId, state.title, vRow.virtualCells);
@@ -664,7 +735,7 @@ const AdvancedAutomations = {
                                     }
                                 }
                             }
-                            else if (actType === 'insert_row') {
+                            else if (actType === 'insert_row' && !skipGlobalSystemActions) {
                                 const targetDbId = act.value;
                                 if (targetDbId) {
                                     const targetState = AdvancedTable.getState(targetDbId);
@@ -675,13 +746,21 @@ const AdvancedAutomations = {
                                         }
                                         const nRow = { id: 'r' + Date.now() + Math.random().toString(36).substr(2, 5), createdAt: Date.now(), updatedAt: Date.now(), cells: {} };
                                         targetState.columns.forEach(c => {
-                                            if (c.type === 'checkbox') nRow.cells[c.id] = false;
+                                            if (c.type === 'autoincrement') nRow.cells[c.id] = AdvancedTable.generateAutoIncrementValue(c, targetState);
+                                            else if (c.type === 'checkbox') nRow.cells[c.id] = false;
                                             else if (['multi-select', 'relation'].includes(c.type)) nRow.cells[c.id] = [];
                                             else if (['date', 'datetime'].includes(c.type)) nRow.cells[c.id] = c.hasEndDate ? { start: '', end: '' } : '';
                                             else nRow.cells[c.id] = '';
                                         });
-                                        nRow.cells[targetState.columns[0].id] = newTitle;
+                                        const titleTargetCol = targetState.columns.find(c => c.type === 'text')
+                                            || targetState.columns.find(c => !['autoincrement', 'created_time', 'last_edited_time', 'formula', 'rollup', 'relation_backlink', 'button', 'record_note', 'checkbox', 'date', 'datetime', 'time'].includes(c.type));
+                                        if (titleTargetCol) {
+                                            nRow.cells[titleTargetCol.id] = newTitle;
+                                        }
                                         targetState.rows.push(nRow);
+                                        if (typeof AdvancedTable.invalidateRowIndex === 'function') {
+                                            AdvancedTable.invalidateRowIndex(targetDbId);
+                                        }
                                         
                                         AdvancedTable.setState(targetDbId, targetState);
                                         AdvancedTable.renderTable(targetDbId);
@@ -843,13 +922,30 @@ const AdvancedAutomations = {
                                 
                                 titleToSet = String(titleToSet || I18n.t('adv_auto_core.default_record_title')).trim();
 
-                                if (currentVal && Store.getNote(currentVal)) {
-                                    const linkedNote = Store.getNote(currentVal);
-                                    linkedNote.title = titleToSet;
-                                    linkedNote.updatedAt = new Date().toISOString();
-                                    
-                                    if (typeof UI !== 'undefined' && UI.renderTree) {
-                                        setTimeout(() => UI.renderTree(), 10);
+                                const existingNote = currentVal ? Store.getNote(currentVal) : null;
+                                if (existingNote && !existingNote.deletedAt) {
+                                    if (existingNote.title !== titleToSet) {
+                                        existingNote.title = titleToSet;
+                                        existingNote.updatedAt = new Date().toISOString();
+                                        existingNote._isDirty = true;
+                                        rowChanged = true;
+
+                                        if (typeof AppState !== 'undefined' && AppState.currentNoteId === existingNote.id) {
+                                            const titleInput = document.getElementById('noteTitle');
+                                            if (titleInput && titleInput.value !== titleToSet) {
+                                                titleInput.value = titleToSet;
+                                            }
+                                            if (typeof UI !== 'undefined' && typeof UI.updateHeaderTitles === 'function') {
+                                                UI.updateHeaderTitles(AppState.fileName, titleToSet);
+                                            }
+                                        }
+
+                                        if (typeof UI !== 'undefined' && UI.renderTree) {
+                                            setTimeout(() => UI.renderTree(), 10);
+                                        }
+                                        if (typeof Store !== 'undefined' && typeof Store.triggerAutoSave === 'function') {
+                                            Store.triggerAutoSave();
+                                        }
                                     }
                                 } else {
                                     const newNoteId = Store.generateId();
@@ -928,11 +1024,11 @@ const AdvancedAutomations = {
                     }
                 }
 
-                // Inibisce la propagazione ricorsiva se stop_execution è intervenuto, mantenendo oldRowContext
+                // Inibisce la propagazione ricorsiva se stop_execution è intervenuto; riparte dai trigger locali con snapshot pre-regola
                 if (!isTimerEvent && !isOnLoadEvent && !stopAllExecution) {
                     if (rowChanged) {
                         AdvancedAutomations._notifyFired();
-                        await AdvancedAutomations.evaluate(tableId, rowId, false, oldRowContext, crossDbTriggerId, false, null, null, false, recursionDepth + 1, false, executedAutoIds);
+                        await AdvancedAutomations.evaluate(tableId, rowId, false, preEvalRowContext, null, false, null, null, false, recursionDepth + 1, false, executedAutoIds);
                     }
                 }
             }

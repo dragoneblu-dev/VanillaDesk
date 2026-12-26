@@ -357,6 +357,8 @@ adv_data: {
     rows_per_page_200: "200 righe per pagina (Max)"
 },
 adv_auto_core: {
+    err_cond_db_deleted: "Condizione {num}: Database origine eliminato o non selezionato",
+    err_act_db_deleted: "Azione {num}: Database destinazione eliminato o non selezionato",
     toast_executed: "Automazione eseguita",
     err_cond_page_col_deleted: "Condizione {num}: Colonna Pagina eliminata",
     err_cond_prop_deleted: "Condizione {num}: Proprietà della Nota collegata eliminata dal sistema",
@@ -590,6 +592,8 @@ tree: {
     btn_clear_all_search: "Azzera ricerca e filtri"
 },
 trash: {
+    deps_summary_single: "1 oggetto collegato",
+    deps_summary_plural: "{count} oggetti collegati",
     title: "Cestino",
     banner_info: "Le note nel cestino sono invisibili nell'albero principale. Puoi ripristinarle o eliminarle definitivamente.",
     empty_state: "Il cestino è vuoto.",
@@ -2450,6 +2454,8 @@ adv_data: {
     rows_per_page_200: "200 rows per page (Max)"
 },
 adv_auto_core: {
+    err_cond_db_deleted: "Condition {num}: Source database deleted or not selected",
+    err_act_db_deleted: "Action {num}: Target database deleted or not selected",
     toast_executed: "Automation executed",
     err_cond_page_col_deleted: "Condition {num}: Page column deleted",
     err_cond_prop_deleted: "Condition {num}: Linked note property deleted from system",
@@ -2683,6 +2689,8 @@ tree: {
     btn_clear_all_search: "Reset search & filters"
 },
 trash: {
+    deps_summary_single: "1 linked item",
+    deps_summary_plural: "{count} linked items",
     title: "Trash",
     banner_info: "Notes in the trash are hidden from the main tree. You can restore them or permanently delete them.",
     empty_state: "Trash is empty.",
@@ -4541,6 +4549,8 @@ adv_data: {
     rows_per_page_200: "200 filas por página (Máx)"
 },
 adv_auto_core: {
+    err_cond_db_deleted: "Condición {num}: Base de datos de origen eliminada o no seleccionada",
+    err_act_db_deleted: "Acción {num}: Base de datos de destino eliminada o no seleccionada",
     toast_executed: "Automatización ejecutada",
     err_cond_page_col_deleted: "Condición {num}: Columna de página eliminada",
     err_cond_prop_deleted: "Condición {num}: Propiedad de la nota vinculada eliminada del sistema",
@@ -4774,6 +4784,8 @@ tree: {
     btn_clear_all_search: "Restablecer búsqueda y filtros"
 },
 trash: {
+    deps_summary_single: "1 elemento vinculado",
+    deps_summary_plural: "{count} elementos vinculados",
     title: "Papelera",
     banner_info: "Las notas en la papelera están ocultas en el árbol principal. Puedes restaurarlas o eliminarlas definitivamente.",
     empty_state: "La papelera está vacía.",
@@ -6632,6 +6644,8 @@ adv_data: {
     rows_per_page_200: "200 Zeilen pro Seite (Max)"
 },
 adv_auto_core: {
+    err_cond_db_deleted: "Bedingung {num}: Quelldatenbank gelöscht oder nicht ausgewählt",
+    err_act_db_deleted: "Aktion {num}: Zieldatenbank gelöscht oder nicht ausgewählt",
     toast_executed: "Automatisierung ausgeführt",
     err_cond_page_col_deleted: "Bedingung {num}: Seitenspalte gelöscht",
     err_cond_prop_deleted: "Bedingung {num}: Eigenschaft der verknüpften Notiz aus dem System gelöscht",
@@ -6865,6 +6879,8 @@ tree: {
     btn_clear_all_search: "Suche & Filter zurücksetzen"
 },
 trash: {
+    deps_summary_single: "1 verknüpftes Objekt",
+    deps_summary_plural: "{count} verknüpfte Objekte",
     title: "Papierkorb",
     banner_info: "Notizen im Papierkorb sind in der Hauptansicht ausgeblendet. Sie können wiederhergestellt oder endgültig gelöscht werden.",
     empty_state: "Der Papierkorb ist leer.",

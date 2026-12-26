@@ -10,6 +10,9 @@
  * FEAT AUTOINCREMENT: Esclusione delle colonne autoincrement dalle azioni modificabili manualmente.
  * FEAT FORMULA CONDITION PARITY: La condizione SYS_JS_FORMULA adotta il medesimo layout full-width delle Azioni Formula JS
  * con banner informativo AI Prompt e riquadro di anteprima live del risultato.
+ * FIX SYS_PROPERTIES_DB DUPLICATE PROPS: Esclusa l'auto-espansione ridondante delle proprietà (_PROP_)
+ * all'interno di SYS_PROPERTIES_DB, mantenendo Titolo Nota e Corpo Testo e normalizzando eventuali regole preesistenti.
+ * FIX NON-WRITABLE ACTION COLS: Escluse le colonne relation_backlink e button dalle Azioni selezionabili.
  */
 
 Object.assign(AdvancedAutomations, {
@@ -35,8 +38,8 @@ Object.assign(AdvancedAutomations, {
         if (!state || !Array.isArray(state.columns) || state.columns.length === 0) {
             return { colId: 'SYS_ACTION', type: 'show_toast', value: '' };
         }
-        // Cerca la prima colonna scrivibile (escludendo colonne calcolate, timestamp e autoincrement)
-        const writableCol = state.columns.find(c => !['created_time', 'last_edited_time', 'formula', 'rollup', 'autoincrement'].includes(c.type));
+        // Cerca la prima colonna scrivibile (escludendo colonne calcolate, timestamp, autoincrement, backlink e pulsanti)
+        const writableCol = state.columns.find(c => !['created_time', 'last_edited_time', 'formula', 'rollup', 'autoincrement', 'relation_backlink', 'button'].includes(c.type));
         if (!writableCol) {
             return { colId: 'SYS_ACTION', type: 'show_toast', value: '' };
         }
@@ -63,8 +66,9 @@ Object.assign(AdvancedAutomations, {
 
     _renderPanel: (tableId, state) => {
         let listHTML = '';
+        const isEmptyList = state.automations.length === 0;
 
-        if (state.automations.length === 0) {
+        if (isEmptyList) {
             listHTML = `
                 <div style="text-align:center; padding:30px 10px; background: rgba(0,0,0,0.02); border-radius: 8px; border: 1px dashed var(--border-color);">
                     <div style="margin-bottom:10px; color:var(--accent-color);">${Icons.lightning}</div>
@@ -120,14 +124,17 @@ Object.assign(AdvancedAutomations, {
             listHTML += `<div class="drag-item" ondragover="AdvancedAutomations.onDragOver(event)" ondragleave="AdvancedAutomations.onDragLeave(event)" ondrop="AdvancedAutomations.onDrop(event, '${tableId}', ${state.automations.length})" style="height:15px;"></div>`;
         }
 
+        const addBtnClass = isEmptyList ? 'btn btn-primary' : 'btn';
+        const addBtnMargin = isEmptyList ? 'margin-top:12px;' : 'margin-top:4px;';
+
         const bodyHTML = `
-            <div style="margin-bottom:20px;">
-                <p style="font-size:0.85rem; color:var(--text-secondary); line-height:1.5;">
+            <div style="margin-bottom:16px;">
+                <p style="font-size:0.85rem; color:var(--text-secondary); line-height:1.5; margin:0;">
                     ${I18n.t('adv_automations.panel_desc')}
                 </p>
-                <button class="btn btn-primary" style="width:100%; justify-content:center; padding:10px; font-size:0.9rem;" onclick="AdvancedAutomations.createAutomation(event, '${tableId}')"><span style="margin-right:8px; display:flex;">${Icons.lightning}</span> ${I18n.t('adv_automations.new_automation')}</button>
             </div>
             ${listHTML}
+            <button class="${addBtnClass}" style="width:100%; justify-content:center; padding:10px; font-size:0.9rem; ${addBtnMargin}" onclick="AdvancedAutomations.createAutomation(event, '${tableId}')"><span style="margin-right:8px; display:flex;">${Icons.lightning}</span> ${I18n.t('adv_automations.new_automation')}</button>
         `;
 
         UI.openDrawer(I18n.t('adv_automations.drawer_title'), bodyHTML, null);
@@ -291,6 +298,7 @@ Object.assign(AdvancedAutomations, {
         const cols = state.columns;
         const allDBs = AdvancedAutomations._getAllDatabases();
         const propsDb = AppState.databases && AppState.databases['SYS_PROPERTIES_DB'];
+        const isSysDB = tableId === 'SYS_PROPERTIES_DB' || !!(state && (state.isSystemDB || state.title === 'Proprietà e Tag di Pagina'));
         
         const formulaPreviews = [];
 
@@ -303,8 +311,8 @@ Object.assign(AdvancedAutomations, {
                 colOptions += `<option value="${c.id}_TITLE">${Icons.recordPage} ${safeColName}${I18n.t('adv_auto_ui.col_title_suffix')}</option>`;
                 colOptions += `<option value="${c.id}_CONTENT">${Icons.recordPage} ${safeColName}${I18n.t('adv_auto_ui.col_content_suffix')}</option>`;
 
-                // Iniezione di tutte le proprietà/tag da SYS_PROPERTIES_DB
-                if (propsDb && Array.isArray(propsDb.columns)) {
+                // Iniezione di tutte le proprietà/tag da SYS_PROPERTIES_DB (esclusa su SYS_PROPERTIES_DB stesso per evitare duplicati)
+                if (!isSysDB && propsDb && Array.isArray(propsDb.columns)) {
                     propsDb.columns.forEach(pCol => {
                         if (pCol.id === 'sys_c_note') return;
                         colOptions += `<option value="${c.id}_PROP_${pCol.id}">${Icons.tag} ${safeColName} ➔ ${UI.escapeHTML(pCol.name)} (${pCol.type})</option>`;
@@ -325,6 +333,13 @@ Object.assign(AdvancedAutomations, {
         } else {
             auto.triggers.forEach((t, idx) => {
                 const isFirst = idx === 0;
+
+                if (isSysDB && t.colId && t.colId.includes('_PROP_')) {
+                    const propPart = t.colId.split('_PROP_')[1];
+                    if (cols.some(c => c.id === propPart)) {
+                        t.colId = propPart;
+                    }
+                }
                 
                 // Normalizzazione difensiva immediata: se colId è un ID puro di record_note, lo allinea a _TITLE per match con le option
                 if (t.colId && !t.colId.startsWith('SYS_') && !t.colId.includes('_PROP_') && !t.colId.endsWith('_TITLE') && !t.colId.endsWith('_CONTENT')) {
@@ -645,17 +660,17 @@ Object.assign(AdvancedAutomations, {
         
         let colsForActions = ``;
         cols.forEach(c => {
-            // Previene l'assegnazione arbitraria di valori a colonne protette dal motore, calcolate o autoincrement
-            if (['created_time', 'last_edited_time', 'formula', 'rollup', 'autoincrement'].includes(c.type)) return;
+            // Previene l'assegnazione arbitraria di valori a colonne protette dal motore, calcolate, autoincrement, backlink o pulsanti
+            if (['created_time', 'last_edited_time', 'formula', 'rollup', 'autoincrement', 'relation_backlink', 'button'].includes(c.type)) return;
 
             if (c.type === 'record_note') {
                 colsForActions += `<option value="${c.id}">${I18n.t('adv_auto_ui.col_note_title_suffix', { name: c.name })}</option>`;
                 
-                // Iniezione delle proprietà scrivibili della nota da SYS_PROPERTIES_DB
-                if (propsDb && Array.isArray(propsDb.columns)) {
+                // Iniezione delle proprietà scrivibili della nota da SYS_PROPERTIES_DB (esclusa su SYS_PROPERTIES_DB stesso per evitare duplicati)
+                if (!isSysDB && propsDb && Array.isArray(propsDb.columns)) {
                     propsDb.columns.forEach(pCol => {
                         if (pCol.id === 'sys_c_note') return;
-                        if (['created_time', 'last_edited_time', 'formula', 'rollup', 'autoincrement'].includes(pCol.type)) return;
+                        if (['created_time', 'last_edited_time', 'formula', 'rollup', 'autoincrement', 'relation_backlink', 'button'].includes(pCol.type)) return;
                         colsForActions += `<option value="${c.id}_PROP_${pCol.id}">${c.name} ➔ ${UI.escapeHTML(pCol.name)} (${pCol.type})</option>`;
                     });
                 }
@@ -677,6 +692,13 @@ Object.assign(AdvancedAutomations, {
             actionsHTML = `<div style="font-size:0.8rem; color:var(--danger-color); margin:10px 0; text-align:center;">${I18n.t('adv_automations.empty_actions_warning')}</div>`;
         } else {
             auto.actions.forEach((a, idx) => {
+                if (isSysDB && a.colId && a.colId.includes('_PROP_')) {
+                    const propPart = a.colId.split('_PROP_')[1];
+                    if (cols.some(c => c.id === propPart)) {
+                        a.colId = propPart;
+                    }
+                }
+
                 let aColDef = null;
 
                 if (a.colId && a.colId.includes('_PROP_')) {

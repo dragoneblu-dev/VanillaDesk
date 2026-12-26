@@ -136,7 +136,9 @@ Object.assign(ButtonManager, {
             <h4 style="margin: 0; font-size: 0.95rem; color: var(--accent-color); border-bottom: 1px solid var(--border-color); padding-bottom: 5px;">Azioni da Eseguire (Macro)</h4>
         `;
 
-        if (!btnState.actionBlocks || btnState.actionBlocks.length === 0) {
+        const isEmptyActions = !btnState.actionBlocks || btnState.actionBlocks.length === 0;
+
+        if (isEmptyActions) {
             html += `<div style="text-align:center; padding:20px; color:var(--text-secondary); font-style:italic; background:var(--bg-color); border:1px dashed var(--border-color); border-radius:6px;">Nessuna azione configurata. Aggiungine una per iniziare.</div>`;
         } else {
             
@@ -164,8 +166,9 @@ Object.assign(ButtonManager, {
             });
         }
 
+        const addBlockBtnClass = isEmptyActions ? 'btn btn-primary' : 'btn';
         html += `
-            <button class="btn" style="width:100%; justify-content:center; padding:10px; border-style:dashed; margin-top:10px;" onclick="ButtonManager.addActionBlock(event, '${barId}', '${btnId}')">+ Aggiungi Blocco Azione</button>
+            <button class="${addBlockBtnClass}" style="width:100%; justify-content:center; padding:10px; margin-top:10px;" onclick="ButtonManager.addActionBlock(event, '${barId}', '${btnId}')">+ Aggiungi Blocco Azione</button>
         `;
 
         fullArea.innerHTML = html;

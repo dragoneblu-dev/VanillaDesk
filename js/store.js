@@ -19,6 +19,7 @@
  * Ottimizzazione O(1) di hasUnsavedChanges per prevenire blocchi computazionali su collezioni con 1000+ note.
  * Azzeramento completo dello storico multi-nota (Editor.clearAllHistory) al ripristino sessione e al caricamento backup JSON.
  * REFACTOR: La logica specifica per IndexedDB è delegata a js/store-idb.js.
+ * FIX ORPHAN SCAN: scanActiveEntities ignora #noteContent se la nota corrente non è aperta/esistente e scansiona solo activeDbIds invece dell'intero AppState.databases.
  */
 
 const Store = {
@@ -175,9 +176,11 @@ const Store = {
             }
         };
 
-        // 1. Scansiona Editor Visibile e tutte le Note (comprese quelle nel cestino per preservarne gli allegati)
-        const editor = document.getElementById('noteContent');
-        if (editor) extractIds(editor.innerHTML);
+        // 1. Scansiona Editor Visibile (solo se la nota aperta esiste ancora) e tutte le Note (comprese quelle nel cestino per preservarne gli allegati)
+        if (AppState.currentNoteId && Store.getNote(AppState.currentNoteId)) {
+            const editor = document.getElementById('noteContent');
+            if (editor) extractIds(editor.innerHTML);
+        }
         (AppState.notes || []).forEach(note => extractIds(note.content));
 
         // 2. Scansiona Stack di Undo/Redo per preservare asset ripristinabili (escluso durante verifiche orfani esplicite)
@@ -259,8 +262,10 @@ const Store = {
                 }
             }
 
-            // Scansione widget in RAM (celle Database, voci Diario, blocchi Colonne) per allegati multimediali
-            Object.values(AppState.databases).forEach(scanWidgetState);
+            // Scansione solo dei widget ancora attivi (celle Database, voci Diario, blocchi Colonne) per allegati multimediali
+            activeDbIds.forEach(dbId => {
+                if (AppState.databases[dbId]) scanWidgetState(AppState.databases[dbId]);
+            });
         }
 
         return { activeDbIds, activeImageIds, activeAudioIds, validNoteIds };

@@ -14,6 +14,7 @@
  * FEAT LOCAL NOTE SEARCH: Pillola binaria interattiva ("Solo questa nota" ↔ "Tutto il workspace") con ancoraggio verticale della nota/capitolo al cambio ambito, e disattivazione automatica del filtro locale quando si seleziona un filtro proprietà/tag.
  * FIX AUTOCOMPLETE HIDE TIMER: Cancellazione preventiva di _hideTimer in showHistory, show e hide per prevenire chiusure spurie su cambi focus rapidi.
  * Aggiornate le pillole di ambito di ricerca in renderPills() per supportare le variabili dedicate --shell-* della sidebar.
+ * FIX ESCAPING AUTOCOMPLETE & PILLOLE: Escape HTML completo in show(), openPillMenu() e renderPills(), e binding mousedown tramite data-sug-idx in show() senza stringhe JS inline.
  */
 
 const SidebarManager = {
@@ -120,6 +121,10 @@ const SidebarManager = {
     // MOTORE AUTOCOMPLETE E FILTRI A PILLOLA PER LA RICERCA LATERALE
     SearchAutocomplete: {
         _activeHistoryIndex: -1,
+
+        _escapeHtml: (str) => (typeof UI !== 'undefined' && UI.escapeHTML)
+            ? UI.escapeHTML(str)
+            : String(str ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'),
 
         // Porta il focus sull'input di ricerca senza aprire automaticamente lo storico (che resta attivo al click fisico)
         _focusInputWithoutHistory: () => {
@@ -475,31 +480,45 @@ const SidebarManager = {
             popup.dataset.mode = 'tags';
             SidebarManager.SearchAutocomplete._activeHistoryIndex = -1;
 
+            const esc = SidebarManager.SearchAutocomplete._escapeHtml;
             let html = `<div style="font-size:0.7rem; color:var(--text-secondary); padding:4px 8px; font-weight:bold; text-transform:uppercase;">${I18n.t('sidebar_filter.suggestions_title')}</div>`;
             
-            suggestions.forEach((sug) => {
-                const safeDisplayValue = String(sug.displayValue).replace(/"/g, '&quot;').replace(/'/g, "\\'");
-                const safeRealValue = typeof sug.realValue === 'string' ? sug.realValue.replace(/"/g, '&quot;').replace(/'/g, "\\'") : sug.realValue;
-                const safeColName = sug.colName.replace(/'/g, "\\'");
+            suggestions.forEach((sug, idx) => {
+                const safeColNameHtml = esc(sug.colName);
+                const safeDisplayHtml = esc(sug.displayValue);
 
                 if (sug.type === 'column_exists') {
                     html += `
-                        <div class="adv-filter-autocomplete-item" style="display:flex; align-items:center; gap:8px;" onmousedown="event.preventDefault(); SidebarManager.SearchAutocomplete.select('${sug.colId}', '${safeRealValue}', '${safeColName}', '${I18n.t('sidebar_filter.any')}')">
-                            <span style="color:var(--text-primary); font-weight:bold; font-size:0.8rem;">🏷️ ${sug.colName}</span>
-                            <span style="font-size:0.75rem; color:var(--text-secondary); opacity:0.7;">(${sug.displayValue})</span>
+                        <div class="adv-filter-autocomplete-item" data-sug-idx="${idx}" style="display:flex; align-items:center; gap:8px;">
+                            <span style="color:var(--text-primary); font-weight:bold; font-size:0.8rem;">🏷️ ${safeColNameHtml}</span>
+                            <span style="font-size:0.75rem; color:var(--text-secondary); opacity:0.7;">(${safeDisplayHtml})</span>
                         </div>
                     `;
                 } else {
                     html += `
-                        <div class="adv-filter-autocomplete-item" style="display:flex; align-items:center; gap:8px;" onmousedown="event.preventDefault(); SidebarManager.SearchAutocomplete.select('${sug.colId}', '${safeRealValue}', '${safeColName}', '${safeDisplayValue}')">
-                            <span class="adv-select-pill ${sug.colorClass}" style="margin:0; padding:2px 6px;">${String(sug.displayValue).replace(/</g, '&lt;')}</span>
-                            <span style="font-size:0.75rem; color:var(--text-secondary); opacity:0.7;">${I18n.t('sidebar_filter.in_column', { colName: sug.colName })}</span>
+                        <div class="adv-filter-autocomplete-item" data-sug-idx="${idx}" style="display:flex; align-items:center; gap:8px;">
+                            <span class="adv-select-pill ${sug.colorClass}" style="margin:0; padding:2px 6px;">${safeDisplayHtml}</span>
+                            <span style="font-size:0.75rem; color:var(--text-secondary); opacity:0.7;">${I18n.t('sidebar_filter.in_column', { colName: safeColNameHtml })}</span>
                         </div>
                     `;
                 }
             });
 
             popup.innerHTML = html;
+            const anyLabel = I18n.t('sidebar_filter.any');
+            popup.querySelectorAll('[data-sug-idx]').forEach(el => {
+                el.addEventListener('mousedown', (ev) => {
+                    ev.preventDefault();
+                    const sug = suggestions[parseInt(el.getAttribute('data-sug-idx'), 10)];
+                    if (!sug) return;
+                    SidebarManager.SearchAutocomplete.select(
+                        sug.colId,
+                        sug.realValue,
+                        sug.colName,
+                        sug.type === 'column_exists' ? anyLabel : sug.displayValue
+                    );
+                });
+            });
             popup.style.display = 'block';
         },
 
@@ -618,12 +637,13 @@ const SidebarManager = {
             const propsDb = AppState.databases && AppState.databases['SYS_PROPERTIES_DB'];
             const col = propsDb && propsDb.columns ? propsDb.columns.find(c => c.id === filter.colId) : null;
             const colName = col ? col.name : filter.colName;
+            const esc = SidebarManager.SearchAutocomplete._escapeHtml;
 
             const chk = '<span style="color:var(--accent-color); font-weight:bold; margin-left:auto;">✓</span>';
             const menuItems = [
                 {
                     type: 'custom',
-                    html: `<div class="adv-dropdown-title" style="padding:2px 4px 6px 4px; border-bottom:1px solid var(--border-color); margin-bottom:4px;">${I18n.t('sidebar_filter.property_label', { colName })}</div>`
+                    html: `<div class="adv-dropdown-title" style="padding:2px 4px 6px 4px; border-bottom:1px solid var(--border-color); margin-bottom:4px;">${I18n.t('sidebar_filter.property_label', { colName: esc(colName) })}</div>`
                 },
                 {
                     label: I18n.t('sidebar_filter.option_any') + (filter.realValue === '*EXISTS*' ? chk : ''),
@@ -678,7 +698,7 @@ const SidebarManager = {
                         const isSelected = String(filter.realValue) === String(opt);
                         const colorClass = SidebarManager.SearchAutocomplete._getOptionColorClass(propsDb, col, opt);
                         menuItems.push({
-                            label: `<span class="adv-select-pill ${colorClass}" style="margin:0; padding:2px 6px;">${String(opt).replace(/</g, '&lt;')}</span>` + (isSelected ? chk : ''),
+                            label: `<span class="adv-select-pill ${colorClass}" style="margin:0; padding:2px 6px;">${esc(opt)}</span>` + (isSelected ? chk : ''),
                             onClick: () => {
                                 SidebarManager.SearchAutocomplete.updateFilterValue(filterIndex, opt, opt, colorClass);
                             }
@@ -771,7 +791,7 @@ const SidebarManager = {
                     sortedEntries.forEach(([realVal, displayVal]) => {
                         const isSelected = String(filter.realValue) === String(realVal);
                         menuItems.push({
-                            label: `${String(displayVal).replace(/</g, '&lt;')}` + (isSelected ? chk : ''),
+                            label: `${esc(displayVal)}` + (isSelected ? chk : ''),
                             onClick: () => {
                                 SidebarManager.SearchAutocomplete.updateFilterValue(filterIndex, realVal, displayVal, 'default-color');
                             }
@@ -899,19 +919,20 @@ const SidebarManager = {
             }
 
             if (hasPropFilters) {
+                const esc = SidebarManager.SearchAutocomplete._escapeHtml;
                 AppState.activePropertyFilters.forEach((filter, idx) => {
-                    const safeTitle = String(filter.visualText).replace(/"/g, '&quot;');
+                    const safeVisualText = esc(filter.visualText);
                     const anchorId = `active-filter-pill-${idx}`;
 
                     html += `
                         <span id="${anchorId}" class="adv-select-pill ${filter.colorClass || 'default-color'}" 
                               style="display:inline-flex; align-items:center; gap:0; margin:0; padding:1px 2px 1px 6px; user-select:none; border-radius:12px;"
-                              title="${I18n.t('sidebar_filter.active_filter_tooltip', { title: safeTitle })}">
+                              title="${I18n.t('sidebar_filter.active_filter_tooltip', { title: safeVisualText })}">
                             
                             <!-- Corpo cliccabile per aprire le opzioni -->
                             <span class="pill-body" style="cursor:pointer; display:inline-flex; align-items:center; gap:4px; padding:1px 2px;"
                                   onclick="SidebarManager.SearchAutocomplete.openPillMenu(event, ${idx}, '${anchorId}')">
-                                <span>${filter.visualText}</span>
+                                <span>${safeVisualText}</span>
                                 <span style="opacity:0.6; font-size:0.65rem;">▾</span>
                             </span>
 

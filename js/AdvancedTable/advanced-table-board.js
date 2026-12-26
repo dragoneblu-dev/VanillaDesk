@@ -15,6 +15,7 @@
  * nel sottomenu finale "Altre viste..." con scorciatoie azionabili.
  * FEAT TINTED KANBAN COLUMNS: Ereditarietà cromatica tenue su colonne, header e bordi in base al colore dell'opzione Select.
  * FEAT VIEW BUTTON LABEL: Il pulsante Vista mostra il nome del campo di raggruppamento selezionato abbinato all'icona Bacheca.
+ * FIX ADDCARD ASYNC AUTOMATIONS: addCard resa asincrona con await su AdvancedAutomations.evaluate, triggerCrossDB, risoluzione realTableId e aggiornamento viste dipendenti.
  */
 
 const AdvancedBoard = {
@@ -692,10 +693,13 @@ const AdvancedBoard = {
         AdvancedTable.updateData(tableId, rowId, groupColId, newGroupValue);
     },
 
-    addCard: (e, tableId, groupValue) => {
+    addCard: async (e, tableId, groupValue) => {
         e.stopPropagation();
-        let state = AdvancedTable.getState(tableId);
-        const groupColId = state.boardGroupBy;
+        const realTableId = AdvancedTable._resolveSourceId(tableId);
+        let state = AdvancedTable.getState(realTableId);
+        const viewState = AdvancedTable.getState(tableId);
+        if (!state || !viewState) return;
+        const groupColId = viewState.boardGroupBy;
 
         const now = Date.now();
         const newRow = { id: 'r_' + Store.generateId(), createdAt: now, updatedAt: now, cells: {} };
@@ -725,12 +729,16 @@ const AdvancedBoard = {
             AdvancedBoard._columnLimits[colKey] = currentCountInGroup;
         }
 
+        AdvancedTable.setState(realTableId, state);
+
         if (typeof AdvancedAutomations !== 'undefined') {
-            AdvancedAutomations.evaluate(tableId, newRow.id, true);
+            await AdvancedAutomations.evaluate(realTableId, newRow.id, true);
+            await AdvancedAutomations.triggerCrossDB(realTableId);
         }
 
-        AdvancedTable.setState(tableId, state);
-        AdvancedTable.renderTable(tableId);
+        state = AdvancedTable.getState(realTableId);
+        AdvancedTable.setState(realTableId, state);
+        AdvancedTable.updateDependentViews(realTableId);
         Store.triggerAutoSave();
 
         AdvancedTable.openRecordView(tableId, newRow.id);

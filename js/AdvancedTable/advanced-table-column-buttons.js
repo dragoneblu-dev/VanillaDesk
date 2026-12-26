@@ -202,7 +202,7 @@ Object.assign(AdvancedTable, {
             });
         }
 
-        html += `<button class="btn" style="width:100%; justify-content:center; padding:10px; border-style:dashed; margin-top:10px;" onclick="AdvancedTable._addButtonColBlock()">${I18n.t('adv_actions.btn_add_action_block')}</button></div>`;
+        html += `<button class="btn" style="width:100%; justify-content:center; padding:10px; margin-top:10px;" onclick="AdvancedTable._addButtonColBlock()">${I18n.t('adv_actions.btn_add_action_block')}</button></div>`;
 
         const footerHTML = `
             <button class="btn" onclick="UI.closeDrawer()">${I18n.t('common.cancel')}</button>

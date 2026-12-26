@@ -10,6 +10,7 @@
  * CLEAN I18N CALLS: Chiamate dirette a I18n.t() senza controlli ternari o stringhe di fallback duplicate.
  * FIX ESCAPE TITOLO: n.title escapato con UI.escapeHTML() nel rendering della lista cestino.
  * FIX CONTRASTO SVUOTA CESTINO: Utilizzo della classe .btn-danger per testo bianco su sfondo rosso.
+ * FEAT NOTE DEPENDENCIES PREVIEW: Elenco espandibile per ogni nota cestinata con sola icona e nome degli oggetti non referenziati in altre note né da altri widget attivi (viste, pivot, relazioni, macro, automazioni).
  */
 
 Object.assign(UI, {
@@ -24,6 +25,224 @@ Object.assign(UI, {
             if (arrowEl) {
                 arrowEl.style.transform = isHidden ? 'rotate(90deg)' : 'rotate(0deg)';
             }
+        },
+
+        toggleNoteDepsList: (headerEl) => {
+            if (!headerEl) return;
+            const listEl = headerEl.nextElementSibling;
+            const arrowEl = headerEl.querySelector('.trash-deps-toggle-arrow');
+            if (!listEl) return;
+
+            const isHidden = listEl.style.display === 'none';
+            listEl.style.display = isHidden ? 'flex' : 'none';
+            if (arrowEl) {
+                arrowEl.style.transform = isHidden ? 'rotate(90deg)' : 'rotate(0deg)';
+            }
+        },
+
+        _collectNoteDependencies: (rootNote) => {
+            if (!rootNote || !rootNote.id) return [];
+
+            const branchIds = new Set();
+            const subnotes = [];
+            const traverse = (parentId, isRoot) => {
+                if (branchIds.has(parentId)) return;
+                branchIds.add(parentId);
+                if (!isRoot) {
+                    const n = Store.getNote(parentId);
+                    if (n) subnotes.push(n);
+                }
+                AppState.notes.filter(c => c.parentId === parentId).forEach(c => traverse(c.id, false));
+            };
+            traverse(rootNote.id, true);
+
+            const escapeRegExp = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+            const isRefUsedOutsideBranch = (ref) => {
+                for (let i = 0; i < AppState.notes.length; i++) {
+                    const other = AppState.notes[i];
+                    if (!other || branchIds.has(other.id) || !other.content) continue;
+                    if (other.content.includes(ref)) return true;
+                }
+                return false;
+            };
+
+            const isWidgetUsedOutsideBranch = (trueId) => {
+                const idRegex = new RegExp(`\\sid=["']${escapeRegExp(trueId)}["']`);
+                for (let i = 0; i < AppState.notes.length; i++) {
+                    const other = AppState.notes[i];
+                    if (!other || branchIds.has(other.id) || !other.content) continue;
+                    if (other.content.includes(trueId) && idRegex.test(other.content)) return true;
+                }
+                return false;
+            };
+
+            const isDbReferencedExternally = (trueId) => {
+                if (!AppState.databases) return false;
+                for (const [otherId, otherState] of Object.entries(AppState.databases)) {
+                    if (!otherState || otherId === trueId) continue;
+
+                    const refsTarget =
+                        (otherState.sourceTableId && otherState.sourceTableId.split('_cited_')[0] === trueId) ||
+                        (Array.isArray(otherState.columns) && otherState.columns.some(c =>
+                            (c.targetTableId && c.targetTableId.split('_cited_')[0] === trueId) ||
+                            (c.linkedTableId && c.linkedTableId.split('_cited_')[0] === trueId)
+                        )) ||
+                        (Array.isArray(otherState.buttons) && otherState.buttons.some(btn =>
+                            Array.isArray(btn.actionBlocks) && btn.actionBlocks.some(blk =>
+                                (blk.targetDbId && blk.targetDbId !== 'THIS_ROW' && blk.targetDbId.split('_cited_')[0] === trueId) ||
+                                (blk.sourceDbId && blk.sourceDbId.split('_cited_')[0] === trueId)
+                            )
+                        )) ||
+                        (Array.isArray(otherState.automations) && otherState.automations.some(auto =>
+                            Array.isArray(auto.actions) && auto.actions.some(act =>
+                                act.colId === 'SYS_ACTION' && act.type === 'insert_row' && act.value && act.value.split('_cited_')[0] === trueId
+                            )
+                        ));
+
+                    if (refsTarget && isWidgetUsedOutsideBranch(otherId)) return true;
+                }
+                return false;
+            };
+
+            const deps = [];
+            const seenWidgets = new Set();
+            const seenAssets = new Set();
+            const widgetSel = '.adv-widget-shell, .adv-table-wrapper, .adv-journal-wrapper, .code-wrapper, .adv-action-button-wrapper, [data-widget-type]';
+
+            subnotes.forEach(sn => {
+                deps.push({
+                    icon: sn.isRecordNote ? Icons.recordPage : Icons.file,
+                    label: sn.title || I18n.t('editor.untitled'),
+                    tooltip: ''
+                });
+            });
+
+            const extractMediaFromRoot = (rootEl) => {
+                if (!rootEl || !rootEl.querySelectorAll) return;
+                rootEl.querySelectorAll('img[data-image-ref], audio[data-audio-ref]').forEach(mediaEl => {
+                    if (mediaEl.closest && mediaEl.closest('.block-citation')) return;
+                    const isImg = mediaEl.tagName === 'IMG';
+                    const ref = isImg ? mediaEl.getAttribute('data-image-ref') : mediaEl.getAttribute('data-audio-ref');
+                    if (!ref || seenAssets.has(ref)) return;
+                    seenAssets.add(ref);
+                    if (isRefUsedOutsideBranch(ref)) return;
+
+                    let label = ref;
+                    if (isImg) {
+                        const rawAlt = (mediaEl.getAttribute('alt') || '').trim();
+                        const isGenericAlt = !rawAlt || /^image(\.[a-z0-9]+)?$/i.test(rawAlt) || rawAlt === I18n.t('editor_core.image_label');
+                        if (!isGenericAlt) label = rawAlt;
+                    } else {
+                        const audWrap = mediaEl.closest ? mediaEl.closest('.widget-type-audio') : null;
+                        const titleEl = audWrap ? audWrap.querySelector('.adv-table-title') : null;
+                        const trackTitle = titleEl ? titleEl.textContent.trim() : '';
+                        if (trackTitle) label = trackTitle;
+                    }
+
+                    deps.push({
+                        icon: isImg ? Icons.image : Icons.play,
+                        label: label,
+                        tooltip: label !== ref ? ref : ''
+                    });
+                });
+            };
+
+            const allBranchNotes = [rootNote, ...subnotes];
+            allBranchNotes.forEach(bn => {
+                if (!bn || !bn.content) return;
+                const temp = document.createElement('div');
+                temp.innerHTML = bn.content;
+
+                temp.querySelectorAll(widgetSel).forEach(el => {
+                    if (el.closest && el.closest('.block-citation')) return;
+                    if (!el.id || el.id.includes('_cited_')) return;
+
+                    const trueId = el.id.split('_cited_')[0];
+                    if (!trueId || trueId === 'SYS_PROPERTIES_DB' || seenWidgets.has(trueId)) return;
+
+                    let wType = el.getAttribute('data-widget-type') || '';
+                    if (!wType) {
+                        if (el.classList.contains('adv-journal-wrapper') || trueId.includes('adv_journal_')) wType = 'journal';
+                        else if (el.classList.contains('code-wrapper') || trueId.includes('adv_code_')) wType = 'code';
+                        else if (el.classList.contains('adv-action-button-wrapper') || trueId.includes('adv_btnbar_')) wType = 'buttonbar';
+                        else if (el.classList.contains('widget-type-columns') || trueId.includes('adv_cols_')) wType = 'columns';
+                        else if (el.classList.contains('simple-table-wrapper')) wType = 'simple-table';
+                        else if (el.classList.contains('widget-type-audio')) wType = 'audio';
+                        else if (el.classList.contains('widget-type-video')) wType = 'video';
+                        else if (el.classList.contains('block-citation')) wType = 'citation';
+                        else if (el.classList.contains('adv-table-wrapper') || trueId.includes('adv_tbl_')) wType = 'database';
+                    }
+
+                    const state = AppState.databases ? AppState.databases[trueId] : null;
+
+                    if (wType === 'columns') {
+                        seenWidgets.add(trueId);
+                        if (state && Array.isArray(state.contents)) {
+                            const colTemp = document.createElement('div');
+                            state.contents.forEach(cHtml => {
+                                if (cHtml) {
+                                    colTemp.innerHTML = cHtml;
+                                    extractMediaFromRoot(colTemp);
+                                }
+                            });
+                        }
+                        return;
+                    }
+
+                    if (wType === 'simple-table' || wType === 'video' || wType === 'citation' || wType === 'audio') return;
+                    if (!state) return;
+
+                    seenWidgets.add(trueId);
+                    if (isWidgetUsedOutsideBranch(trueId) || isDbReferencedExternally(trueId)) return;
+
+                    if (wType === 'journal') {
+                        deps.push({
+                            icon: Icons.journal,
+                            label: state.title || I18n.t('journal.default_title'),
+                            tooltip: ''
+                        });
+                    } else if (wType === 'code') {
+                        deps.push({
+                            icon: Icons.code,
+                            label: state.title || I18n.t('code_widget.default_title'),
+                            tooltip: ''
+                        });
+                    } else if (wType === 'buttonbar') {
+                        const btnLabels = Array.isArray(state.buttons)
+                            ? state.buttons.map(b => b.label || I18n.t('template_preview.button')).filter(Boolean)
+                            : [];
+                        deps.push({
+                            icon: Icons.lightning,
+                            label: btnLabels.length > 0 ? btnLabels.join(', ') : I18n.t('tree_db.button_bar'),
+                            tooltip: ''
+                        });
+                    } else if (state.isPivot) {
+                        const isChart = !!(state.chartConfig && state.chartConfig.visible);
+                        deps.push({
+                            icon: Icons.tablePivot,
+                            label: state.title || (isChart ? I18n.t('adv_pivot.chart_label') : I18n.t('tree_db.view_pivot')),
+                            tooltip: ''
+                        });
+                    } else if (state.isLinkedView) {
+                        deps.push({
+                            icon: Icons.link,
+                            label: state.title || I18n.t('tree_db.view_fallback'),
+                            tooltip: ''
+                        });
+                    } else {
+                        deps.push({
+                            icon: Icons.tableDatabase,
+                            label: state.title || I18n.t('editor.database'),
+                            tooltip: ''
+                        });
+                    }
+                });
+
+                extractMediaFromRoot(temp);
+            });
+
+            return deps;
         },
 
         open: async () => {
@@ -101,22 +320,69 @@ Object.assign(UI, {
                 deletedNotes.forEach(n => {
                     const dateStr = new Date(n.deletedAt).toLocaleDateString('it-IT') + ' ' + new Date(n.deletedAt).toLocaleTimeString('it-IT', {hour:'2-digit', minute:'2-digit'});
                     const deletedLabel = I18n.t('trash.deleted_at', { date: dateStr });
-                    bodyHTML += `
-                        <div class="ui-list-item">
-                            <div class="ui-list-item-content">
-                                <div class="ui-list-item-title">
-                                    <span style="opacity:0.7; display:inline-flex;">${Icons.file}</span> ${UI.escapeHTML(n.title || I18n.t('editor.untitled'))}
+                    const deps = UI.Trash._collectNoteDependencies(n);
+
+                    if (deps.length > 0) {
+                        const depsSummary = deps.length === 1
+                            ? I18n.t('trash.deps_summary_single')
+                            : I18n.t('trash.deps_summary_plural', { count: deps.length });
+
+                        let depsItemsHTML = '';
+                        deps.forEach(d => {
+                            const titleAttr = d.tooltip ? ` title="${UI.escapeHTML(d.tooltip)}"` : '';
+                            depsItemsHTML += `
+                                <div style="display:flex; align-items:center; gap:6px; padding:4px 6px; border-radius:4px; background:var(--bg-color); border:1px solid var(--border-color); font-size:0.76rem;">
+                                    <span style="color:var(--accent-color); display:inline-flex; flex-shrink:0;">${d.icon}</span>
+                                    <span style="color:var(--text-primary); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"${titleAttr}>${UI.escapeHTML(d.label)}</span>
                                 </div>
-                                <div class="ui-list-item-subtitle">${deletedLabel}</div>
+                            `;
+                        });
+
+                        bodyHTML += `
+                            <div class="ui-list-item" style="flex-direction:column; align-items:stretch; gap:8px;">
+                                <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; width:100%;">
+                                    <div class="ui-list-item-content">
+                                        <div class="ui-list-item-title">
+                                            <span style="opacity:0.7; display:inline-flex;">${Icons.file}</span> ${UI.escapeHTML(n.title || I18n.t('editor.untitled'))}
+                                        </div>
+                                        <div class="ui-list-item-subtitle">${deletedLabel}</div>
+                                    </div>
+                                    <div class="ui-list-item-actions">
+                                        <button class="btn" style="padding:4px 8px; font-size:0.8rem;" onclick="UI.Trash.restore('${n.id}')">
+                                            <span style="margin-right:4px; display:inline-flex; align-items:center;">${Icons.restore}</span> ${I18n.t('trash.restore_btn')}
+                                        </button>
+                                        <button class="adv-icon-btn danger" style="padding:4px 8px; background:rgba(239,68,68,0.1);" onclick="UI.Trash.hardDelete('${n.id}')" data-tooltip="${I18n.t('trash.delete_forever_btn')}">${Icons.close}</button>
+                                    </div>
+                                </div>
+                                <div style="background: var(--accent-soft-bg); border: 1px solid var(--accent-soft-border); border-radius: 6px; overflow: hidden;">
+                                    <div style="padding: 5px 10px; display: flex; align-items: center; gap: 6px; cursor: pointer; user-select: none; font-size: 0.76rem; color: var(--text-secondary);" onclick="UI.Trash.toggleNoteDepsList(this)">
+                                        <span class="trash-deps-toggle-arrow" style="display: inline-flex; color: var(--text-secondary); transition: transform 0.2s ease; flex-shrink: 0;">${Icons.chevronRight}</span>
+                                        <span style="font-weight: 600; color: var(--text-primary);">${depsSummary}</span>
+                                    </div>
+                                    <div class="adv-scroll-container" style="display: none; flex-direction: column; gap: 4px; max-height: 160px; overflow-y: auto; padding: 6px 10px 8px 10px; border-top: 1px dashed var(--accent-soft-border);">
+                                        ${depsItemsHTML}
+                                    </div>
+                                </div>
                             </div>
-                            <div class="ui-list-item-actions">
-                                <button class="btn" style="padding:4px 8px; font-size:0.8rem;" onclick="UI.Trash.restore('${n.id}')">
-                                    <span style="margin-right:4px; display:inline-flex; align-items:center;">${Icons.restore}</span> ${I18n.t('trash.restore_btn')}
-                                </button>
-                                <button class="adv-icon-btn danger" style="padding:4px 8px; background:rgba(239,68,68,0.1);" onclick="UI.Trash.hardDelete('${n.id}')" data-tooltip="${I18n.t('trash.delete_forever_btn')}">${Icons.close}</button>
+                        `;
+                    } else {
+                        bodyHTML += `
+                            <div class="ui-list-item">
+                                <div class="ui-list-item-content">
+                                    <div class="ui-list-item-title">
+                                        <span style="opacity:0.7; display:inline-flex;">${Icons.file}</span> ${UI.escapeHTML(n.title || I18n.t('editor.untitled'))}
+                                    </div>
+                                    <div class="ui-list-item-subtitle">${deletedLabel}</div>
+                                </div>
+                                <div class="ui-list-item-actions">
+                                    <button class="btn" style="padding:4px 8px; font-size:0.8rem;" onclick="UI.Trash.restore('${n.id}')">
+                                        <span style="margin-right:4px; display:inline-flex; align-items:center;">${Icons.restore}</span> ${I18n.t('trash.restore_btn')}
+                                    </button>
+                                    <button class="adv-icon-btn danger" style="padding:4px 8px; background:rgba(239,68,68,0.1);" onclick="UI.Trash.hardDelete('${n.id}')" data-tooltip="${I18n.t('trash.delete_forever_btn')}">${Icons.close}</button>
+                                </div>
                             </div>
-                        </div>
-                    `;
+                        `;
+                    }
                 });
                 bodyHTML += `</div>`;
             }

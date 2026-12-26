@@ -4,6 +4,8 @@
  * Supporto dinamico per offset giorni (+/- giorni) e minuti (+/- minuti) su azioni Oggi e Adesso.
  * FIX TEMA/CONTRASTO: Normalizzato lo sfondo e il colore delle textarea delle formule con 
  * background: var(--bg-color) e color: var(--text-primary) con spellcheck disabilitato.
+ * FIX DATE RANGE OPERATORS: Esclusi gli operatori =, !=, contains e not_contains per colonne date/datetime
+ * con Data di Fine (hasEndDate) per garantire coerenza tra Builder, Validatore ed Esecutore.
  */
 
 Object.assign(LogicEngine, {
@@ -15,7 +17,12 @@ Object.assign(LogicEngine, {
             return `<option value="formula" selected>Valuta Risultato (True/False)</option>`;
         }
 
-        let html = `
+        const isDateRange = colDef && ['date', 'datetime'].includes(colDef.type) && colDef.hasEndDate;
+
+        let html = isDateRange ? `
+            <option value="empty" ${selectedOp === 'empty' ? 'selected' : ''}>È vuoto</option>
+            <option value="not_empty" ${selectedOp === 'not_empty' ? 'selected' : ''}>Non è vuoto</option>
+        ` : `
             <option value="=" ${selectedOp === '=' ? 'selected' : ''}>=</option>
             <option value="!=" ${selectedOp === '!=' ? 'selected' : ''}>Diverso da (!=)</option>
             <option value="contains" ${selectedOp === 'contains' ? 'selected' : ''}>Contiene Testo</option>
