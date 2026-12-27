@@ -29,16 +29,17 @@
     --tooltip-text-secondary: #547a4e;
 
     /* --- PALETTE 10 COLORI (Light Mode - Più Brillanti) --- */
-    --hl-c1: #eeeeee; /* Grigio Default */
-    --hl-c2: #d1d1d1; /* Grigio Scuro */
-    --hl-c3: #e1ad93; /* Marrone / Terracotta */
-    --hl-c4: #fad0aa; /* Arancione */
-    --hl-c5: #ffff83; /* Giallo */
-    --hl-c6: #b1e0c9; /* Verde */
+    /*--hl-c1: #eeeeee; /* Grigio Default */
+    --hl-c1: #d1d1d1; /* Grigio Scuro */
+    --hl-c2: #e1ad93; /* Marrone / Terracotta */
+    --hl-c3: #fbcca3; /* Arancione */
+    --hl-c4: #ffff83; /* Giallo */
+    --hl-c5: #cdf57e; /* Verde oliva */
+    --hl-c6: #93fbc5; /* Verde */
     --hl-c7: #a8d5fa; /* Blu */
     --hl-c8: #d1b4e6; /* Viola */
-    --hl-c9: #f4c2d7; /* Rosa */
-    --hl-c10: #ffb1af; /* Rosso */
+    --hl-c9: #f6afcd; /* Rosa */
+    --hl-c10: #faa4a1; /* Rosso */
 
     /* Colori Testo per le Pillole (Light Mode) */
     --hl-tc-c1: #000000;
@@ -52,12 +53,13 @@
     --hl-tc-c9: #000000;
     --hl-tc-c10: #000000;
 
-    --tx-c1: #32302c; /* Text Default */
-    --tx-c2: #878787;
-    --tx-c3: #b15a35;
-    --tx-c4: #f38202;
-    --tx-c5: #b1b100;
-    --tx-c6: #00b500; /*#09ae40;*/
+    /*--tx-c1: #32302c; /* Text Default */
+    --tx-c1: #878787;
+    --tx-c2: #b15a35;
+    --tx-c3: #f38202;
+    --tx-c4: #bebe00;
+    --tx-c5: #79b500;
+    --tx-c6: #00b54e; /*#09ae40;*/
     --tx-c7: #0f5ddf; /*0f6ddf*/
     --tx-c8: #853bc7;
     --tx-c9: #c52779;
@@ -88,8 +90,8 @@
     --accent-color: #2563eb;
     --accent-hover: #1d4ed8;
     --border-color: #e5e5e5;
-    --item-hover: #f0f0f0;
-    --item-active: #eff6ff;
+    --item-hover: #2563eb10;/*#f0f0f0;*/
+    --item-active: #2563eb15;/*#eff6ff;*/
     --marked-border: #0290e7;
     --code-bg: #f4f4f5;
     --code-text: #1f2937;
@@ -166,8 +168,8 @@
     --accent-color: #82b9fb;
     --accent-hover: #3b82f6;
     --border-color: #374151;
-    --item-hover: #374151;
-    --item-active: #283e5c;
+    --item-hover: #eeeeff10;/*#374151;*/
+    --item-active: #eeeeff15;/*#3d4d6696; /*#283e5c;*/
     --marked-bg: #283e5c;
     --marked-border: #fbed24; /* fbbf24 */
     --danger-color: #ec2f2f;
@@ -180,15 +182,16 @@
     --tooltip-text-secondary: #cbd5e1;
 
     /* --- PALETTE 10 COLORI (Dark Mode) --- */
-    --hl-c1: #101010; /* Grigio Default */
-    --hl-c2: #5a5a5a; /* Grigio Scuro */
-    --hl-c3: #553122; /* Marrone */
-    --hl-c4: #995216; /* Arancione */
-    --hl-c5: #a09800; /* Giallo senape */
-    --hl-c6: #2c6c2c; /* Verde */
+    /*--hl-c1: #101010; /* Grigio Default */
+    --hl-c1: #5a5a5a; /* Grigio Scuro */
+    --hl-c2: #553122; /* Marrone */
+    --hl-c3: #995216; /* Arancione */
+    --hl-c4: #a0a000; /* Giallo senape */
+    --hl-c5: #53790d; /* oliva */
+    --hl-c6: #196c50; /* Verde */
     --hl-c7: #1B3CA0; /* Blu */
-    --hl-c8: #4B1C9D; /* Viola */
-    --hl-c9: #812d61; /* Rosa */
+    --hl-c8: #4d139a; /* Viola */
+    --hl-c9: #841a72; /* Rosa */
     --hl-c10: #800000; /* Rosso */
 
     /* Colori Testo per le Pillole calcolati per Contrasto (Dark Mode) */
@@ -203,13 +206,14 @@
     --hl-tc-c9: #ffffff;
     --hl-tc-c10: #ffffff;
 
-    --tx-c1: #e5e7eb;
-    --tx-c2: #9ca3af;
-    --tx-c3: #d3b4a4;
-    --tx-c4: #ffa344;
-    --tx-c5: #ffff10;
-    --tx-c6: #5cff5c;
-    --tx-c7: #52a9ff;
+    /*--tx-c1: #e5e7eb;*/
+    --tx-c1: #9ca3af;
+    --tx-c2: #d3b4a4;
+    --tx-c3: #ffa344;
+    --tx-c4: #ffff10;
+    --tx-c5: #b3ff5c;
+    --tx-c6: #46ff7e;
+    --tx-c7: #609aff;
     --tx-c8: #d797ff;
     --tx-c9: #ff8ad8;
     --tx-c10: #ff5144;
@@ -245,15 +249,16 @@
     --tooltip-text-secondary: #d2d4b1;
 
     /* Palette tenui stile Notion Dark */
-    --hl-c1: #262626; /* Grigio Default */
-    --hl-c2: #5a5a5a; /* Grigio Scuro */
-    --hl-c3: #553122; /* Marrone */
-    --hl-c4: #995216; /* Arancione */
-    --hl-c5: #9E9E00; /* Giallo */
-    --hl-c6: #196c19; /* Verde */
+    /*--hl-c1: #262626; /* Grigio Default */
+    --hl-c1: #5a5a5a; /* Grigio Scuro */
+    --hl-c2: #553122; /* Marrone */
+    --hl-c3: #995216; /* Arancione */
+    --hl-c4: #a0a000; /* Giallo */
+    --hl-c5: #53790d; /* oliva */
+    --hl-c6: #196c50; /* Verde */
     --hl-c7: #1B3CA0; /* Blu */
-    --hl-c8: #4B1C9D; /* Viola */
-    --hl-c9: #941663; /* Rosa */
+    --hl-c8: #4d139a; /* Viola */
+    --hl-c9: #841a72; /* Rosa */
     --hl-c10: #800000; /* Rosso */
 
     /* Colori Testo per le Pillole calcolati per Contrasto (Dark Mode) */
@@ -268,13 +273,14 @@
     --hl-tc-c9: #ffffff;
     --hl-tc-c10: #ffffff;
 
-    --tx-c1: #000000;
-    --tx-c2: #9ca3af;
-    --tx-c3: #d3b4a4;
-    --tx-c4: #ffa344;
-    --tx-c5: #ffff10;
-    --tx-c6: #5cff5c;
-    --tx-c7: #52a9ff;
+    /*--tx-c1: #000000;*/
+    --tx-c1: #9ca3af;
+    --tx-c2: #d3b4a4;
+    --tx-c3: #ffa344;
+    --tx-c4: #ffff10;
+    --tx-c5: #b3ff5c;
+    --tx-c6: #5cff88;
+    --tx-c7: #529dff;
     --tx-c8: #d797ff;
     --tx-c9: #ff8ad8;
     --tx-c10: #ff5151;
@@ -298,7 +304,7 @@
     --item-hover: #E2E8F0;
     --item-active:#d0f4ee;
     --marked-bg: #FEFCBF;
-    --marked-border: #00ca6c; /*dbbb00;*/
+    --marked-border: #00ca9e; /*dbbb00;*/
     --danger-color: #f75c5c;
     --code-bg: #e2e8f0;
     --code-text: #1a202c;
@@ -307,19 +313,19 @@
     --tooltip-bg: #40908f;
     --tooltip-text: #F8FAF9;
     --tooltip-text-secondary: #9bffdf;
+/*
+    --hl-c1: #eeeeee; /* Grigio Default * /
+    --hl-c2: #d1d1d1; /* Grigio Scuro * /
+    --hl-c3: #e1ad93; /* Marrone / Terracotta * /
+    --hl-c4: #fad0aa; /* Arancione * /
+    --hl-c5: #fdf2b3; /* Giallo * /
+    --hl-c6: #b1e0c9; /* Verde * /
+    --hl-c7: #a8d5fa; /* Blu * /
+    --hl-c8: #d1b4e6; /* Viola * /
+    --hl-c9: #f4c2d7; /* Rosa * /
+    --hl-c10: #ffb1af; /* Rosso * /
 
-    --hl-c1: #eeeeee; /* Grigio Default */
-    --hl-c2: #d1d1d1; /* Grigio Scuro */
-    --hl-c3: #e1ad93; /* Marrone / Terracotta */
-    --hl-c4: #fad0aa; /* Arancione */
-    --hl-c5: #fdf2b3; /* Giallo */
-    --hl-c6: #b1e0c9; /* Verde */
-    --hl-c7: #a8d5fa; /* Blu */
-    --hl-c8: #d1b4e6; /* Viola */
-    --hl-c9: #f4c2d7; /* Rosa */
-    --hl-c10: #ffb1af; /* Rosso */
-
-    --tx-c1: #FFFFFF; /* Text Default */
+    --tx-c1: #FFFFFF; /* Text Default * /
     --tx-c2: #878787;
     --tx-c3: #b15a35;
     --tx-c4: #ff8600;
@@ -328,7 +334,7 @@
     --tx-c7: #0f8ddf;
     --tx-c8: #853bc7;
     --tx-c9: #c52779;
-    --tx-c10: #ce1711;
+    --tx-c10: #ce1711;*/
     
     --col_memBro: #52a9ff;
     

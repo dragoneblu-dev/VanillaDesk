@@ -19,6 +19,7 @@
  * SIMBOLO/UNITÀ NUMERICA: Rendering del simbolo opzionale (%, €, $) subito fuori dall'input numerico.
  * FEAT BUTTON COMMENT: Rendering di data-tooltip sui pulsanti macro di colonna quando configurato.
  * FEAT ADAPTIVE DATE RANGE: Range date/datetime in wrapper .adv-date-range-wrap (1 riga con ➔ se c'è spazio, 2 righe da:/a: se stretto) sia in modifica che in sola lettura.
+ * FEAT CELL OVERFLOW OVERLAY: Le celle di testo troncate usano data-adv-cell-overflow al posto del tooltip globale per mostrare la sovrimpressione in posizione.
  */
 
 Object.assign(AdvancedTable, {
@@ -385,7 +386,7 @@ Object.assign(AdvancedTable, {
                 const estimatedMaxChars = Math.max(20, Math.floor((col.width) / 7)) * clamp;
                 const isTooLong = String(rawVal).length > estimatedMaxChars || hasMultipleLines;
 
-                const tooltipAttr = isTooLong ? `data-tooltip="${safeText.replace(/"/g, '&quot;').replace(/\n/g, '<br>')}"` : '';
+                const tooltipAttr = isTooLong ? `data-adv-cell-overflow="1"` : '';
 
                 // Sui campi calcolati/derivati (rollup, formula, autoincrement) mostriamo SEMPRE E SOLO "Apri Testo Completo", mai "Modifica"
                 const actionButtonHTML = isTooLong ? (

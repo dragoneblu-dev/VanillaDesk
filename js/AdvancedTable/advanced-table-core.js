@@ -17,6 +17,7 @@
  * FEAT SHARED VIEW COLOR & TOOLTIP: Centralizzati i helper condivisi tra Calendario e Timeline
  * (getColorSelectCol, resolveSelectBarColors, buildViewColorTool, openViewColorMenu, setViewColorCol, buildEventTooltipHTML)
  * e persistenza di timelineColorCol in setState.
+ * FEAT CELL OVERFLOW OVERLAY: Sovrimpressione in posizione (#advCellTextOverlayPortal) per testi troncati nelle celle dei database senza toccare .adv-custom-tooltip globale.
  */
 
 const AdvancedTable = {
@@ -28,6 +29,85 @@ const AdvancedTable = {
     panState: null,
     _quickSearchTimer: null,
     _rowIndices: new Map(),
+    _cellOverlayTimer: null,
+    _activeCellOverlayEl: null,
+
+    // =========================================================================
+    // SOVRIMPRESSIONE IN POSIZIONE PER CELLE TESTO TRONCATE (SOLO DATABASE)
+    // =========================================================================
+    _hideCellTextOverlay: () => {
+        clearTimeout(AdvancedTable._cellOverlayTimer);
+        AdvancedTable._cellOverlayTimer = null;
+        AdvancedTable._activeCellOverlayEl = null;
+        const overlay = document.getElementById('advCellTextOverlayPortal');
+        if (overlay) {
+            overlay.style.display = 'none';
+            overlay.textContent = '';
+        }
+    },
+
+    _showCellTextOverlay: (el) => {
+        if (!el || !document.body.contains(el)) return;
+        if (document.activeElement === el) return;
+        if (el.hasAttribute('data-tooltip')) return;
+        if (el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1) return;
+
+        const rect = el.getBoundingClientRect();
+        if (rect.width === 0 || rect.height === 0) return;
+
+        let overlay = document.getElementById('advCellTextOverlayPortal');
+        if (!overlay) {
+            overlay = document.createElement('div');
+            overlay.id = 'advCellTextOverlayPortal';
+            document.body.appendChild(overlay);
+        }
+
+        const cs = getComputedStyle(el);
+        const td = el.closest('td');
+        const tr = el.closest('tr');
+        const isTransparent = (c) => !c || c === 'transparent' || c === 'rgba(0, 0, 0, 0)';
+        const tdBg = td ? getComputedStyle(td).backgroundColor : '';
+        const trBg = tr ? getComputedStyle(tr).backgroundColor : '';
+        const tintBg = !isTransparent(tdBg) ? tdBg : (!isTransparent(trBg) ? trBg : '');
+
+        const padY = 4;
+        const padX = 6;
+        const borderW = 1;
+        const topPos = Math.max(6, rect.top - padY - borderW);
+        const leftPos = Math.max(6, rect.left - padX - borderW);
+        const maxHeight = Math.max(rect.height + (padY + borderW) * 2, window.innerHeight - topPos - 10);
+
+        overlay.textContent = el.textContent || '';
+        overlay.style.cssText = `
+            position: fixed;
+            z-index: 950;
+            pointer-events: none;
+            box-sizing: border-box;
+            top: ${topPos}px;
+            left: ${leftPos}px;
+            width: ${rect.width + (padX + borderW) * 2}px;
+            max-height: ${maxHeight}px;
+            overflow: hidden;
+            padding: ${padY}px ${padX}px;
+            border: ${borderW}px solid var(--accent-color);
+            border-radius: 4px;
+            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22);
+            background-color: var(--bg-color);
+            background-image: ${tintBg ? `linear-gradient(${tintBg}, ${tintBg})` : 'none'};
+            color: ${cs.color};
+            font-family: ${cs.fontFamily};
+            font-size: ${cs.fontSize};
+            font-weight: ${cs.fontWeight};
+            font-style: ${cs.fontStyle};
+            line-height: ${cs.lineHeight};
+            letter-spacing: ${cs.letterSpacing};
+            text-align: ${cs.textAlign};
+            white-space: pre-wrap;
+            word-break: break-word;
+            display: block;
+        `;
+        AdvancedTable._activeCellOverlayEl = el;
+    },
 
     // =========================================================================
     // HELPER CONDIVISI PER VISTE TEMPORALI (CALENDARIO & TIMELINE)
@@ -811,6 +891,33 @@ const AdvancedTable = {
         });
 
         document.addEventListener('mousedown', AdvancedTable.startPan);
+
+        // Sovrimpressione testo troncato nelle celle dei database (senza toccare .adv-custom-tooltip globale)
+        document.addEventListener('mouseover', (e) => {
+            const el = e.target && e.target.closest ? e.target.closest('.adv-table td .adv-cell-text') : null;
+            if (!el || el.hasAttribute('data-tooltip') || document.activeElement === el) return;
+            if (AdvancedTable._activeCellOverlayEl === el) return;
+
+            clearTimeout(AdvancedTable._cellOverlayTimer);
+            AdvancedTable._cellOverlayTimer = setTimeout(() => {
+                AdvancedTable._cellOverlayTimer = null;
+                AdvancedTable._showCellTextOverlay(el);
+            }, 250);
+        });
+
+        document.addEventListener('mouseout', (e) => {
+            const el = e.target && e.target.closest ? e.target.closest('.adv-table td .adv-cell-text') : null;
+            if (!el) return;
+            if (e.relatedTarget && el.contains(e.relatedTarget)) return;
+            AdvancedTable._hideCellTextOverlay();
+        });
+
+        document.addEventListener('mousedown', AdvancedTable._hideCellTextOverlay, true);
+        document.addEventListener('focusin', AdvancedTable._hideCellTextOverlay, true);
+        document.addEventListener('scroll', AdvancedTable._hideCellTextOverlay, true);
+        document.addEventListener('keydown', AdvancedTable._hideCellTextOverlay, true);
+        document.addEventListener('dragstart', AdvancedTable._hideCellTextOverlay, true);
+        window.addEventListener('resize', AdvancedTable._hideCellTextOverlay);
     },
 
     mountAll: (container = document) => {

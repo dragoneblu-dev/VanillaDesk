@@ -100,53 +100,60 @@ describe("AdvancedTable Pivot: Aggregazioni Multi-Group, Somme & Medie (17 Test)
             Assert.strictEqual(rowBug.virtualCells.agg_0, 'Mario, Luigi');
         });
 
-    test("Garbage Collector: preserva i database sorgente nascosti referenziati da viste Pivot", () => {
-            // Riutilizza in modo trasparente l'elemento #noteContent preesistente nel sandbox senza creare collisioni di ID
-            let editor = document.getElementById('noteContent');
-            let createdLocally = false;
-            if (!editor) {
-                editor = document.createElement('div');
-                editor.id = 'noteContent';
-                document.body.appendChild(editor);
-                createdLocally = true;
+test("Garbage Collector: preserva i database sorgente nascosti referenziati da viste Pivot", () => {
+        // Riutilizza in modo trasparente l'elemento #noteContent preesistente nel sandbox senza creare collisioni di ID
+        let editor = document.getElementById('noteContent');
+        let createdLocally = false;
+        if (!editor) {
+            editor = document.createElement('div');
+            editor.id = 'noteContent';
+            document.body.appendChild(editor);
+            createdLocally = true;
+        }
+        const origContent = editor.innerHTML;
+        const origNotes = AppState.notes;
+        const origCurrentNoteId = AppState.currentNoteId;
+
+        const pivotHtml = '<div id="adv_pivot_summary" class="adv-widget-shell widget-type-pivot"></div>';
+        editor.innerHTML = pivotHtml;
+
+        AppState.notes = [{ id: 'note_pivot_host', title: 'Host Pivot', content: pivotHtml }];
+        AppState.currentNoteId = 'note_pivot_host';
+        AppState.databases = {
+            'adv_pivot_summary': {
+                id: 'adv_pivot_summary',
+                isPivot: true,
+                sourceTableId: 'adv_tbl_hidden_source', // Dipendenza transitiva
+                columns: []
+            },
+            'adv_tbl_hidden_source': {
+                id: 'adv_tbl_hidden_source',
+                title: 'Dati Grezzi Origine',
+                columns: [],
+                rows: []
+            },
+            'adv_tbl_zombie': {
+                id: 'adv_tbl_zombie',
+                title: 'Database Realmente Orfano',
+                columns: [],
+                rows: []
             }
-            const origContent = editor.innerHTML;
-            editor.innerHTML = '<div id="adv_pivot_summary" class="adv-widget-shell widget-type-pivot"></div>';
+        };
 
-            AppState.notes = [];
-            AppState.databases = {
-                'adv_pivot_summary': {
-                    id: 'adv_pivot_summary',
-                    isPivot: true,
-                    sourceTableId: 'adv_tbl_hidden_source', // Dipendenza transitiva
-                    columns: []
-                },
-                'adv_tbl_hidden_source': {
-                    id: 'adv_tbl_hidden_source',
-                    title: 'Dati Grezzi Origine',
-                    columns: [],
-                    rows: []
-                },
-                'adv_tbl_zombie': {
-                    id: 'adv_tbl_zombie',
-                    title: 'Database Realmente Orfano',
-                    columns: [],
-                    rows: []
-                }
-            };
+        try {
+            Editor.cleanOrphanedCaches();
 
-            try {
-                Editor.cleanOrphanedCaches();
-
-                Assert.isTrue('adv_pivot_summary' in AppState.databases, "La tabella Pivot visualizzata deve essere preservata");
-                Assert.isTrue('adv_tbl_hidden_source' in AppState.databases, "Il database sorgente della Pivot deve essere preservato per dipendenza transitiva");
-                Assert.isFalse('adv_tbl_zombie' in AppState.databases, "I database realmente orfani devono essere eliminati");
-            } finally {
-                editor.innerHTML = origContent;
-                if (createdLocally) editor.remove();
-            }
-        });
-
+            Assert.isTrue('adv_pivot_summary' in AppState.databases, "La tabella Pivot visualizzata deve essere preservata");
+            Assert.isTrue('adv_tbl_hidden_source' in AppState.databases, "Il database sorgente della Pivot deve essere preservato per dipendenza transitiva");
+            Assert.isFalse('adv_tbl_zombie' in AppState.databases, "I database realmente orfani devono essere eliminati");
+        } finally {
+            editor.innerHTML = origContent;
+            AppState.notes = origNotes;
+            AppState.currentNoteId = origCurrentNoteId;
+            if (createdLocally) editor.remove();
+        }
+    });
+    
     test("Pivot: raggruppamento su colonna con valori vuoti assegna etichetta '(Vuoto)'", () => {
             const srcId = 'db_piv_empty_src';
             AppState.databases[srcId] = {

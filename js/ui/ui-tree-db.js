@@ -257,7 +257,7 @@ Object.assign(UI, {
                         btnContent.className = 'node-content db-view-node';
                         if (AppState.currentNoteId === depId) btnContent.classList.add('active');
 
-                        btnContent.innerHTML = `<div class="toggle-btn" style="width:20px; display:flex; justify-content:center; align-items:center; cursor:default;"><span style="opacity:0.3; font-size:18px;">•</span></div><span class="node-title"><span style="color:var(--shell-bookmark-color, var(--tx-c4));">${Icons.lightning}</span> <span>${I18n.t('tree_db.button_bar')}</span></span>`;
+                        btnContent.innerHTML = `<div class="toggle-btn" style="width:20px; display:flex; justify-content:center; align-items:center; cursor:default;"><span style="opacity:0.3; font-size:18px;">•</span></div><span class="node-title"><span style="color:var(--shell-bookmark-color, var(--tx-c3));">${Icons.lightning}</span> <span>${I18n.t('tree_db.button_bar')}</span></span>`;
                         
                         btnContent.onmouseenter = (e) => UI._showButtonBarTooltip(depId, depState, dbState, e);
                         btnContent.onmouseleave = (e) => {

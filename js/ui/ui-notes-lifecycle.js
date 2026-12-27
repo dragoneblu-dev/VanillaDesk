@@ -817,12 +817,12 @@ Object.assign(UI, {
             } else {
                 if (note.isMarked && hasBookmark) {
                     customIcon = Icons.starFilled;
-                    iconColorStyle = 'color:var(--shell-bookmark-color, var(--tx-c4));'; 
+                    iconColorStyle = 'color:var(--shell-bookmark-color, var(--tx-c5));'; 
                 } else if (note.isMarked) {
                     customIcon = Icons.starFilled;
                     iconColorStyle = 'color:var(--shell-marked-color, var(--marked-border));'; 
                 } else if (hasBookmark) {
-                    iconColorStyle = 'color:var(--shell-bookmark-color, var(--tx-c4));'; 
+                    iconColorStyle = 'color:var(--shell-bookmark-color, var(--tx-c3));'; 
                 }
             }
 

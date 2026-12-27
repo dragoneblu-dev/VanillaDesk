@@ -1054,12 +1054,12 @@ Object.assign(UI, {
         } else if (!isGhost) {
             if (node.isMarked && hasBookmark) {
                 customIcon = Icons.starFilled;
-                iconColorStyle = "color:var(--shell-bookmark-color, var(--tx-c4));"; 
+                iconColorStyle = "color:var(--shell-bookmark-color, var(--tx-c3));"; 
             } else if (node.isMarked) {
                 customIcon = Icons.starFilled;
                 iconColorStyle = "color:var(--shell-marked-color, var(--marked-border));"; 
             } else if (hasBookmark) {
-                iconColorStyle = "color:var(--shell-bookmark-color, var(--tx-c4));"; 
+                iconColorStyle = "color:var(--shell-bookmark-color, var(--tx-c3));"; 
             }
         }
 
@@ -1089,7 +1089,7 @@ Object.assign(UI, {
                     let timeStr = '';
                     if (h > 0) timeStr += `${h}h `;
                     timeStr += `${m}m`;
-                    title.innerHTML += `<span style="margin-left:8px; font-size:0.7rem; color:var(--shell-bookmark-color, var(--tx-c4)); font-family:monospace; background:rgba(255, 134, 0, 0.1); padding:2px 4px; border-radius:4px;" title="${I18n.t('bookmarks.tooltip_expires_in', { time: timeStr })}">⏱️ ${timeStr}</span>`;
+                    title.innerHTML += `<span style="margin-left:8px; font-size:0.7rem; color:var(--shell-bookmark-color, var(--tx-c3)); font-family:monospace; background:rgba(255, 134, 0, 0.1); padding:2px 4px; border-radius:4px;" title="${I18n.t('bookmarks.tooltip_expires_in', { time: timeStr })}">⏱️ ${timeStr}</span>`;
                 } else {
                     title.innerHTML += `<span style="margin-left:8px; font-size:0.7rem; color:var(--shell-danger-color, var(--danger-color)); font-family:monospace; background:rgba(239, 68, 68, 0.1); padding:2px 4px; border-radius:4px;" title="${I18n.t('bookmarks.tooltip_expired')}">⏱️ ${I18n.t('bookmarks.badge_expired')}</span>`;
                 }
@@ -1152,7 +1152,7 @@ Object.assign(UI, {
                         ? `<span class="toc-match-pill" title="${I18n.t('common.occurrences_found', { count: matchCount })}">${matchCount}</span>`
                         : '';
                     const hasChapterBookmark = tocBookmarkIndices.has(hIndex);
-                    const tocIconStyle = hasChapterBookmark ? ' style="color:var(--shell-bookmark-color, var(--tx-c4)); opacity:1; font-weight:bold;"' : '';
+                    const tocIconStyle = hasChapterBookmark ? ' style="color:var(--shell-bookmark-color, var(--tx-c3)); opacity:1; font-weight:bold;"' : '';
 
                     const tocEl = document.createElement('div');
                     tocEl.className = `toc-node ${tocClass}`;
