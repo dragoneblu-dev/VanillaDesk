@@ -13,6 +13,7 @@
  * Svuotamento coerente dello snapshot crash_recovery al termine positivo della scrittura su IndexedDB.
  * CLEAN I18N CALLS: Chiamate dirette a I18n.t() senza controlli ternari o stringhe di fallback duplicate.
  * Azzeramento completo dello storico multi-nota (Editor.clearAllHistory) alla creazione/apertura di un Workspace nel browser.
+ * FIX GC UNDO SAFETY (#9): La GC fisica in saveToIndexedDB passa includeUndoStack = true (come FSAA) per non eliminare asset/DB ancora ripristinabili con Ctrl+Z.
  */
 
 // Costanti di schema centralizzate sull'oggetto Store
@@ -565,9 +566,9 @@ Object.assign(Store, {
                     }
                 }
 
-                // Esecuzione GC fisica su IndexedDB
+                // Esecuzione GC fisica su IndexedDB (preservando riferimenti in Undo/Redo come FSAA)
                 if (Store._needsPhysicalGC) {
-                    const { activeDbIds, activeImageIds, activeAudioIds, validNoteIds } = Store.scanActiveEntities(false);
+                    const { activeDbIds, activeImageIds, activeAudioIds, validNoteIds } = Store.scanActiveEntities(true);
 
                     const noteStore = tx.objectStore(Store.STORE_NOTES);
                     const noteIdx = noteStore.index('by_workspace');

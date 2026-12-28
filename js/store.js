@@ -19,7 +19,7 @@
  * Ottimizzazione O(1) di hasUnsavedChanges per prevenire blocchi computazionali su collezioni con 1000+ note.
  * Azzeramento completo dello storico multi-nota (Editor.clearAllHistory) al ripristino sessione e al caricamento backup JSON.
  * REFACTOR: La logica specifica per IndexedDB è delegata a js/store-idb.js.
- * FIX ORPHAN SCAN: scanActiveEntities ignora #noteContent se la nota corrente non è aperta/esistente e scansiona solo activeDbIds invece dell'intero AppState.databases.
+ * FIX ORPHAN SCAN & DATA SAFETY (#2, #4, #5): scanActiveEntities ignora #noteContent se la nota corrente non esiste e scansiona solo activeDbIds; downloadSnapshot(includeAssets = true) include/esclude gli allegati su IDB e FSAA; loadSnapshot valida/decifra in isolamento con rollback prima di toccare workspaceHandle/Undo/hash e usa markNeedsPhysicalGC per sovrascrittura IDB atomica.
  */
 
 const Store = {
@@ -640,32 +640,54 @@ const Store = {
         }
     },
 
-    downloadSnapshot: async () => {
+    downloadSnapshot: async (includeAssets = true) => {
         let payloadObj = Store.prepareForSave();
 
-        // In modalità IDB, estrae e serializza gli allegati multimediali memorizzati in idb_assets
-        if (AppState.storageMode === 'idb' && AppState.workspaceId && typeof Store.idbListAssets === 'function') {
-            try {
-                const assetsList = await Store.idbListAssets(AppState.workspaceId);
+        if (includeAssets) {
+            const blobToDataUrl = (blob) => new Promise(r => {
+                const reader = new FileReader();
+                reader.onload = () => r(reader.result);
+                reader.onerror = () => r(null);
+                reader.readAsDataURL(blob);
+            });
 
-                if (assetsList.length > 0) {
-                    payloadObj.assets = {};
-                    for (const asset of assetsList) {
-                        if (asset.name && asset.blob) {
-                            const dataUrl = await new Promise(r => {
-                                const reader = new FileReader();
-                                reader.onload = () => r(reader.result);
-                                reader.onerror = () => r(null);
-                                reader.readAsDataURL(asset.blob);
-                            });
-                            if (dataUrl) {
-                                payloadObj.assets[asset.name] = dataUrl;
+            // Estrae e serializza gli allegati multimediali (sia IndexedDB che Cartella PC FSAA)
+            if (AppState.storageMode === 'idb' && AppState.workspaceId && typeof Store.idbListAssets === 'function') {
+                try {
+                    const assetsList = await Store.idbListAssets(AppState.workspaceId);
+
+                    if (assetsList.length > 0) {
+                        payloadObj.assets = {};
+                        for (const asset of assetsList) {
+                            if (asset.name && asset.blob) {
+                                const dataUrl = await blobToDataUrl(asset.blob);
+                                if (dataUrl) {
+                                    payloadObj.assets[asset.name] = dataUrl;
+                                }
                             }
                         }
                     }
+                } catch (assetErr) {
+                    console.warn("[STORE] Errore serializzazione allegati per backup JSON:", assetErr);
                 }
-            } catch (assetErr) {
-                console.warn("[STORE] Errore serializzazione allegati per backup JSON:", assetErr);
+            } else if (AppState.assetsHandle) {
+                try {
+                    payloadObj.assets = {};
+                    for await (const entry of AppState.assetsHandle.values()) {
+                        if (entry.kind === 'file' && (entry.name.startsWith('img_') || entry.name.startsWith('aud_'))) {
+                            const file = await entry.getFile();
+                            const dataUrl = await blobToDataUrl(file);
+                            if (dataUrl) {
+                                payloadObj.assets[entry.name] = dataUrl;
+                            }
+                        }
+                    }
+                    if (Object.keys(payloadObj.assets).length === 0) {
+                        delete payloadObj.assets;
+                    }
+                } catch (assetErr) {
+                    console.warn("[STORE] Errore serializzazione allegati su disco per backup JSON:", assetErr);
+                }
             }
         }
 
@@ -745,6 +767,41 @@ const Store = {
                 }
             }
 
+            // Snapshot dello stato precedente per rollback integrale in caso di JSON invalido o password annullata/errata
+            const prevPassword = AppState.documentPassword;
+            const prevSalt = AppState.vaultSaltHex;
+            const prevWorkspaceId = AppState.workspaceId;
+            const prevNotes = AppState.notes;
+            const prevDatabases = AppState.databases;
+            const prevHomeCitations = AppState.homeCitations;
+            const prevTemplates = AppState.templates;
+            const prevBaseDatabases = Store._baseDatabases;
+            const prevImportedAssets = Store._lastImportedAssets;
+            const prevImageCache = Editor.imageCache;
+            const prevAudioCache = Editor.audioCache;
+
+            Store._baseDatabases = {};
+            Store._lastImportedAssets = null;
+            Editor.imageCache = {};
+            Editor.audioCache = {};
+
+            const success = await Store._decryptAndProcess(text);
+            if (!success) {
+                AppState.documentPassword = prevPassword;
+                AppState.vaultSaltHex = prevSalt;
+                AppState.workspaceId = prevWorkspaceId;
+                AppState.notes = prevNotes;
+                AppState.databases = prevDatabases;
+                AppState.homeCitations = prevHomeCitations;
+                AppState.templates = prevTemplates;
+                Store._baseDatabases = prevBaseDatabases;
+                Store._lastImportedAssets = prevImportedAssets;
+                Editor.imageCache = prevImageCache;
+                Editor.audioCache = prevAudioCache;
+                return;
+            }
+
+            // Validazione/decifratura riuscita: solo ora azzera cronologia, handle e vecchi hash
             if (typeof Editor !== 'undefined' && typeof Editor.clearAllHistory === 'function') {
                 Editor.clearAllHistory();
             } else if (typeof Editor !== 'undefined') {
@@ -758,11 +815,7 @@ const Store = {
             AppState.workspaceHandle = null;
             AppState.assetsHandle = null;
             Store._diskHashes = { notes: {}, databases: {}, index: "" };
-            Store._baseDatabases = {};
             CryptoUtils.clearCache();
-
-            const success = await Store._decryptAndProcess(text);
-            if (!success) return;
 
             const wsName = `${fileName}`;
             if (AppState.storageMode === 'idb') {
@@ -773,11 +826,6 @@ const Store = {
                     AppState.idbWorkspaceId = targetWsId;
                     AppState.fileName = targetWsName;
                     AppState.lastBackupAt = new Date().toISOString();
-
-                    // Pulisce preventivamente i vecchi record in IDB per quel workspaceId prima di scrivere i nuovi dati
-                    if (typeof Store.idbClearWorkspaceData === 'function') {
-                        await Store.idbClearWorkspaceData(targetWsId, false);
-                    }
 
                     // Scrive gli asset importati in idb_assets
                     if (Store._lastImportedAssets && typeof Store.idbSaveAsset === 'function') {
@@ -794,10 +842,11 @@ const Store = {
                         Store._lastImportedAssets = null;
                     }
 
-                    // Diffing override: marca _isDirty = true su tutte le note e DB affinché nulla venga saltato
+                    // Diffing override + GC atomica nella stessa transazione IDB (evita svuotamento preventivo distruttivo)
                     AppState.notes.forEach(n => { n._isDirty = true; });
                     Store.isDirty = true;
                     Store._diskHashes = { notes: {}, databases: {}, index: "" };
+                    Store.markNeedsPhysicalGC();
                     
                     await Store.saveToIndexedDB();
                     localStorage.setItem('vanilladesk_active_idb_ws', targetWsId);

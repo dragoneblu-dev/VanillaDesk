@@ -5,6 +5,7 @@
  * l'attraversamento gerarchico dei discendenti (collectDescendants) e il dispatch
  * verso i motori specializzati (HTML, Markdown, Vault Obsidian e Backup JSON).
  * FEAT UNIFIED JSON BACKUP: Integrazione nativa del Backup Monolitico JSON come quarto formato nel pannello esportazione.
+ * FEAT JSON EXPORT ASSETS TOGGLE: Mostra il checkbox #exportJsonOptions in modalità JSON e passa includeAssets a Store.downloadSnapshot().
  */
 
 const ExportManager = {
@@ -54,6 +55,12 @@ const ExportManager = {
         const mdOptions = document.getElementById('exportMdOptions');
         if (mdOptions) {
             mdOptions.style.display = (formatKey === 'md') ? 'block' : 'none';
+        }
+
+        // Visibilità opzione allegati per backup JSON
+        const jsonOptions = document.getElementById('exportJsonOptions');
+        if (jsonOptions) {
+            jsonOptions.style.display = (formatKey === 'json') ? 'block' : 'none';
         }
 
         // Regola vincolante: per "obsidian" e "json", l'unico ambito valido è "all" (Intero Workspace)
@@ -127,7 +134,9 @@ const ExportManager = {
         ExportManager.closeModal();
 
         if (format === 'json') {
-            Store.downloadSnapshot();
+            const assetsCheckbox = document.getElementById('exportJsonIncludeAssets');
+            const includeAssets = assetsCheckbox ? assetsCheckbox.checked : true;
+            Store.downloadSnapshot(includeAssets);
         } else if (format === 'obsidian') {
             ExportManager.exportObsidianVault();
         } else {

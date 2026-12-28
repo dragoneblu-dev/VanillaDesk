@@ -449,6 +449,7 @@ sidebar_filter: {
     remove_filter_tooltip: "Rimuovi questo filtro"
 },
 export_dialog: {
+    opt_include_assets: "Includi allegati multimediali (cartella assets)",
     fmt_json_title: "Backup JSON",
     fmt_json_desc: "Archivio completo per ripristino",
     scope_json_hint: "Il backup JSON include l'intero workspace per consentirne il ripristino.",
@@ -2546,6 +2547,7 @@ sidebar_filter: {
     remove_filter_tooltip: "Remove this filter"
 },
 export_dialog: {
+    opt_include_assets: "Include media attachments (assets folder)",
     fmt_json_title: "JSON Backup",
     fmt_json_desc: "Full monolithic archive for restoration",
     scope_json_hint: "JSON backup includes the entire workspace for complete restoration.",
@@ -4641,6 +4643,7 @@ sidebar_filter: {
     remove_filter_tooltip: "Eliminar este filtro"
 },
 export_dialog: {
+    opt_include_assets: "Incluir archivos adjuntos multimedia (carpeta assets)",
     fmt_json_title: "Copia JSON",
     fmt_json_desc: "Archivo completo para restauración",
     scope_json_hint: "La copia JSON incluye todo el espacio de trabajo para su restauración integral.",
@@ -6736,6 +6739,7 @@ sidebar_filter: {
     remove_filter_tooltip: "Diesen Filter entfernen"
 },
 export_dialog: {
+    opt_include_assets: "Medienanhänge einschließen (Ordner assets)",
     fmt_json_title: "JSON-Backup",
     fmt_json_desc: "Vollständiges Wiederherstellungsarchiv",
     scope_json_hint: "Das JSON-Backup umfasst den gesamten Workspace für eine vollständige Wiederherstellung.",

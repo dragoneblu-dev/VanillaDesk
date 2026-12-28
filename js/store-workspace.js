@@ -19,6 +19,7 @@
  * ZERO OVERHEAD: Nessun accesso o scrittura su IndexedDB durante il lavoro su Hard Disk.
  * CLEAN I18N CALLS: Chiamate dirette a I18n.t() senza controlli ternari o stringhe di fallback duplicate.
  * Azzeramento completo dello storico multi-nota (Editor.clearAllHistory) al cambio/creazione Workspace su disco e invalidazione su sync multi-scheda (BroadcastChannel).
+ * FIX DATA SAFETY (#1, #3, #6): openWorkspace esegue rollback completo se cartella/password non valide prima di azzerare stato e crash_recovery, e carica anche file notes/*.json assenti da noteOrder; corretto typo data-audio-ref in _processLoadedMonolith.
  */
 
 Object.assign(Store, {
@@ -912,35 +913,66 @@ Object.assign(Store, {
     },
 
     openWorkspace: async () => {
+        let dirHandle = null;
         try {
-            const dirHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
+            dirHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
+        } catch (err) {
+            if (err.name !== 'AbortError') alert(I18n.t('store_workspace.alert_workspace_open_error', { error: err.message }));
+            return;
+        }
 
-            if (typeof Editor !== 'undefined' && typeof Editor.clearAllHistory === 'function') {
-                Editor.clearAllHistory();
-            }
+        // Snapshot completo dello stato precedente per rollback in caso di cartella invalida o password annullata/errata
+        const prevPassword = AppState.documentPassword;
+        const prevSalt = AppState.vaultSaltHex;
+        const prevStorageMode = AppState.storageMode;
+        const prevWorkspaceHandle = AppState.workspaceHandle;
+        const prevAssetsHandle = AppState.assetsHandle;
+        const prevFileName = AppState.fileName;
+        const prevWorkspaceId = AppState.workspaceId;
+        const prevNotes = AppState.notes;
+        const prevDatabases = AppState.databases;
+        const prevTemplates = AppState.templates;
+        const prevHomeCitations = AppState.homeCitations;
+        const prevDiskHashes = Store._diskHashes;
+        const prevBaseDatabases = Store._baseDatabases;
+        const prevNoteOrderCache = AppState._noteOrderCache;
+        const prevImageCache = Editor.imageCache;
+        const prevAudioCache = Editor.audioCache;
 
-            AppState.storageMode = 'fsaa';
-            localStorage.setItem('vanilladesk_storage_mode', 'fsaa');
-            localStorage.removeItem('vanilladesk_active_idb_ws');
+        const rollback = () => {
+            AppState.documentPassword = prevPassword;
+            AppState.vaultSaltHex = prevSalt;
+            AppState.storageMode = prevStorageMode;
+            AppState.workspaceHandle = prevWorkspaceHandle;
+            AppState.assetsHandle = prevAssetsHandle;
+            AppState.fileName = prevFileName;
+            AppState.workspaceId = prevWorkspaceId;
+            AppState.notes = prevNotes;
+            AppState.databases = prevDatabases;
+            AppState.templates = prevTemplates;
+            AppState.homeCitations = prevHomeCitations;
+            Store._diskHashes = prevDiskHashes;
+            Store._baseDatabases = prevBaseDatabases;
+            if (prevNoteOrderCache !== undefined) AppState._noteOrderCache = prevNoteOrderCache;
+            else delete AppState._noteOrderCache;
+            Editor.imageCache = prevImageCache;
+            Editor.audioCache = prevAudioCache;
+            CryptoUtils.clearCache();
+            UI.showStatus(prevWorkspaceHandle || prevStorageMode === 'idb' ? "saved" : "unsaved");
+        };
 
-            AppState.workspaceHandle = dirHandle;
-            AppState.fileName = dirHandle.name;
+        try {
+            UI.showStatus("loading");
 
-            UI.showStatus("loading"); 
-
-            // Mount Cartelle (Senza precaricamento preventivo degli asset in RAM)
-            try { AppState.assetsHandle = await dirHandle.getDirectoryHandle('assets', { create: true }); } catch (e) {}
-            await Store._loadAssetsIntoRAM();
-
-            // Svuota i vecchi Hash per evitare interferenze
+            // Isola il contesto temporaneo senza toccare localStorage, cronologia Undo o crash_recovery
+            AppState.documentPassword = null;
+            AppState.vaultSaltHex = null;
             Store._diskHashes = { notes: {}, databases: {}, index: "" };
             Store._baseDatabases = {};
+            delete AppState._noteOrderCache;
             CryptoUtils.clearCache();
-
-            // All'apertura di un Workspace fisico su disco, rimuove qualsiasi vecchio residuo di crash recovery da IndexedDB
-            if (typeof Store.clearLocalBackup === 'function') {
-                await Store.clearLocalBackup();
-            }
+            Editor.imageCache = {};
+            Editor.audioCache = {};
 
             // Rilevamento Architettura: verifica della retrocompatibilità verso workspace legacy monolitici (data.json)
             let isLegacyMonolith = false;
@@ -951,8 +983,10 @@ Object.assign(Store, {
                 
                 isLegacyMonolith = true;
                 const success = await Store._decryptAndProcess(text);
-                if (!success) return;
-
+                if (!success) {
+                    rollback();
+                    return;
+                }
             } catch (e) {
                 isLegacyMonolith = false;
             }
@@ -962,22 +996,22 @@ Object.assign(Store, {
                     const indexHandle = await dirHandle.getFileHandle('index.json');
                     const idxFile = await indexHandle.getFile();
                     const success = await Store._decryptAndProcessFragment(await idxFile.text(), 'index');
-                    if (!success) return; 
+                    if (!success) {
+                        rollback();
+                        return;
+                    }
 
                     const notesDir = await dirHandle.getDirectoryHandle('notes');
                     AppState.notes = []; 
                     for await (const entry of notesDir.values()) {
                         if (entry.kind === 'file' && entry.name.endsWith('.json')) {
-                            const noteId = entry.name.replace('.json', '');
-                            // Autorità dell'indice: importa solo le note censite in noteOrder
-                            if (AppState._noteOrderCache && Array.isArray(AppState._noteOrderCache)) {
-                                if (!AppState._noteOrderCache.includes(noteId)) {
-                                    continue;
-                                }
-                            }
                             const nHandle = await notesDir.getFileHandle(entry.name);
                             const nFile = await nHandle.getFile();
-                            await Store._decryptAndProcessFragment(await nFile.text(), 'note');
+                            const nOk = await Store._decryptAndProcessFragment(await nFile.text(), 'note');
+                            if (!nOk) {
+                                rollback();
+                                return;
+                            }
                         }
                     }
 
@@ -990,7 +1024,11 @@ Object.assign(Store, {
                             const dFile = await dHandle.getFile();
                             const dText = await dFile.text();
 
-                            await Store._decryptAndProcessFragment(dText, 'database', dbId);
+                            const dOk = await Store._decryptAndProcessFragment(dText, 'database', dbId);
+                            if (!dOk) {
+                                rollback();
+                                return;
+                            }
                         }
                     }
 
@@ -1007,15 +1045,46 @@ Object.assign(Store, {
 
                 } catch (e) {
                     console.error(e);
+                    rollback();
                     if (e.message === "DECRYPT_FAIL") {
                         alert(I18n.t('store_workspace.alert_wrong_password'));
-                        AppState.documentPassword = null;
                     } else {
                         alert(I18n.t('store_workspace.alert_invalid_workspace_folder'));
                     }
                     UI.showStatus("error");
                     return;
                 }
+            }
+
+            // Validazione e decifratura riuscite: commit definitivo del nuovo workspace
+            if (typeof Editor !== 'undefined' && typeof Editor.clearAllHistory === 'function') {
+                Editor.clearAllHistory();
+            }
+
+            // Revoca pulita dei soli blob precedenti (preservando eventuali nuovi asset caricati dal monolite)
+            if (prevImageCache) {
+                Object.values(prevImageCache).forEach(url => {
+                    try { if (url && url.startsWith('blob:')) URL.revokeObjectURL(url); } catch (_) {}
+                });
+            }
+            if (prevAudioCache) {
+                Object.values(prevAudioCache).forEach(url => {
+                    try { if (url && url.startsWith('blob:')) URL.revokeObjectURL(url); } catch (_) {}
+                });
+            }
+
+            AppState.storageMode = 'fsaa';
+            localStorage.setItem('vanilladesk_storage_mode', 'fsaa');
+            localStorage.removeItem('vanilladesk_active_idb_ws');
+
+            AppState.workspaceHandle = dirHandle;
+            AppState.fileName = dirHandle.name;
+            AppState.assetsHandle = null;
+            try { AppState.assetsHandle = await dirHandle.getDirectoryHandle('assets', { create: true }); } catch (e) {}
+
+            // All'apertura confermata di un Workspace fisico su disco, rimuove eventuali vecchi residui di crash recovery da IndexedDB
+            if (typeof Store.clearLocalBackup === 'function') {
+                await Store.clearLocalBackup();
             }
 
             if (typeof AdvancedTable !== 'undefined') AdvancedTable.ensureSystemPropertiesDB();
@@ -1037,6 +1106,7 @@ Object.assign(Store, {
             }
 
         } catch (err) {
+            rollback();
             if (err.name !== 'AbortError') alert(I18n.t('store_workspace.alert_workspace_open_error', { error: err.message }));
         }
     },
@@ -1344,7 +1414,7 @@ Object.assign(Store, {
                 while ((match = audRegex.exec(contentHTML)) !== null) {
                     const filename = match[1];
                     if (Editor.audioCache[filename]) {
-                        contentHTML = contentHTML.replace(new RegExp(`src=["'][^"']*["']\\s*data-audio-ref=["']${filename}["']`, 'g'), `src="${Editor.audioCache[filename]}" data-image-ref="${filename}"`);
+                        contentHTML = contentHTML.replace(new RegExp(`src=["'][^"']*["']\\s*data-audio-ref=["']${filename}["']`, 'g'), `src="${Editor.audioCache[filename]}" data-audio-ref="${filename}"`);
                     }
                 }
                 note.content = contentHTML;

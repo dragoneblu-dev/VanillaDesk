@@ -11,6 +11,7 @@
  * FIX ESCAPE TITOLO: n.title escapato con UI.escapeHTML() nel rendering della lista cestino.
  * FIX CONTRASTO SVUOTA CESTINO: Utilizzo della classe .btn-danger per testo bianco su sfondo rosso.
  * FEAT NOTE DEPENDENCIES PREVIEW: Elenco espandibile per ogni nota cestinata con sola icona e nome degli oggetti non referenziati in altre note né da altri widget attivi (viste, pivot, relazioni, macro, automazioni).
+ * FIX DATA SAFETY (#8, #9): restore ricollega automaticamente la record_note alla cella del database se ancora vuota; empty delega la pulizia allegati alla GC unificata per preservare l'Undo Stack.
  */
 
 Object.assign(UI, {
@@ -422,6 +423,24 @@ Object.assign(UI, {
                 note.parentId = null;
             }
 
+            if (note.isRecordNote && note.linkedTableId && note.linkedRowId && typeof AdvancedTable !== 'undefined') {
+                const realTableId = AdvancedTable._resolveSourceId(note.linkedTableId);
+                const dbState = AdvancedTable.getState(realTableId);
+                if (dbState && Array.isArray(dbState.rows) && Array.isArray(dbState.columns)) {
+                    const row = dbState.rows.find(r => r && r.id === note.linkedRowId);
+                    if (row && row.cells) {
+                        const targetCol = (note.linkedColId && dbState.columns.find(c => c.id === note.linkedColId && c.type === 'record_note'))
+                            || dbState.columns.find(c => c.type === 'record_note' && !row.cells[c.id]);
+                        if (targetCol && (!row.cells[targetCol.id] || row.cells[targetCol.id] === note.id)) {
+                            row.cells[targetCol.id] = note.id;
+                            AdvancedTable.setState(realTableId, dbState);
+                            AdvancedTable.updateDependentViews(realTableId);
+                        }
+                    }
+                }
+                delete note.linkedColId;
+            }
+
             if (typeof Store !== 'undefined') Store.triggerAutoSave();
             if (typeof UI !== 'undefined' && UI.renderTree) UI.renderTree();
             UI.Trash.open();
@@ -524,12 +543,7 @@ Object.assign(UI, {
                 Editor.cleanOrphanedCaches();
             }
 
-            // 5. Eliminazione fisica contestuale di tutti gli allegati orfani su disco o in idb_assets
-            if (typeof Store !== 'undefined' && typeof Store.deleteOrphanedAssets === 'function') {
-                await Store.deleteOrphanedAssets();
-            }
-
-            // 6. Esecuzione coordinata della rimozione fisica dei file su disco o in IndexedDB
+            // 5. Esecuzione coordinata della rimozione fisica (note, DB e allegati orfani) preservando l'Undo Stack
             if (typeof Store !== 'undefined') {
                 Store.markNeedsPhysicalGC();
                 

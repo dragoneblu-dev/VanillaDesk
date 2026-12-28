@@ -22,6 +22,7 @@
  * FIX SEARCH SCOPE PILL SYNC: Aggiornamento delle pillole di ambito ricerca (renderPills) in selectNote() al cambio nota.
  * Aggiornamento colori inline dell'icona nodo in updateCurrentNote() tramite variabili --shell-*, mantenendo opacità piena sulle icone con colore caratteristico, ed escape HTML di note.title.
  * FIX SCROLL RESTORE ASYNC IMAGES & HISTORY PRIORITY: Riallineamento di _lastScroll su requestAnimationFrame e su evento load delle immagini, con priorità al ripristino della posizione salvata durante la navigazione sullo storico anche in presenza di una ricerca o filtro segnalibri attivo.
+ * FIX RECORD NOTE RESTORE (#8): deleteNote memorizza note.linkedColId prima di svuotare row.cells[c.id] per consentire il ricollegamento automatico al ripristino dal Cestino.
  */
 
 Object.assign(UI, {
@@ -817,7 +818,7 @@ Object.assign(UI, {
             } else {
                 if (note.isMarked && hasBookmark) {
                     customIcon = Icons.starFilled;
-                    iconColorStyle = 'color:var(--shell-bookmark-color, var(--tx-c5));'; 
+                    iconColorStyle = 'color:var(--shell-bookmark-color, var(--tx-c3));'; 
                 } else if (note.isMarked) {
                     customIcon = Icons.starFilled;
                     iconColorStyle = 'color:var(--shell-marked-color, var(--marked-border));'; 
@@ -965,7 +966,10 @@ Object.assign(UI, {
                 const row = dbState.rows.find(r => r.id === note.linkedRowId);
                 if (row) {
                     dbState.columns.filter(c => c.type === 'record_note').forEach(c => {
-                        if (row.cells[c.id] === note.id) row.cells[c.id] = '';
+                        if (row.cells[c.id] === note.id) {
+                            note.linkedColId = c.id;
+                            row.cells[c.id] = '';
+                        }
                     });
                     AdvancedTable.setState(note.linkedTableId, dbState);
                 }

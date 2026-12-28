@@ -5,6 +5,7 @@
  * unificando tutti i flussi di output dell'applicazione in un'unica interfaccia coerente.
  * CLEAN STYLE RIDONDANTE: Eliminati display: flex e flex-direction ridondanti già inclusi nella classe .link-modal.
  * CLEAN I18N CALLS: Chiamate dirette a I18n.t() senza controlli ternari o stringhe di fallback duplicate.
+ * FEAT JSON EXPORT ASSETS TOGGLE: Aggiunto checkbox opzionale (#exportJsonIncludeAssets) per includere o escludere la cartella assets dal backup JSON.
  */
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -90,6 +91,14 @@ document.addEventListener('DOMContentLoaded', () => {
                     <label style="display:flex; align-items:center; gap:8px; font-size:0.85rem; cursor:pointer; color:var(--text-primary);">
                         <input type="checkbox" id="exportMdIncludeImages" checked style="cursor:pointer; transform:scale(1.15);">
                         <span>${I18n.t('export_dialog.opt_include_images')}</span>
+                    </label>
+                </div>
+
+                <!-- OPZIONE CONTESTUALE: ALLEGATI (ASSETS) PER BACKUP JSON -->
+                <div id="exportJsonOptions" style="display:none; background:rgba(0,0,0,0.02); padding:10px 14px; border-radius:6px; border:1px dashed var(--border-color);">
+                    <label style="display:flex; align-items:center; gap:8px; font-size:0.85rem; cursor:pointer; color:var(--text-primary);">
+                        <input type="checkbox" id="exportJsonIncludeAssets" checked style="cursor:pointer; transform:scale(1.15);">
+                        <span>${I18n.t('export_dialog.opt_include_assets')}</span>
                     </label>
                 </div>
             </div>
