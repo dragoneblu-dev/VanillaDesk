@@ -11,7 +11,9 @@
  * (singolo pre.code-content, .col-box/.adv-columns-continuous, .simple-table-wrapper o testo libero),
  * smart word-boundary Unicode (solo su soli caratteri di parola), tracking _lastAddedMark per wrap-around stabile,
  * protezione beforeinput su master (con controllo offset sicuro sia su TextNode sia su Element), contatore live
- * (#adv-multicursor-badge), calcolo offset prima della rimozione di \u200B e re-highlight differito su CodeManager.
+ * (#adv-multicursor-badge), supporto a Invio sincronizzato su tutte le occorrenze (handleMultiCursorEnter +
+ * _normalizeRangeIntoMaster per cursore sul bordo esterno di master + _syncClonesFromMaster con preservazione di <br>),
+ * pulizia selettiva di \u200B e re-highlight differito su CodeManager.
  */
 
 Object.assign(Editor, {
@@ -25,6 +27,105 @@ Object.assign(Editor, {
     _multiCursorTotalMatches: 0,
 
     _isWordChar: (ch) => !!ch && /[a-zA-Z0-9À-ÿ_]/.test(ch),
+
+    _escapeForClone: (str) => str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'),
+
+    _syncClonesFromMaster: (master) => {
+        if (!master) return;
+        const raw = typeof Editor._getRawText === 'function'
+            ? Editor._getRawText(master)
+            : (master.textContent || '');
+        const cleanText = raw.replace(/\u200B/g, '');
+        const hasNewline = cleanText.includes('\n');
+        const htmlVal = hasNewline ? Editor._escapeForClone(cleanText).replace(/\n/g, '<br>') : null;
+
+        document.querySelectorAll('.adv-multi-cursor:not(.master)').forEach(el => {
+            if (hasNewline) {
+                if (el.innerHTML !== htmlVal) el.innerHTML = htmlVal;
+            } else {
+                if (el.textContent !== cleanText) el.textContent = cleanText;
+            }
+        });
+    },
+
+    _normalizeRangeIntoMaster: (master, sel) => {
+        if (!master || !sel || !sel.rangeCount) return null;
+        if (master.contains(sel.anchorNode) && master.contains(sel.focusNode)) {
+            return sel.getRangeAt(0);
+        }
+        if (!sel.isCollapsed) return null;
+
+        const node = sel.anchorNode;
+        const off = sel.anchorOffset;
+        const parent = master.parentNode;
+
+        // Cursore collassato sul bordo sinistro esterno di master (es. dopo ArrowLeft davanti alla prima lettera)
+        const isAtBefore =
+            (node === master.previousSibling && node.nodeType === 3 && off === node.nodeValue.length) ||
+            (node === parent && parent.childNodes[off] === master);
+
+        if (isAtBefore) {
+            const r = document.createRange();
+            r.setStart(master, 0);
+            r.collapse(true);
+            sel.removeAllRanges();
+            sel.addRange(r);
+            return r;
+        }
+
+        // Cursore collassato sul bordo destro esterno di master (es. dopo ArrowRight)
+        const isAtAfter =
+            (node === master.nextSibling && node.nodeType === 3 && off === 0) ||
+            (node === parent && off > 0 && parent.childNodes[off - 1] === master);
+
+        if (isAtAfter) {
+            const r = document.createRange();
+            r.selectNodeContents(master);
+            r.collapse(false);
+            sel.removeAllRanges();
+            sel.addRange(r);
+            return r;
+        }
+
+        return null;
+    },
+
+    handleMultiCursorEnter: (e) => {
+        const master = document.querySelector('.adv-multi-cursor.master');
+        const sel = window.getSelection();
+        const range = Editor._normalizeRangeIntoMaster(master, sel);
+        if (!master || !sel || !range) {
+            Editor.clearMultiCursor();
+            return;
+        }
+
+        e.preventDefault();
+        e.stopPropagation();
+
+        if (!range.collapsed) {
+            range.deleteContents();
+        }
+
+        const br = document.createElement('br');
+        range.insertNode(br);
+
+        // Garantisce un nodo testo dopo <br> se siamo a fine master per posizionare il cursore sulla nuova riga
+        let nextNode = br.nextSibling;
+        if (!nextNode || nextNode.nodeType !== 3) {
+            const zws = document.createTextNode('\u200B');
+            master.insertBefore(zws, nextNode);
+            nextNode = zws;
+        }
+
+        const newRange = document.createRange();
+        const targetOffset = nextNode.nodeValue.startsWith('\u200B') ? 1 : 0;
+        newRange.setStart(nextNode, Math.min(targetOffset, nextNode.nodeValue.length));
+        newRange.collapse(true);
+        sel.removeAllRanges();
+        sel.addRange(newRange);
+
+        Editor._syncClonesFromMaster(master);
+    },
 
     _findTermInText: (text, term, fromIndex = 0, wordBoundary = false) => {
         if (!text || !term) return -1;
@@ -180,12 +281,8 @@ Object.assign(Editor, {
                 return;
             }
 
-            // Sincronizzazione visiva Live per i cloni (rimuovendo eventuale cuscinetto \u200B)
-            const rawMaster = master.textContent || '';
-            const newText = rawMaster.replace(/\u200B/g, '');
-            document.querySelectorAll('.adv-multi-cursor:not(.master)').forEach(el => {
-                if (el.textContent !== newText) el.textContent = newText;
-            });
+            // Sincronizzazione visiva Live per i cloni (preservando eventuali <br> e rimuovendo \u200B)
+            Editor._syncClonesFromMaster(master);
         });
 
         Editor._multiCursorObserver.observe(editorEl, { childList: true, characterData: true, subtree: true });
@@ -201,10 +298,11 @@ Object.assign(Editor, {
 
             const curText = master.textContent || '';
             const cleanText = curText.replace(/\u200B/g, '');
+            const hasBr = !!master.querySelector('br');
 
             if (e.inputType === 'insertText' && typeof e.data === 'string') {
                 const isFullSelected = !sel.isCollapsed && sel.toString().replace(/\u200B/g, '') === cleanText && cleanText.length > 0;
-                if (isFullSelected || curText === '\u200B') {
+                if (isFullSelected || (!hasBr && curText === '\u200B')) {
                     e.preventDefault();
                     master.textContent = e.data;
                     Editor._placeCaretInMaster(master, true);
@@ -217,11 +315,11 @@ Object.assign(Editor, {
                     : (sel.anchorNode.nodeType === 3 ? (sel.anchorNode.nodeValue || '').length : sel.anchorNode.childNodes.length);
                 const caretAtEdge = sel.isCollapsed && (isBackward ? sel.anchorOffset === 0 : sel.anchorOffset >= nodeLen);
 
-                if (curText === '\u200B' || caretAtEdge) {
+                if (!hasBr && (curText === '\u200B' || caretAtEdge)) {
                     e.preventDefault();
                     return;
                 }
-                if (isFullSelected || cleanText.length <= 1) {
+                if (!hasBr && (isFullSelected || cleanText.length <= 1)) {
                     e.preventDefault();
                     master.textContent = '\u200B';
                     Editor._placeCaretInMaster(master, true);
@@ -415,32 +513,41 @@ Object.assign(Editor, {
         let absCaretOffset = null;
 
         if (master) {
-            const masterRaw = master.textContent || '';
-            const masterHasZws = masterRaw.includes('\u200B');
+            const zwsNodes = [];
+            const tw = document.createTreeWalker(master, NodeFilter.SHOW_TEXT, null, false);
+            let tn;
+            while ((tn = tw.nextNode())) {
+                if (tn.nodeValue && tn.nodeValue.includes('\u200B')) zwsNodes.push(tn);
+            }
 
-            // Calcola gli offset PRIMA di rimuovere eventuale \u200B dal DOM per non invalidare la Selection
+            let zwsBeforeCaret = 0;
+            if (zwsNodes.length > 0 && sel && sel.rangeCount > 0 && master.contains(sel.anchorNode)) {
+                for (const zn of zwsNodes) {
+                    if (zn === sel.anchorNode) {
+                        zwsBeforeCaret += (zn.nodeValue.slice(0, sel.anchorOffset).split('\u200B').length - 1);
+                        break;
+                    } else if (zn.compareDocumentPosition(sel.anchorNode) & Node.DOCUMENT_POSITION_FOLLOWING) {
+                        zwsBeforeCaret += (zn.nodeValue.split('\u200B').length - 1);
+                    }
+                }
+            }
+
+            // Calcola gli offset PRIMA di rimuovere eventuali \u200B dal DOM per non invalidare la Selection
             if (codePreToRehighlight && document.body.contains(codePreToRehighlight) && typeof Editor._getCodeOffset === 'function') {
                 if (sel && sel.rangeCount > 0 && codePreToRehighlight.contains(sel.anchorNode)) {
-                    codeCaretPos = Editor._getCodeOffset(codePreToRehighlight, sel.anchorNode, sel.anchorOffset);
-                    if (masterHasZws && master.contains(sel.anchorNode)) {
-                        const zwsBefore = masterRaw.slice(0, sel.anchorOffset).split('\u200B').length - 1;
-                        codeCaretPos = Math.max(0, codeCaretPos - zwsBefore);
-                    }
+                    codeCaretPos = Math.max(0, Editor._getCodeOffset(codePreToRehighlight, sel.anchorNode, sel.anchorOffset) - zwsBeforeCaret);
                 }
             } else if (sel && sel.rangeCount > 0 && master.contains(sel.anchorNode)) {
                 blockHost = master.closest('p, div, li, h1, h2, h3, h4, h5, h6, td, th, .col-box, .adv-columns-continuous') || editor;
                 if (typeof Editor._getAbsoluteCaretPosition === 'function') {
-                    absCaretOffset = Editor._getAbsoluteCaretPosition(blockHost, true);
-                    if (masterHasZws) {
-                        const zwsBefore = masterRaw.slice(0, sel.anchorOffset).split('\u200B').length - 1;
-                        absCaretOffset = Math.max(0, absCaretOffset - zwsBefore);
-                    }
+                    absCaretOffset = Math.max(0, Editor._getAbsoluteCaretPosition(blockHost, true) - zwsBeforeCaret);
                 }
             }
 
-            if (masterHasZws) {
-                master.textContent = masterRaw.replace(/\u200B/g, '');
-            }
+            // Rimuove gli \u200B solo dai TextNode senza distruggere eventuali <br>
+            zwsNodes.forEach(n => {
+                n.nodeValue = n.nodeValue.replace(/\u200B/g, '');
+            });
         }
 
         if (cursors.length > 0) {

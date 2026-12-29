@@ -11,7 +11,7 @@
  * CONTEXT HEADER & BANNER: Intestazione drawer arricchita con il Titolo del Database di appartenenza
  * e banner informativo esplicito quando si visualizza un record collegato proveniente da un'altra tabella.
  * RECORD BUTTON MACRO: Rendering nativo del pulsante interattivo eseguibile per colonne di tipo 'button'.
- * COLUMN COMMENT ICON: Visualizzazione dell'icona info con tooltip esplicativo se la colonna possiede un commento.
+ * COLUMN COMMENT ICON: Visualizzazione dell'icona info con tooltip esplicativo del solo commento (senza ripetere il nome del campo).
  * isReadOnlyForced scatta unicamente se si consulta un record esterno da altra tabella;
  * il footer delle azioni relazionali (Scollega Record) rimane sempre accessibile in Edit Mode.
  * DEFAULT COLOR: Allineamento colore pulsanti macro su #2563eb per coerenza con la palette selezionabile.
@@ -591,8 +591,7 @@ Object.assign(AdvancedTable, {
             let commentIcon = '';
             if (col.comment) {
                 const safeComment = col.comment.replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '<br>');
-                const safeColName = String(col.name || '').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-                const tooltipHTML = `<b>${safeColName}</b><br><span style='color:var(--tooltip-text-secondary);'>${safeComment}</span>`;
+                const tooltipHTML = `<span style='color:var(--tooltip-text-secondary);'>${safeComment}</span>`;
                 commentIcon = `<span style="opacity:0.5; margin-left:4px; display:inline-flex; align-items:center; cursor:help; vertical-align:middle;" data-tooltip="${tooltipHTML}" title="" onclick="event.stopPropagation();">${Icons.info}</span>`;
             }
 

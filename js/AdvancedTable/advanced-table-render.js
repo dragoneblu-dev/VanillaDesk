@@ -5,7 +5,7 @@
  * Propagazione del blocco della modalità modifica (isEdit = false) per le citazioni.
  * Rimozione logiche duplicate di sortRows e filterRows con delega ad advanced-table-data.js.
  * Supporto per Opacità Dinamica (CSS color-mix) via Javascript o Valore Fisso.
- * Unificate le informazioni di Commento e Filtro Attivo nell'unico tooltip di colonna (TH) per evitare conflitti di hover.
+ * Unificate le informazioni di Commento e Filtro Attivo nell'unico tooltip di colonna (TH) senza ripetere il nome del campo.
  * Icona e layout per colonna 'note_link'.
  * Routing automatico verso AdvancedTree.render quando viewType === 'tree'.
  * Ripristinata integralmente la funzione attachCellEvents e il mouseover globale.
@@ -470,18 +470,18 @@ Object.assign(AdvancedTable, {
 
             const safeColName = String(col.name || I18n.t('editor.untitled')).replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
             
-            let tooltipHTML = `<div style='margin-bottom:4px; font-size:1.1em;'><b>${safeColName}</b></div>`;
+            let tooltipHTML = '';
             let hasTooltipInfo = false;
 
             if (col.comment) {
                 const safeComment = col.comment.replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '<br>');
-                tooltipHTML += `<div style='color:var(--tooltip-text-secondary); margin-bottom:4px;'>${safeComment}</div>`;
+                tooltipHTML += `<div style='color:var(--tooltip-text-secondary); margin-bottom:${isFiltered ? '4px' : '0'};'>${safeComment}</div>`;
                 hasTooltipInfo = true;
             }
 
             if (isFiltered) {
                 const safeFilterTerm = state.filters[col.id].replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-                tooltipHTML += `<div style='color:var(--accent-color); border-top:1px solid rgba(150,150,150,0.2); padding-top:4px;'><b>${I18n.t('adv_render.active_filter_label')}</b> ${safeFilterTerm}</div>`;
+                tooltipHTML += `<div style='color:var(--accent-color);${col.comment ? ' border-top:1px solid rgba(150,150,150,0.2); padding-top:4px;' : ''}'><b>${I18n.t('adv_render.active_filter_label')}</b> ${safeFilterTerm}</div>`;
                 hasTooltipInfo = true;
             }
 

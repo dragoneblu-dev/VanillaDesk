@@ -7,7 +7,7 @@
  * Supporto all'ordinamento rapido su th con ondblclick per tabelle pivot.
  * Preservazione dell'altezza reale del contenitore grafico durante il re-render (a parità di larghezza) con ripristino a defaultMinH prima della nuova misurazione.
  * Motore dedicato buildTimeSeriesChartData per grafici temporali continui con granularità, finestre e limite di sicurezza.
- * FIX TOOLTIP CONTRAST: Utilizzo di var(--tooltip-text-secondary) nel tooltip di colonna Pivot.
+ * FIX TOOLTIP CONTRAST: Utilizzo di var(--tooltip-text-secondary) nel tooltip del solo commento di colonna Pivot (rimosso nome campo ridondante).
  * FIX TIME SERIES DECOUPLING: Disaccoppiato fillTimeGaps da granularità e finestra temporale (con supporto a 15d e 160d) e valorizzazione monthLabel anche senza gap filling.
  * PERF PIVOT PAGINATION: Introdotta paginazione nativa (10/25/50/100/200 righe per pagina) sulla vista Tabella Pivot
  * per prevenire il blocco del DOM su raggruppamenti ad alta cardinalità, lasciando intatti Grafici e CSV.
@@ -896,7 +896,7 @@ const AdvancedPivot = {
                     const srcCol = sourceState.columns.find(c => c.id === col.sourceColId);
                     if (srcCol && srcCol.comment) {
                         const safeComment = srcCol.comment.replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '<br>');
-                        tooltipAttr = `data-tooltip="<b>${srcCol.name}</b><br><span style='color:var(--tooltip-text-secondary);'>${safeComment}</span>"`;
+                        tooltipAttr = `data-tooltip="<span style='color:var(--tooltip-text-secondary);'>${safeComment}</span>"`;
                         commentIcon = `<span style="opacity:0.5; margin-left:4px; display:inline-flex; align-items:center;">${Icons.info}</span>`;
                     }
                 }

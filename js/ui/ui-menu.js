@@ -15,11 +15,29 @@
  * se lo spazio in basso è insufficiente, il sottomenu risale verso l'alto per mostrarsi integralmente nello schermo.
  * FEAT POINT ANCHORING: Supporto al posizionamento diretto su coordinate mouse { x, y } per menu contestuali.
  * FEAT HOVER CALLBACKS: Supporto alle proprietà opzionali onHover / onLeave sulle voci di menu, pulizia dell'anteprima cronologia in closeAll e chiusura automatica di tutti i menu contestuali su resize della finestra.
+ * FIX TOGGLE CLOSE: Tracciamento di _activeAnchorEl / _toggledOffAnchor con consumeToggleClose() per chiudere il menu ripremendo lo stesso pulsante di apertura.
  */
 
 Object.assign(UI, {
     Menu: {
         _preventClose: false,
+        _activeAnchorEl: null,
+        _toggledOffAnchor: null,
+        _toggledOffTimer: null,
+
+        consumeToggleClose: (anchorId) => {
+            if (!UI.Menu._toggledOffAnchor) return false;
+            const isPoint = anchorId && typeof anchorId === 'object' && typeof anchorId.x === 'number' && typeof anchorId.y === 'number';
+            if (isPoint) return false;
+            const anchor = typeof anchorId === 'string' ? document.getElementById(anchorId) : anchorId;
+            if (anchor && anchor === UI.Menu._toggledOffAnchor) {
+                UI.Menu._toggledOffAnchor = null;
+                clearTimeout(UI.Menu._toggledOffTimer);
+                UI.Menu._toggledOffTimer = null;
+                return true;
+            }
+            return false;
+        },
 
         closeAll: (force = false) => {
             if (UI.Menu._preventClose && !force) return;
@@ -40,6 +58,8 @@ Object.assign(UI, {
             document.querySelectorAll('.adv-dropdown, .adv-filter-autocomplete:not(#sidebar-filter-autocomplete-portal), .adv-submenu-portal').forEach(el => {
                 el.remove();
             });
+
+            UI.Menu._activeAnchorEl = null;
         },
 
         positionAt: (dropdown, anchorId) => {
@@ -52,6 +72,7 @@ Object.assign(UI, {
                     : (typeof anchorId === 'string' ? document.getElementById(anchorId) : anchorId));
 
             if (!isPoint && !anchor) return;
+            UI.Menu._activeAnchorEl = isPoint ? null : anchor;
             const rect = isPoint
                 ? { left: anchorId.x, right: anchorId.x, top: anchorId.y, bottom: anchorId.y }
                 : anchor.getBoundingClientRect();
@@ -124,6 +145,7 @@ Object.assign(UI, {
         },
 
         buildContextMenu: (anchorId, items) => {
+            if (UI.Menu.consumeToggleClose(anchorId)) return;
             UI.Menu.closeAll(true);
             const isPoint = anchorId && typeof anchorId === 'object' && typeof anchorId.x === 'number' && typeof anchorId.y === 'number';
             const anchor = isPoint ? null : (typeof anchorId === 'string' ? document.getElementById(anchorId) : anchorId);

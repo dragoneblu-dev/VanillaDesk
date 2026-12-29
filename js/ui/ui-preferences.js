@@ -18,6 +18,7 @@
  * Chiusura immediata del tooltip custom all'avvio di qualsiasi operazione di drag & drop (dragstart).
  * Sincronizzazione evidenziazioni e contatore ricerca al cambio modalità Modifica/Lettura in toggleEditMode.
  * Aggiunta del tema "Arancio & Bianco" (orange) nel menu Tema Colori e supporto a --shell-bg nello swatch a 4 spicchi.
+ * FIX TOGGLE CLOSE MENU: Nel listener click in capture phase registra UI.Menu._toggledOffAnchor prima di closeAll(false) se il click colpisce il pulsante che ha aperto il menu corrente.
  */
 
 Object.assign(UI, {
@@ -644,7 +645,15 @@ Object.assign(UI, {
             }
 
             if (!e.target.closest('.color-picker-group') && !e.target.closest('.adv-dropdown') && !e.target.closest('.list-options-dropdown') && !e.target.closest('#navHistoryPreviewBox')) {
-                if (typeof UI.Menu !== 'undefined') UI.Menu.closeAll(false);
+                if (typeof UI.Menu !== 'undefined') {
+                    const activeAnchor = UI.Menu._activeAnchorEl;
+                    if (activeAnchor && activeAnchor.contains && activeAnchor.contains(e.target)) {
+                        UI.Menu._toggledOffAnchor = activeAnchor;
+                        clearTimeout(UI.Menu._toggledOffTimer);
+                        UI.Menu._toggledOffTimer = setTimeout(() => { UI.Menu._toggledOffAnchor = null; }, 0);
+                    }
+                    UI.Menu.closeAll(false);
+                }
             }
         }, true);
 

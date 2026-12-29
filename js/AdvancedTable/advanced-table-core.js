@@ -989,16 +989,13 @@ const AdvancedTable = {
             showQuickSearch: false,
             autoIncrementCounter: 1,
             columns:[
-                { id: 'c_1', name: I18n.t('adv_core.default_col_name'), type: 'text', width: 200, hidden: false, comment: defaultNameComment },
-                { id: 'c_2', name: I18n.t('adv_core.sys_c_tags_name'), type: 'multi-select', width: 180, hidden: false },
-                { id: 'c_3', name: I18n.t('adv_col_menu.type_last_edited_time'), type: 'last_edited_time', width: 150, hidden: false }
+                { id: 'c_1', name: I18n.t('adv_core.default_col_name'), type: 'text', width: 200, hidden: false, comment: defaultNameComment }
             ],
             rows:[
-                { id: 'r_1', createdAt: now, updatedAt: now, cells: { c_1: I18n.t('adv_core.default_item_1'), c_2: [], c_3: '' } },
-                { id: 'r_2', createdAt: now, updatedAt: now, cells: { c_1: '', c_2:[], c_3: '' } }
+                { id: 'r_1', createdAt: now, updatedAt: now, cells: { c_1: I18n.t('adv_core.default_item_1') } }
             ],
-            selectOptions: { c_2:[] },
-            selectColors: { c_2: {} },
+            selectOptions: {},
+            selectColors: {},
             sorts: [],
             filters: {},
             selectedRows:[]

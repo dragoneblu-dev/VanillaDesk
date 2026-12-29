@@ -18,6 +18,7 @@
  * PERF AUTOCOMPLETE LIMIT & INCREMENTAL FILTER: Limitato il rendering DOM della tendina a 200 elementi con
  * voce cliccabile "Mostra altri {batch} di {remaining}" per caricare i successivi a blocchi, scrematura incrementale in memoria
  * sull'elenco completo non troncato e ordinamento accelerato tramite Intl.Collator.
+ * FIX TOGGLE CLOSE: Chiusura pulita dei menu Filtra e Viste Salvate al secondo click sullo stesso pulsante tramite UI.Menu.consumeToggleClose.
  */
 
 Object.assign(AdvancedTable, {
@@ -180,6 +181,10 @@ Object.assign(AdvancedTable, {
     openFilterMenu: (e, tableId) => {
         if (e) e.stopPropagation();
 
+        if (e && typeof UI !== 'undefined' && UI.Menu && typeof UI.Menu.consumeToggleClose === 'function' && UI.Menu.consumeToggleClose(`adv-filter-btn-${tableId}`)) {
+            return;
+        }
+
         const existing = document.querySelector('.adv-dropdown.filter-menu');
         UI.Menu.closeAll(true);
         if (existing && e) return;
@@ -261,6 +266,10 @@ Object.assign(AdvancedTable, {
     // MENU 2: GESTIONE SALVATAGGI (Viste Salvate)
     openSavedFiltersMenu: (e, tableId) => {
         if (e) e.stopPropagation();
+
+        if (e && typeof UI !== 'undefined' && UI.Menu && typeof UI.Menu.consumeToggleClose === 'function' && UI.Menu.consumeToggleClose(`adv-saved-filters-btn-${tableId}`)) {
+            return;
+        }
 
         const existing = document.querySelector('.adv-dropdown.saved-filters-menu');
         UI.Menu.closeAll(true);
