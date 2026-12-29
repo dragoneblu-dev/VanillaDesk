@@ -9,6 +9,7 @@
  * il linguaggio identificato viene consolidato in modo definitivo (manualLanguage = true).
  * La selezione esplicita di un linguaggio da menu (incluso Testo Semplice) blocca l'auto-rilevatore.
  * Barra azioni fluttuante sticky (Copia e Riduci a blocco fuori schermo) con riallineamento automatico dello scroll alla compressione.
+ * FIX MULTI-CURSORE: Sospende highlightBlock() mentre Editor.multiSelectActive è attivo per non distruggere i marker.
  */
 
 const CodeManager = {
@@ -337,6 +338,9 @@ const CodeManager = {
 
                 clearTimeout(CodeManager._typingTimer);
                 CodeManager._typingTimer = setTimeout(() => {
+                    if (typeof Editor !== 'undefined' && Editor.multiSelectActive) {
+                        return;
+                    }
                     if (AppState.isEditMode && document.body.contains(e.target)) {
                         const sel = window.getSelection();
                         const activeRange = (sel && sel.rangeCount > 0) ? sel.getRangeAt(0) : null;
@@ -794,6 +798,9 @@ const CodeManager = {
     },
 
     highlightBlock: (preElement, force = false, overrideText = null) => {
+        if (!force && typeof Editor !== 'undefined' && Editor.multiSelectActive && preElement && preElement.querySelector && preElement.querySelector('.adv-multi-cursor')) {
+            return;
+        }
         let text = '';
         
         // 1. Estrazione del testo con parità matematica (TreeWalker)

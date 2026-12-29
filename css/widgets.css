@@ -259,7 +259,7 @@ blockquote.block-citation:not(.adv-widget-shell) .citation-body { padding: 15px;
 
 /* --- SEGNALIBRI (BOOKMARKS) --- */
 .adv-bookmark-marker { position: relative; display: inline-flex; cursor: pointer; vertical-align: middle; margin: 0 4px; }
-.adv-bookmark-marker .bookmark-icon { color: var(--tx-c4); display: inline-flex; align-items: center; justify-content: center; }
+.adv-bookmark-marker .bookmark-icon { color: var(--tx-c3); display: inline-flex; align-items: center; justify-content: center; }
 
 /* --- SNIPPET COPIABILE (INLINE) --- */
 .adv-copy-snippet {

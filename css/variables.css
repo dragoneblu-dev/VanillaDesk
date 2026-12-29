@@ -172,7 +172,7 @@
     --item-active: #eeeeff15;/*#3d4d6696; /*#283e5c;*/
     --marked-bg: #283e5c;
     --marked-border: #fbed24; /* fbbf24 */
-    --danger-color: #ec2f2f;
+    --danger-color: #ff3232;
     --code-bg: #222222;
     --code-text: #d4d4d4;
     --block-citations-bg: #0066ff12;
@@ -239,7 +239,7 @@
     --item-active: rgba(255, 255, 255, 0.11);
     --marked-bg: rgba(35, 131, 226, 0.15);
     --marked-border: #cbf53f;
-    --danger-color: #ff2f2f;
+    --danger-color: #ff3232;
     --code-bg: #252525;
     --code-text: #d4d4d4;
     --block-citations-bg: #747a3912;

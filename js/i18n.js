@@ -1031,7 +1031,7 @@ toolbar: {
     page_properties: "Proprietà / Tag Pagina",
     page_info: "Informazioni e Collegamenti Nota",
     toggle_sidebar: "Mostra/Nascondi Struttura documento\n\nCtrl+F: Permette l'apertura automatica del pannello, pronto per una ricerca",
-    toggle_minimap: "Toggle Minimap",
+    toggle_minimap: "Toggle Minimap (Alt+M)",
     main_menu: "Menu Principale",
     search_prev: "Precedente (Invio)",
     search_next: "Successivo (Shift+Invio)",
@@ -1383,6 +1383,8 @@ table_csv: {
     default_column_name: "Colonna {index}"
 }, 
 link_manager: {
+    error_file_too_large_5mb: "File troppo grande per l'anteprima interna (limite massimo: 5 MB).",
+    alert_widget_in_columns_barrier: "Sposta il cursore fuori dalle colonne o dalla tabella semplice prima di inserire un video.",
     media_preserved_placeholder: "[Contenuto multimediale preservato]",
     edit_video_link: "Modifica Link Video...",
     drawer_edit_youtube: "Modifica Video YouTube",
@@ -1806,6 +1808,9 @@ columns_widget: {
     mode_independent: "Moduli Indipendenti"
 },
 bookmarks: {
+    open_note_action: "Apri \"{title}\"",
+    timer_expired_background: "Timer segnalibro scaduto in un'altra nota.{actionHtml}",
+    timer_expired_current: "Timer segnalibro scaduto in questa pagina.",
     menu_go_to_bookmark: "Vai al segnalibro corrente",
     modal_replace_title: "Segnalibro con appunto esistente",
     modal_replace_desc: "Questa pagina contiene già un segnalibro con il seguente appunto:",
@@ -1831,6 +1836,7 @@ bookmarks: {
     confirm_delete_commented: "Questo segnalibro contiene un appunto o commento. Sei sicuro di volerlo eliminare?"
 },
 inline_notes: {
+    drawer_hint: "Questo appunto comparirà al passaggio del mouse sull'icona e nella sezione Note a Piè di Pagina.",
     footnotes_title: "Note a Piè di Pagina",
     drawer_title: "💬 Modifica Appunto Nascosto",
     btn_save: "Salva Appunto"
@@ -3129,7 +3135,7 @@ toolbar: {
     page_properties: "Page Properties / Tags",
     page_info: "Note Info & Links",
     toggle_sidebar: "Show/Hide Document Structure\n\nCtrl+F: Automatically opens the panel, ready for searching",
-    toggle_minimap: "Toggle Minimap",
+    toggle_minimap: "Toggle Minimap (Alt+M)",
     main_menu: "Main Menu",
     search_prev: "Previous (Enter)",
     search_next: "Next (Shift+Enter)",
@@ -3481,6 +3487,8 @@ table_csv: {
     default_column_name: "Column {index}"
 },
 link_manager: {
+    error_file_too_large_5mb: "File too large for internal preview (maximum limit: 5 MB).",
+    alert_widget_in_columns_barrier: "Move the cursor outside columns or simple tables before inserting a video.",
     media_preserved_placeholder: "[Media content preserved]",
     edit_video_link: "Edit Video Link...",
     drawer_edit_youtube: "Edit YouTube Video",
@@ -3903,6 +3911,9 @@ columns_widget: {
     mode_independent: "Independent Modules"
 },
 bookmarks: {
+    open_note_action: "Open \"{title}\"",
+    timer_expired_background: "Bookmark timer expired in another note.{actionHtml}",
+    timer_expired_current: "Bookmark timer expired on this page.",
     menu_go_to_bookmark: "Go to current bookmark",
     modal_replace_title: "Existing Bookmark Note",
     modal_replace_desc: "This page already contains a bookmark with the following note:",
@@ -3928,6 +3939,7 @@ bookmarks: {
     confirm_delete_commented: "This bookmark contains a note. Are you sure you want to delete it?"
 },
 inline_notes: {
+    drawer_hint: "This note will appear when hovering over the icon and in the Footnotes section.",
     footnotes_title: "Footnotes",
     drawer_title: "💬 Edit Inline Footnote",
     btn_save: "Save Footnote"
@@ -5225,7 +5237,7 @@ toolbar: {
     page_properties: "Propiedades / Etiquetas de Página",
     page_info: "Información y Enlaces de Nota",
     toggle_sidebar: "Mostrar/Ocultar Estructura del documento\n\nCtrl+F: Abre automáticamente el panel, listo para buscar",
-    toggle_minimap: "Alternar Minimapa",
+    toggle_minimap: "Alternar Minimapa (Alt+M)",
     main_menu: "Menú Principal",
     search_prev: "Anterior (Intro)",
     search_next: "Siguiente (Shift+Intro)",
@@ -5577,6 +5589,8 @@ table_csv: {
     default_column_name: "Columna {index}"
 },
 link_manager: {
+    error_file_too_large_5mb: "El archivo es demasiado grande para la vista previa interna (límite máximo: 5 MB).",
+    alert_widget_in_columns_barrier: "Mueve el cursor fuera de las columnas o de la tabla simple antes de insertar un vídeo.",
     media_preserved_placeholder: "[Contenido multimedia preservado]",
     edit_video_link: "Editar enlace de vídeo...",
     drawer_edit_youtube: "Editar vídeo de YouTube",
@@ -6000,6 +6014,9 @@ columns_widget: {
     mode_independent: "Módulos Independientes"
 },
 bookmarks: {
+    open_note_action: "Abrir \"{title}\"",
+    timer_expired_background: "El temporizador del marcador ha caducado en otra nota.{actionHtml}",
+    timer_expired_current: "El temporizador del marcador ha caducado en esta página.",
     menu_go_to_bookmark: "Ir al marcador actual",
     modal_replace_title: "Marcador con nota existente",
     modal_replace_desc: "Esta página ya contiene un marcador con la siguiente nota:",
@@ -6025,6 +6042,7 @@ bookmarks: {
     confirm_delete_commented: "Este marcador contiene una nota o comentario. ¿Estás seguro de que deseas eliminarlo?"
 },
 inline_notes: {
+    drawer_hint: "Esta nota aparecerá al pasar el ratón sobre el icono y en la sección Notas al pie.",
     footnotes_title: "Notas al pie",
     drawer_title: "💬 Modificar Nota al Pie Oculta",
     btn_save: "Guardar Nota"
@@ -7321,7 +7339,7 @@ toolbar: {
     page_properties: "Seiteneigenschaften / Tags",
     page_info: "Notiz-Info & Verknüpfungen",
     toggle_sidebar: "Dokumentstruktur anzeigen/ausblenden\n\nStrg+F: Öffnet automatisch das Suchfeld",
-    toggle_minimap: "Minimap umschalten",
+    toggle_minimap: "Minimap umschalten (Alt+M)",
     main_menu: "Hauptmenü",
     search_prev: "Vorherige (Eingabe)",
     search_next: "Nächste (Umschalt+Eingabe)",
@@ -7673,6 +7691,8 @@ table_csv: {
     default_column_name: "Spalte {index}"
 },
 link_manager: {
+    error_file_too_large_5mb: "Datei zu groß für die interne Vorschau (maximales Limit: 5 MB).",
+    alert_widget_in_columns_barrier: "Bewege den Cursor vor dem Einfügen eines Videos aus den Spalten oder der einfachen Tabelle heraus.",
     media_preserved_placeholder: "[Medieninhalt beibehalten]",
     edit_video_link: "Videolink bearbeiten...",
     drawer_edit_youtube: "YouTube-Video bearbeiten",
@@ -8094,6 +8114,9 @@ columns_widget: {
     mode_independent: "Unabhängige Module"
 },
 bookmarks: {
+    open_note_action: "\"{title}\" öffnen",
+    timer_expired_background: "Lesezeichen-Timer in einer anderen Notiz abgelaufen.{actionHtml}",
+    timer_expired_current: "Lesezeichen-Timer auf dieser Seite abgelaufen.",
     menu_go_to_bookmark: "Zum aktuellen Lesezeichen",
     modal_replace_title: "Lesezeichen mit Notiz vorhanden",
     modal_replace_desc: "Diese Seite enthält bereits ein Lesezeichen mit folgender Notiz:",
@@ -8119,6 +8142,7 @@ bookmarks: {
     confirm_delete_commented: "Dieses Lesezeichen enthält eine Notiz oder einen Kommentar. Möchten Sie es wirklich löschen?"
 },
 inline_notes: {
+    drawer_hint: "Diese Notiz erscheint beim Überfahren des Symbols und im Abschnitt Fußnoten.",
     footnotes_title: "Fußnoten",
     drawer_title: "💬 Versteckte Fußnote bearbeiten",
     btn_save: "Fußnote speichern"
