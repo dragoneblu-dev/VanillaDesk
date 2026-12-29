@@ -1354,7 +1354,7 @@ Object.assign(UI, {
         UI.scrollToHeader(anchorText);
     },
 
-    scrollToHeader: (anchorText, behavior = 'smooth') => {
+    scrollToHeader: (anchorText, behavior = 'instant') => {
         const editor = document.getElementById('noteContent');
         if (!editor) return;
         const cleanTarget = (anchorText || '')
