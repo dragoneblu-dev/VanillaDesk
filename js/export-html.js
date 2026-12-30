@@ -4,7 +4,8 @@
  * - Inietta il template CSS stampabile ad alta fedeltà (Palette Light, layout A4/margini, formattazioni).
  * - Crea l'Indice dinamico (TOC) con ancore interne ipertestuali.
  * - Esegue l'idratazione ricorsiva delle citazioni (_hydrateCitationsForExport) con protezione anti-loop.
- * - Sostituisce i riferimenti agli asset multimediali con percorsi relativi conformi ('assets/').
+ * - Risolve gli asset multimediali via cache/on-demand (blob: nella finestra di stampa stessa origin) con fallback su download .html se i popup sono bloccati.
+ * - Escape HTML coerente su titoli, TOC, nomi colonna, etichette bottoni, pillole e valori testuali (A13).
  * - Converte i widget complessi (Database, Tabelle Pivot, Diari, Codice, Bottoni Macro) in markup tabellare statico pulito.
  * CLEAN I18N CALLS: Chiamate dirette a I18n.t() senza controlli ternari o stringhe di fallback duplicate.
  */
@@ -45,14 +46,32 @@ Object.assign(ExportManager, {
         });
     },
 
-    generateHTMLDocument: (title, flatList) => {
+    generateHTMLDocument: async (title, flatList) => {
+        // Apertura sincrona prima di eventuali await per evitare il blocco popup del browser
         const printWindow = window.open('', '_blank');
+        const esc = (str) => (typeof UI !== 'undefined' && typeof UI.escapeHTML === 'function')
+            ? UI.escapeHTML(str)
+            : String(str ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+        const safeDocTitle = esc(title);
+
+        const resolveAssetForPrint = async (ref, type) => {
+            if (!ref) return null;
+            if (typeof Editor !== 'undefined') {
+                if (type === 'img' && Editor.imageCache && Editor.imageCache[ref]) return Editor.imageCache[ref];
+                if (type === 'aud' && Editor.audioCache && Editor.audioCache[ref]) return Editor.audioCache[ref];
+                if (typeof Editor.loadAssetOnDemand === 'function') {
+                    return await Editor.loadAssetOnDemand(ref, type);
+                }
+            }
+            return null;
+        };
 
         let htmlContent = `
         <!DOCTYPE html>
         <html>
         <head>
-            <title>${title}</title>
+            <meta charset="UTF-8">
+            <title>${safeDocTitle}</title>
             <style>
                 :root {
                     /* Palette Light/White Mode per l'Esportazione */
@@ -143,9 +162,9 @@ Object.assign(ExportManager, {
                 .adv-select-pill.default-color { background-color: #f3f4f6; color: #333; }
                 
                 .tag-hash {
-                    color: var(--accent-color, #2563eb);
+                    color: #2563eb;
                     font-weight: 500;
-                    background: var(--accent-soft-bg);
+                    background: rgba(37, 99, 235, 0.08);
                     padding: 1px 5px;
                     border-radius: 4px;
                 }
@@ -153,25 +172,26 @@ Object.assign(ExportManager, {
         </head>
         <body>
             <div style="text-align:center; margin-bottom:50px;">
-                <h1 style="font-size:32pt; margin-bottom:10px;">${title}</h1>
-                <p>${I18n.t('export_doc.generated_on', { date: new Date().toLocaleString('it-IT') })}</p>
+                <h1 style="font-size:32pt; margin-bottom:10px;">${safeDocTitle}</h1>
+                <p>${esc(I18n.t('export_doc.generated_on', { date: new Date().toLocaleString('it-IT') }))}</p>
             </div>
 
             <div class="toc">
-                <div class="toc-title">${I18n.t('export_doc.toc_title')}</div>
+                <div class="toc-title">${esc(I18n.t('export_doc.toc_title'))}</div>
         `;
 
         if (flatList.length > 1) {
             flatList.forEach((item, index) => {
-                htmlContent += `<div class="toc-item toc-indent-${Math.min(item.level, 3)}"><a href="#note-${index}">${item.note.title}</a></div>`;
+                htmlContent += `<div class="toc-item toc-indent-${Math.min(item.level, 3)}"><a href="#note-${index}">${esc(item.note.title)}</a></div>`;
             });
-        } else {
-            htmlContent += `<div class="toc-item toc-indent-0"><a href="#note-0">${flatList[0].note.title}</a></div>`;
+        } else if (flatList.length === 1) {
+            htmlContent += `<div class="toc-item toc-indent-0"><a href="#note-0">${esc(flatList[0].note.title)}</a></div>`;
         }
 
         htmlContent += `</div>`;
 
-        flatList.forEach((item, index) => {
+        for (let index = 0; index < flatList.length; index++) {
+            const item = flatList[index];
             const headerClass = `lvl-${Math.min(item.level, 3)}`;
 
             const tempDiv = document.createElement('div');
@@ -180,22 +200,28 @@ Object.assign(ExportManager, {
             // 1. Idratazione Citazioni
             ExportManager._hydrateCitationsForExport(tempDiv);
 
-            // 2. Sostituzione dei puntatori Asset con i path relativi "assets/"
-            tempDiv.querySelectorAll('img[data-image-ref]').forEach(img => {
+            // 2. Risoluzione asset multimediali: usa blob URL in RAM/on-demand nella finestra stessa origin
+            const imgRefs = Array.from(tempDiv.querySelectorAll('img[data-image-ref]'));
+            for (const img of imgRefs) {
                 const ref = img.getAttribute('data-image-ref');
-                if (ref) img.setAttribute('src', 'assets/' + ref);
-            });
-            tempDiv.querySelectorAll('audio[data-audio-ref]').forEach(aud => {
+                if (!ref) continue;
+                const resolvedUrl = printWindow ? await resolveAssetForPrint(ref, 'img') : null;
+                img.setAttribute('src', resolvedUrl || ('assets/' + ref));
+            }
+            const audRefs = Array.from(tempDiv.querySelectorAll('audio[data-audio-ref]'));
+            for (const aud of audRefs) {
                 const ref = aud.getAttribute('data-audio-ref');
-                if (ref) aud.setAttribute('src', 'assets/' + ref);
-            });
+                if (!ref) continue;
+                const resolvedUrl = printWindow ? await resolveAssetForPrint(ref, 'aud') : null;
+                aud.setAttribute('src', resolvedUrl || ('assets/' + ref));
+            }
 
             tempDiv.querySelectorAll('.adv-copy-snippet').forEach(snippet => {
                 const textNode = snippet.querySelector('.snippet-text');
                 const text = textNode ? textNode.innerText : '';
                 const code = document.createElement('code');
                 code.className = 'snippet-export';
-                code.innerText = text;
+                code.textContent = text;
                 snippet.parentNode.replaceChild(code, snippet);
             });
 
@@ -220,12 +246,12 @@ Object.assign(ExportManager, {
                         try {
                             const state = AppState.databases[trueId] || {};
                             if (state && state.buttons) {
-                                const labels = state.buttons.map(b => `[${b.label || I18n.t('template_preview.button')}]`).join(' ');
-                                wrapper.outerHTML = `<p style="font-style:italic; color:#666;">(${I18n.t('export_doc.button_bar_prefix')}: ${labels})</p>`;
+                                const labels = state.buttons.map(b => `[${esc(b.label || I18n.t('template_preview.button'))}]`).join(' ');
+                                wrapper.outerHTML = `<p style="font-style:italic; color:#666;">(${esc(I18n.t('export_doc.button_bar_prefix'))}: ${labels})</p>`;
                             } else {
-                                wrapper.outerHTML = `<p style="font-style:italic; color:#666;">(${I18n.t('export_doc.button_bar_empty')})</p>`;
+                                wrapper.outerHTML = `<p style="font-style:italic; color:#666;">(${esc(I18n.t('export_doc.button_bar_empty'))})</p>`;
                             }
-                        } catch(e) { wrapper.outerHTML = `<p>[${I18n.t('export_doc.button_bar_removed')}]</p>`; }
+                        } catch(e) { wrapper.outerHTML = `<p>[${esc(I18n.t('export_doc.button_bar_removed'))}]</p>`; }
                     } else if (type === 'database' || type === 'pivot') {
                         try {
                             const state = AppState.databases[trueId];
@@ -235,7 +261,7 @@ Object.assign(ExportManager, {
                             const originalTitle = originalDbState ? originalDbState.title : state.title;
 
                             if (state.isPivot && state.chartConfig && state.chartConfig.visible) {
-                                wrapper.outerHTML = `<p style="font-style:italic; color:#666;">[${I18n.t('export_doc.chart_db_reference', { title: originalTitle || I18n.t('common.empty') })}]</p>`;
+                                wrapper.outerHTML = `<p style="font-style:italic; color:#666;">[${esc(I18n.t('export_doc.chart_db_reference', { title: originalTitle || I18n.t('common.empty') }))}]</p>`;
                                 return;
                             }
                             
@@ -245,12 +271,12 @@ Object.assign(ExportManager, {
                             viewRows = AdvancedTable.filterRows(viewRows, state);
                             viewRows = AdvancedTable.sortRows(viewRows, state);
                             
-                            let tableHTML = `<h4 style="margin-bottom:5px;">📊 ${state.title || I18n.t('editor.database')}</h4>`;
+                            let tableHTML = `<h4 style="margin-bottom:5px;">📊 ${esc(state.title || I18n.t('editor.database'))}</h4>`;
                             tableHTML += '<table style="width:100%; border-collapse:collapse; margin-bottom:15px; font-size:0.9em;">';
                             tableHTML += '<thead><tr>';
 
                             state.columns.forEach(c => {
-                                if (!c.hidden) tableHTML += `<th style="border:1px solid #ccc; padding:6px; background:#f9f9f9; text-align:left;">${c.name}</th>`;
+                                if (!c.hidden) tableHTML += `<th style="border:1px solid #ccc; padding:6px; background:#f9f9f9; text-align:left;">${esc(c.name)}</th>`;
                             });
 
                             tableHTML += '</tr></thead><tbody>';
@@ -285,7 +311,7 @@ Object.assign(ExportManager, {
                                     }
                                 }
 
-                                tableHTML += `<tr class="${rowColorClass}">`;
+                                tableHTML += `<tr class="${esc(rowColorClass)}">`;
                                 state.columns.forEach(c => {
                                     if (!c.hidden) {
                                         let val = r.virtualCells[c.id];
@@ -295,10 +321,10 @@ Object.assign(ExportManager, {
                                             const vals = Array.isArray(val) ? val : (val ? [val] : []);
                                             vals.forEach(v => {
                                                 let colorClass = state.selectColors && state.selectColors[c.id] && state.selectColors[c.id][v] ? state.selectColors[c.id][v] : 'default-color';
-                                                displayVal += `<span class="adv-select-pill ${colorClass}">${v}</span> `;
+                                                displayVal += `<span class="adv-select-pill ${esc(colorClass)}">${esc(v)}</span> `;
                                             });
                                         } else {
-                                            displayVal = AdvancedTable.getFormatDisplayValue(c, val);
+                                            displayVal = esc(AdvancedTable.getFormatDisplayValue(c, val));
                                         }
 
                                         tableHTML += `<td style="border:1px solid #ccc; padding:6px;">${displayVal}</td>`;
@@ -310,51 +336,55 @@ Object.assign(ExportManager, {
                             tableHTML += '</tbody></table>';
                             wrapper.outerHTML = tableHTML;
                         } catch (e) {
-                            wrapper.innerHTML = `<p>[${I18n.t('export_doc.db_not_exportable')}]</p>`;
+                            wrapper.innerHTML = `<p>[${esc(I18n.t('export_doc.db_not_exportable'))}]</p>`;
                         }
                     } else if (type === 'journal') {
                         try {
                             const state = AppState.databases[trueId] || {};
-                            const title = state.title || I18n.t('journal.default_title');
-                            let jHTML = `<h4 style="margin-bottom:5px;">📔 ${title}</h4><ul>`;
+                            const jTitle = state.title || I18n.t('journal.default_title');
+                            let jHTML = `<h4 style="margin-bottom:5px;">📔 ${esc(jTitle)}</h4>`;
                             
                             const sorted = [...(state.entries || [])].sort((a,b) => a.timestamp - b.timestamp);
                             let currentDate = '';
+                            let hasOpenList = false;
                             
                             sorted.forEach(entry => {
                                 if (entry.dateStr !== currentDate) {
-                                    jHTML += `</ul><h5>${entry.dateStr}</h5><ul style="margin-bottom:15px;">`;
+                                    if (hasOpenList) jHTML += `</ul>`;
+                                    jHTML += `<h5>${esc(entry.dateStr)}</h5><ul style="margin-bottom:15px;">`;
                                     currentDate = entry.dateStr;
+                                    hasOpenList = true;
                                 }
                                 const check = entry.endTime ? '☑' : '☐';
-                                const text = entry.content.replace(/<[^>]*>?/gm, '').trim();
-                                jHTML += `<li>${check} <b>${entry.timeStr}</b>: ${text}</li>`;
+                                const tmp = document.createElement('div');
+                                tmp.innerHTML = entry.content || '';
+                                const text = (tmp.textContent || '').trim();
+                                jHTML += `<li>${check} <b>${esc(entry.timeStr)}</b>: ${esc(text)}</li>`;
                             });
                             
-                            jHTML += `</ul>`;
+                            if (hasOpenList) jHTML += `</ul>`;
                             wrapper.outerHTML = jHTML;
                         } catch (e) {
-                            wrapper.innerHTML = `<p>[${I18n.t('export_doc.journal_not_exportable')}]</p>`;
+                            wrapper.innerHTML = `<p>[${esc(I18n.t('export_doc.journal_not_exportable'))}]</p>`;
                         }
                     } else if (type === 'code' || wrapper.classList.contains('code-wrapper')) {
                         try {
                             const state = AppState.databases[trueId] || {};
-                            const title = state.title || I18n.t('code_widget.default_title');
-                            let codeText = state.content || '';
-                            codeText = codeText.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, '<br>');
-                            wrapper.outerHTML = `<h4 style="margin-bottom:5px;">&lt;/&gt; ${title}</h4><pre>${codeText}</pre>`;
+                            const cTitle = state.title || I18n.t('code_widget.default_title');
+                            let codeText = esc(state.content || '').replace(/\n/g, '<br>');
+                            wrapper.outerHTML = `<h4 style="margin-bottom:5px;">&lt;/&gt; ${esc(cTitle)}</h4><pre>${codeText}</pre>`;
                         } catch(e) {
-                            wrapper.innerHTML = `<p>[${I18n.t('export_doc.code_not_exportable')}]</p>`;
+                            wrapper.innerHTML = `<p>[${esc(I18n.t('export_doc.code_not_exportable'))}]</p>`;
                         }
                     } else if (type === 'citation') {
                         const titleNode = wrapper.querySelector('.adv-table-title');
                         const citTitle = titleNode ? titleNode.innerText : I18n.t('citation.reference');
                         const body = wrapper.querySelector('.citation-body');
-                        const innerContent = body ? body.innerHTML : `<p style="color:red;">${I18n.t('citation.missing_ref')}</p>`;
+                        const innerContent = body ? body.innerHTML : `<p style="color:red;">${esc(I18n.t('citation.missing_ref'))}</p>`;
                         
                         wrapper.outerHTML = `
                             <div class="citation-export">
-                                <div style="font-weight:bold; margin-bottom:10px; color:#555;">${citTitle}</div>
+                                <div style="font-weight:bold; margin-bottom:10px; color:#555;">${esc(citTitle)}</div>
                                 <div>${innerContent}</div>
                             </div>
                         `;
@@ -383,7 +413,7 @@ Object.assign(ExportManager, {
                 
                 const sup = document.createElement('sup');
                 sup.className = 'exported-footnote';
-                sup.innerHTML = `[${I18n.t('export_doc.footnote_prefix')}: ${text}]`;
+                sup.innerHTML = `[${esc(I18n.t('export_doc.footnote_prefix'))}: ${text}]`;
                 wrapper.parentNode.replaceChild(sup, wrapper);
             });
             
@@ -391,7 +421,7 @@ Object.assign(ExportManager, {
                 const text = marker.getAttribute('data-tooltip') || '';
                 const sup = document.createElement('sup');
                 sup.className = 'exported-footnote';
-                sup.innerHTML = ` [${I18n.t('export_doc.footnote_prefix')}: ${text}]`;
+                sup.innerHTML = ` [${esc(I18n.t('export_doc.footnote_prefix'))}: ${text}]`;
                 marker.parentNode.replaceChild(sup, marker);
             });
 
@@ -399,18 +429,39 @@ Object.assign(ExportManager, {
 
             htmlContent += `
                 <div id="note-${index}">
-                    <h1 class="${headerClass}">${item.note.title}</h1>
+                    <h1 class="${headerClass}">${esc(item.note.title)}</h1>
                     <div class="note-content">
-                        ${cleanContent || `<p style="color:#999; font-style:italic;">(${I18n.t('export_doc.no_content')})</p>`}
+                        ${cleanContent || `<p style="color:#999; font-style:italic;">(${esc(I18n.t('export_doc.no_content'))})</p>`}
                     </div>
                 </div>
             `;
-        });
+        }
 
         htmlContent += `
         </body>
         </html>`;
 
+        if (!printWindow) {
+            const safeName = (title || 'Export').replace(/[\\/:*?"<>|\x00-\x1F]/g, '_').replace(/[. ]+$/g, '').trim() || 'Export';
+            const blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.style.display = 'none';
+            a.href = url;
+            a.download = `${safeName}.html`;
+            document.body.appendChild(a);
+            a.click();
+            setTimeout(() => {
+                if (a.parentNode) document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+            }, 400);
+            if (typeof UI !== 'undefined' && typeof UI.showToast === 'function') {
+                UI.showToast("Popup bloccato dal browser: documento HTML scaricato come file.", "warning");
+            }
+            return;
+        }
+
+        printWindow.document.open();
         printWindow.document.write(htmlContent);
         printWindow.document.close();
         printWindow.focus();

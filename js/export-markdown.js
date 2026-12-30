@@ -1,20 +1,31 @@
 /**
  * js/export-markdown.js
  * Sottomodulo di ExportManager dedicato all'Esportazione Markdown e Vault Obsidian.
- * - Genera il Frontmatter YAML per Obsidian (buildNoteFrontmatter) estraendo le proprietà da SYS_PROPERTIES_DB.
+ * - Genera il Frontmatter YAML per Obsidian (buildNoteFrontmatter) estraendo le proprietà da SYS_PROPERTIES_DB,
+ *   evitando la duplicazione di chiavi canoniche (title, created, updated, favorite, tags).
  * - Converte il DOM vivo in Markdown fedele (htmlToMarkdown) con supporto nativo alla sintassi Obsidian:
  *   * Wikilinks bidirezionali ([[Nota]], [[Nota|Alias]], [[Nota#Capitolo|Alias]]).
  *   * Commenti inline Obsidian (%% testo %%).
  *   * Preservazione integrale multi-riga per blockquote, callout e citazioni live (> line).
  *   * Esportazione fedele dell'allineamento colonne nelle tabelle (:---, :---:, ---:).
+ *   * Conservazione alt reale e descrizione (data-tooltip) delle immagini, esportazione tracce audio (data-audio-ref)
+ *     e soppressione di sorgenti blob: effimere.
  *   * Decodifica singola e tokenizzazione protetta per liste, tabelle e blockquote per evitare double-escaping (&gt;, &lt;, &amp;) e preservare <tag> letterali nel testo.
- * - Esporta la singola nota o il documento cumulativo (generateMarkdownDocument).
+ * - Esporta la singola nota o il documento cumulativo (generateMarkdownDocument) preservando nomi file e ancore TOC Unicode (deduplicate).
  * - Esporta l'intero Workspace come Vault fisico nativo su disco tramite File System Access API (exportObsidianVault),
- *   omettendo la creazione di file .md ridondanti per le note utilizzate unicamente come cartelle e supportando l'estrazione asset da FSAA e IndexedDB.
+ *   gestendo collisioni su file/cartelle omonimi con suffisso univoco e copiando solo gli asset referenziati dalle note attive.
  * CLEAN I18N CALLS: Chiamate dirette a I18n.t() senza controlli ternari o stringhe di fallback duplicate.
  */
 
 Object.assign(ExportManager, {
+
+    _sanitizeExportName: (name, fallback = '') => {
+        const cleaned = (name || '')
+            .replace(/[\\/:*?"<>|\x00-\x1F]/g, '_')
+            .replace(/[. ]+$/g, '')
+            .trim();
+        return cleaned || fallback || I18n.t('editor.untitled');
+    },
 
     // Helper per rilevare l'allineamento CSS di una singola cella
     _getCellAlignment: (cell) => {
@@ -89,16 +100,27 @@ Object.assign(ExportManager, {
         const sysRow = (propsDb && Array.isArray(propsDb.rows)) ? propsDb.rows.find(r => r.cells && r.cells['sys_c_note'] === noteId) : null;
 
         const lines = ["---"];
+        const emittedKeys = new Set(['tags', 'tag']);
 
         // 1. Proprietà canoniche di base della nota
         const escapeYamlString = (str) => String(str).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
         
         if (includeTitle && note.title) {
             lines.push(`title: "${escapeYamlString(note.title)}"`);
+            emittedKeys.add('title');
         }
-        if (note.createdAt) lines.push(`created: "${note.createdAt}"`);
-        if (note.updatedAt) lines.push(`updated: "${note.updatedAt}"`);
-        if (note.isMarked) lines.push(`favorite: true`);
+        if (note.createdAt) {
+            lines.push(`created: "${note.createdAt}"`);
+            emittedKeys.add('created');
+        }
+        if (note.updatedAt) {
+            lines.push(`updated: "${note.updatedAt}"`);
+            emittedKeys.add('updated');
+        }
+        if (note.isMarked) {
+            lines.push(`favorite: true`);
+            emittedKeys.add('favorite');
+        }
 
         // 2. Tag (sys_c_tags)
         const tags = ExportManager.getNoteTags(noteId);
@@ -121,6 +143,9 @@ Object.assign(ExportManager, {
 
                 const colKey = col.name.replace(/[:\n\r]/g, '_').trim();
                 if (!colKey) return;
+                const lowerKey = colKey.toLowerCase();
+                if (emittedKeys.has(lowerKey)) return;
+                emittedKeys.add(lowerKey);
 
                 if (col.type === 'note_link') {
                     let targetTitle = '';
@@ -189,10 +214,17 @@ Object.assign(ExportManager, {
             md += `# ${title}\n\n*${I18n.t('export_doc.generated_on', { date: new Date().toLocaleString('it-IT') })}*\n\n---\n\n`;
 
             if (flatList.length > 1) {
+                const usedAnchors = new Map();
                 md += `## ${I18n.t('export_doc.toc_title')}\n`;
                 flatList.forEach((item) => {
                     const indent = "  ".repeat(item.level);
-                    const anchor = item.note.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
+                    const rawAnchor = (item.note.title || '')
+                        .toLowerCase()
+                        .replace(/[^\p{L}\p{N}]+/gu, '-')
+                        .replace(/(^-|-$)/g, '') || 'sezione';
+                    const seenCount = usedAnchors.get(rawAnchor) || 0;
+                    usedAnchors.set(rawAnchor, seenCount + 1);
+                    const anchor = seenCount === 0 ? rawAnchor : `${rawAnchor}-${seenCount + 1}`;
                     md += `${indent}- [${item.note.title}](#${anchor})\n`;
                 });
                 md += `\n---\n\n`;
@@ -215,12 +247,13 @@ Object.assign(ExportManager, {
         // Normalizzazione globale caratteri non-breaking space prima del salvataggio
         md = md.replace(/\u00A0/g, ' ').replace(/\u200B/g, '');
 
+        const safeFileName = ExportManager._sanitizeExportName(title, 'Export');
         const blob = new Blob(["\uFEFF" + md], { type: 'text/markdown;charset=utf-8;' });
         const url = URL.createObjectURL(blob);
         const link = document.createElement("a");
         link.style.display = "none";
         link.setAttribute("href", url);
-        link.setAttribute("download", `${title.replace(/[^a-zA-Z0-9]/g, '_')}.md`);
+        link.setAttribute("download", `${safeFileName}.md`);
         document.body.appendChild(link);
         
         link.click();
@@ -233,7 +266,7 @@ Object.assign(ExportManager, {
 
     // =========================================================================
     // MOTORE DI ESPORTAZIONE VAULT OBSIDIAN FISICO
-    // Ricrea l'albero delle directory, i file .md con Frontmatter e copia gli asset (da FSAA o IDB)
+    // Ricrea l'albero delle directory con nomi univoci, file .md con Frontmatter e soli asset referenziati
     // =========================================================================
     exportObsidianVault: async () => {
         try {
@@ -245,9 +278,7 @@ Object.assign(ExportManager, {
             const targetDirHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
             if (!targetDirHandle) return;
 
-            const sanitizeFolderName = (name) => {
-                return (name || '').replace(/[\\/:*?"<>|]/g, '_').trim() || I18n.t('editor.untitled');
-            };
+            const sanitizeFolderName = (name) => ExportManager._sanitizeExportName(name);
 
             const aliveNotes = AppState.notes.filter(n => !n.deletedAt);
             if (aliveNotes.length === 0) {
@@ -258,6 +289,26 @@ Object.assign(ExportManager, {
             if (typeof UI !== 'undefined' && UI.showToast) {
                 UI.showToast(I18n.t('export_doc.toast_vault_export_init'), "info");
             }
+
+            // Gestione nomi univoci per cartelle e file nella stessa directory (evita sovrascritture silenziose)
+            const usedNamesPerParent = new Map();
+            const renamedCollisions = [];
+            const getUniqueEntryName = (parentKey, rawName, ext = '') => {
+                if (!usedNamesPerParent.has(parentKey)) usedNamesPerParent.set(parentKey, new Set());
+                const usedSet = usedNamesPerParent.get(parentKey);
+                const base = sanitizeFolderName(rawName);
+                let candidate = `${base}${ext}`;
+                let counter = 2;
+                while (usedSet.has(candidate.toLowerCase())) {
+                    candidate = `${base} (${counter})${ext}`;
+                    counter++;
+                }
+                usedSet.add(candidate.toLowerCase());
+                if (candidate !== `${base}${ext}`) {
+                    renamedCollisions.push(`${base}${ext} -> ${candidate}`);
+                }
+                return candidate;
+            };
 
             // 1. Mappa Note ID -> Directory Handle
             const dirHandleMap = new Map();
@@ -271,10 +322,11 @@ Object.assign(ExportManager, {
 
             // Calcola il percorso delle cartelle procedendo per profondità
             const createFolderHierarchy = async (parentId, currentHandle) => {
+                const parentKey = parentId || 'root';
                 const children = aliveNotes.filter(n => n.parentId === parentId);
                 for (const child of children) {
                     if (notesWithChildren.has(child.id)) {
-                        const folderName = sanitizeFolderName(child.title);
+                        const folderName = getUniqueEntryName(parentKey, child.title, '');
                         const subDirHandle = await currentHandle.getDirectoryHandle(folderName, { create: true });
                         dirHandleMap.set(child.id, subDirHandle);
                         await createFolderHierarchy(child.id, subDirHandle);
@@ -296,8 +348,19 @@ Object.assign(ExportManager, {
                 return text === '';
             };
 
-            // 2. Scrittura dei file Markdown (.md)
+            // 2. Scrittura dei file Markdown (.md) e raccolta asset effettivamente referenziati dalle note attive
             let exportedNotesCount = 0;
+            const referencedAssetNames = new Set();
+            const referencedDbIds = new Set();
+
+            const extractAssetAndDbRefs = (htmlStr) => {
+                if (!htmlStr || typeof htmlStr !== 'string') return;
+                const refRegex = /data-(?:image|audio)-ref=["']([^"']+)["']/g;
+                let m;
+                while ((m = refRegex.exec(htmlStr)) !== null) referencedAssetNames.add(m[1]);
+                const dbRegex = /id=["'](adv_(?:tbl|journal|cols|pivot|link|code|btnbar|audio|vid)_[^"']+)["']/g;
+                while ((m = dbRegex.exec(htmlStr)) !== null) referencedDbIds.add(m[1].split('_cited_')[0]);
+            };
 
             for (const note of aliveNotes) {
                 // Se la nota è utilizzata unicamente come cartella (ha sotto-note) e non ha contenuti testuali o widget,
@@ -306,8 +369,11 @@ Object.assign(ExportManager, {
                     continue;
                 }
 
-                const parentHandle = note.parentId ? (dirHandleMap.get(note.parentId) || targetDirHandle) : targetDirHandle;
-                const fileName = sanitizeFolderName(note.title) + '.md';
+                extractAssetAndDbRefs(note.content);
+
+                const parentKey = note.parentId && dirHandleMap.has(note.parentId) ? note.parentId : 'root';
+                const parentHandle = dirHandleMap.get(parentKey) || targetDirHandle;
+                const fileName = getUniqueEntryName(parentKey, note.title, '.md');
 
                 // Genera Frontmatter YAML completo con proprietà di SYS_PROPERTIES_DB senza duplicare title nel corpo
                 let mdContent = ExportManager.buildNoteFrontmatter(note.id, false);
@@ -325,53 +391,90 @@ Object.assign(ExportManager, {
                 exportedNotesCount++;
             }
 
-            // 3. Copia fisica degli Asset locali nella cartella assets/ del Vault (Supporto FSAA e IndexedDB)
+            // Include anche eventuali asset contenuti dentro celle Database, Diari o Colonne referenziati dalle note attive
+            if (AppState.databases) {
+                let added = true;
+                while (added) {
+                    added = false;
+                    Array.from(referencedDbIds).forEach(dbId => {
+                        const st = AppState.databases[dbId];
+                        if (!st) return;
+                        if (st.sourceTableId && !referencedDbIds.has(st.sourceTableId)) {
+                            referencedDbIds.add(st.sourceTableId);
+                            added = true;
+                        }
+                    });
+                }
+                referencedDbIds.forEach(dbId => {
+                    const st = AppState.databases[dbId];
+                    if (!st) return;
+                    if (Array.isArray(st.rows)) {
+                        st.rows.forEach(r => {
+                            if (r && r.cells) {
+                                Object.values(r.cells).forEach(v => {
+                                    if (typeof v === 'string') extractAssetAndDbRefs(v);
+                                });
+                            }
+                        });
+                    }
+                    if (Array.isArray(st.entries)) {
+                        st.entries.forEach(e => { if (e && typeof e.content === 'string') extractAssetAndDbRefs(e.content); });
+                    }
+                    if (Array.isArray(st.contents)) {
+                        st.contents.forEach(c => { if (typeof c === 'string') extractAssetAndDbRefs(c); });
+                    }
+                });
+            }
+
+            // 3. Copia fisica dei soli Asset referenziati nella cartella assets/ del Vault (Supporto FSAA e IndexedDB)
             let copiedAssetsCount = 0;
             
-            // Caso A: Cartella fisica di origine (FSAA)
-            if (AppState.assetsHandle) {
-                try {
-                    const vaultAssetsDir = await targetDirHandle.getDirectoryHandle('assets', { create: true });
-                    for await (const entry of AppState.assetsHandle.values()) {
-                        if (entry.kind === 'file') {
-                            const file = await entry.getFile();
-                            const targetFileHandle = await vaultAssetsDir.getFileHandle(entry.name, { create: true });
-                            const writable = await targetFileHandle.createWritable();
-                            await writable.write(file);
-                            await writable.close();
-                            copiedAssetsCount++;
+            if (referencedAssetNames.size > 0) {
+                // Caso A: Cartella fisica di origine (FSAA)
+                if (AppState.assetsHandle) {
+                    try {
+                        const vaultAssetsDir = await targetDirHandle.getDirectoryHandle('assets', { create: true });
+                        for await (const entry of AppState.assetsHandle.values()) {
+                            if (entry.kind === 'file' && referencedAssetNames.has(entry.name)) {
+                                const file = await entry.getFile();
+                                const targetFileHandle = await vaultAssetsDir.getFileHandle(entry.name, { create: true });
+                                const writable = await targetFileHandle.createWritable();
+                                await writable.write(file);
+                                await writable.close();
+                                copiedAssetsCount++;
+                            }
                         }
+                    } catch (assetErr) {
+                        console.warn("[OBSIDIAN EXPORT] Copia asset non riuscita o cartella vuota:", assetErr);
                     }
-                } catch (assetErr) {
-                    console.warn("[OBSIDIAN EXPORT] Copia asset non riuscita o cartella vuota:", assetErr);
-                }
-            } 
-            // Caso B: Origine da Memoria del Browser (IndexedDB store: idb_assets)
-            else if (AppState.storageMode === 'idb' && AppState.workspaceId && typeof Store.initDB === 'function') {
-                try {
-                    const vaultAssetsDir = await targetDirHandle.getDirectoryHandle('assets', { create: true });
-                    const db = await Store.initDB();
-                    const tx = db.transaction('idb_assets', 'readonly');
-                    const store = tx.objectStore('idb_assets');
-                    const index = store.index('by_workspace');
-                    const req = index.getAll(AppState.workspaceId);
+                } 
+                // Caso B: Origine da Memoria del Browser (IndexedDB store: idb_assets)
+                else if (AppState.storageMode === 'idb' && AppState.workspaceId && typeof Store.initDB === 'function') {
+                    try {
+                        const vaultAssetsDir = await targetDirHandle.getDirectoryHandle('assets', { create: true });
+                        const db = await Store.initDB();
+                        const tx = db.transaction('idb_assets', 'readonly');
+                        const store = tx.objectStore('idb_assets');
+                        const index = store.index('by_workspace');
+                        const req = index.getAll(AppState.workspaceId);
 
-                    const assetRecords = await new Promise((res) => {
-                        req.onsuccess = () => res(req.result || []);
-                        req.onerror = () => res([]);
-                    });
+                        const assetRecords = await new Promise((res) => {
+                            req.onsuccess = () => res(req.result || []);
+                            req.onerror = () => res([]);
+                        });
 
-                    for (const asset of assetRecords) {
-                        if (asset.name && asset.blob) {
-                            const targetFileHandle = await vaultAssetsDir.getFileHandle(asset.name, { create: true });
-                            const writable = await targetFileHandle.createWritable();
-                            await writable.write(asset.blob);
-                            await writable.close();
-                            copiedAssetsCount++;
+                        for (const asset of assetRecords) {
+                            if (asset.name && asset.blob && referencedAssetNames.has(asset.name)) {
+                                const targetFileHandle = await vaultAssetsDir.getFileHandle(asset.name, { create: true });
+                                const writable = await targetFileHandle.createWritable();
+                                await writable.write(asset.blob);
+                                await writable.close();
+                                copiedAssetsCount++;
+                            }
                         }
+                    } catch (assetErr) {
+                        console.warn("[OBSIDIAN EXPORT] Errore copia asset da IDB:", assetErr);
                     }
-                } catch (assetErr) {
-                    console.warn("[OBSIDIAN EXPORT] Errore copia asset da IDB:", assetErr);
                 }
             }
 
@@ -385,6 +488,11 @@ Object.assign(ExportManager, {
                 UI.showToast(successMsg, "success");
             } else {
                 alert(successMsg);
+            }
+
+            if (renamedCollisions.length > 0) {
+                console.warn('[OBSIDIAN EXPORT] Nomi duplicati rinominati per evitare sovrascritture:', renamedCollisions);
+                alert(`Alcuni file o cartelle omonimi sono stati rinominati per evitare sovrascritture (${renamedCollisions.length}):\n\n${renamedCollisions.slice(0, 15).join('\n')}${renamedCollisions.length > 15 ? '\n...' : ''}`);
             }
 
         } catch (err) {
@@ -405,6 +513,44 @@ Object.assign(ExportManager, {
             if (!str) return '';
             entityDecoder.innerHTML = str;
             return entityDecoder.value;
+        };
+
+        const imageNodeToMarkdown = (img) => {
+            if (!includeImages) return '';
+            const defaultLabel = I18n.t('editor_core.image_label');
+            const rawAlt = (img.getAttribute('alt') || '').trim();
+            const alt = (rawAlt || defaultLabel).replace(/[\[\]]/g, '');
+            const ref = img.getAttribute('data-image-ref');
+            const rawSrc = (img.getAttribute('src') || '').trim();
+            const rawTooltip = img.getAttribute('data-tooltip') || '';
+            const desc = rawTooltip
+                ? decodeEntities(rawTooltip.replace(/<br\s*\/?>/gi, ' ')).replace(/\s+/g, ' ').trim()
+                : '';
+
+            let imgMd = '';
+            if (ref) {
+                imgMd = `![${alt}](assets/${ref})`;
+            } else if (!rawSrc || /^blob:/i.test(rawSrc)) {
+                imgMd = `*[${alt}]*`;
+            } else {
+                imgMd = `![${alt}](${rawSrc})`;
+            }
+            if (desc) {
+                imgMd += `\n*${desc}*`;
+            }
+            return imgMd;
+        };
+
+        const audioNodeToMarkdown = (audioEl, containerEl = null) => {
+            const titleEl = containerEl ? containerEl.querySelector('.adv-table-title') : null;
+            const rawTitle = (titleEl ? titleEl.textContent : '') || I18n.t('audio.default_track_name');
+            const title = rawTitle.trim().replace(/[\[\]]/g, '');
+            const ref = audioEl ? audioEl.getAttribute('data-audio-ref') : null;
+            const rawSrc = audioEl ? (audioEl.getAttribute('src') || '').trim() : '';
+
+            if (ref) return `![${title}](assets/${ref})`;
+            if (rawSrc && !/^blob:/i.test(rawSrc)) return `[${title}](${rawSrc})`;
+            return `*[Audio: ${title}]*`;
         };
 
         ExportManager._hydrateCitationsForExport(temp);
@@ -490,12 +636,19 @@ Object.assign(ExportManager, {
                     else if (wrapper.classList.contains('code-wrapper')) type = 'code';
                     else if (wrapper.classList.contains('adv-action-button-wrapper')) type = 'buttonbar';
                     else if (wrapper.classList.contains('block-citation')) type = 'citation';
+                    else if (wrapper.classList.contains('widget-type-audio')) type = 'audio';
                     else type = 'database';
                 }
                 
                 const trueId = wrapper.id.split('_cited_')[0];
 
-                if (type === 'buttonbar') {
+                if (type === 'audio') {
+                    const audioEl = wrapper.querySelector('audio');
+                    const audioMd = audioNodeToMarkdown(audioEl, wrapper);
+                    const tokenKey = `%%VD_PROTECTED_MD_${mdTokenCounter++}%%`;
+                    protectedMdTokens.set(tokenKey, audioMd);
+                    wrapper.replaceWith(document.createTextNode(`\n\n${tokenKey}\n\n`));
+                } else if (type === 'buttonbar') {
                     try {
                         const state = AppState.databases[trueId] || {};
                         if (state && state.buttons) {
@@ -600,6 +753,13 @@ Object.assign(ExportManager, {
                 }
             });
         }
+
+        // Eventuali tag <audio> nudi rimasti fuori dai wrapper widget
+        Array.from(temp.querySelectorAll('audio')).filter(a => !a.closest('blockquote')).forEach(audioEl => {
+            const tokenKey = `%%VD_PROTECTED_MD_${mdTokenCounter++}%%`;
+            protectedMdTokens.set(tokenKey, audioNodeToMarkdown(audioEl));
+            audioEl.replaceWith(document.createTextNode(`\n\n${tokenKey}\n\n`));
+        });
 
         // Tabelle HTML semplici (fuori dai blockquote)
         Array.from(temp.querySelectorAll('table:not(.adv-table)')).filter(t => !t.closest('blockquote')).forEach(table => {
@@ -715,11 +875,13 @@ Object.assign(ExportManager, {
                 a.replaceWith(document.createTextNode(`[${txt}](${href})`));
             });
 
-            // Risolvi immagini nel blockquote
+            // Risolvi immagini e audio nel blockquote preservando alt, descrizione e rimuovendo blob:
             clone.querySelectorAll('img').forEach(img => {
-                const ref = img.getAttribute('data-image-ref');
-                const src = ref ? ('assets/' + ref) : (img.getAttribute('src') || '');
-                img.replaceWith(document.createTextNode(`![${img.getAttribute('alt') || I18n.t('editor_core.image_label')}](${src})`));
+                const imgMd = imageNodeToMarkdown(img);
+                img.replaceWith(document.createTextNode(imgMd));
+            });
+            clone.querySelectorAll('audio').forEach(audioEl => {
+                audioEl.replaceWith(document.createTextNode(audioNodeToMarkdown(audioEl)));
             });
 
             // Risolvi paragrafi e a capo
@@ -781,6 +943,18 @@ Object.assign(ExportManager, {
             bq.replaceWith(document.createTextNode(`\n${tokenKey}\n\n`));
         });
 
+        // Conversione DOM immagini residue fuori dai blockquote (preserva alt reale, data-tooltip e filtra blob:)
+        Array.from(temp.querySelectorAll('img')).forEach(img => {
+            const imgMd = imageNodeToMarkdown(img);
+            if (!imgMd) {
+                img.remove();
+                return;
+            }
+            const tokenKey = `%%VD_PROTECTED_MD_${mdTokenCounter++}%%`;
+            protectedMdTokens.set(tokenKey, imgMd);
+            img.replaceWith(document.createTextNode(tokenKey));
+        });
+
         let htmlStr = temp.innerHTML;
         htmlStr = htmlStr.replace(/<br\s*\/?>/gi, '\n');
         
@@ -795,16 +969,6 @@ Object.assign(ExportManager, {
         
         // Link web esterni residui
         htmlStr = htmlStr.replace(/<a[^>]*href=["']([^"']+)["'][^>]*>(.*?)<\/a>/gi, '[$2]($1)');
-
-        if (includeImages) {
-            htmlStr = htmlStr.replace(/<img[^>]*data-image-ref=["']([^"']+)["'][^>]*>/gi, `![${I18n.t('editor_core.image_label')}](assets/$1)`);
-            htmlStr = htmlStr.replace(/<img[^>]*src=["']([^"']+)["'][^>]*>/gi, (match, src) => {
-                if(match.includes('data-image-ref')) return match; 
-                return `![${I18n.t('editor_core.image_label')}](${src})`;
-            });
-        } else {
-            htmlStr = htmlStr.replace(/<img[^>]*>/gi, '');
-        }
 
         for (let i = 1; i <= 6; i++) {
             const regex = new RegExp(`<h${i}[^>]*>(.*?)<\/h${i}>`, 'gi');

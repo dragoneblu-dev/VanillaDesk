@@ -4,6 +4,9 @@
  * e l'installazione di moduli JSON con Re-Idratazione e Mappatura ID Intelligente.
  * Tracciamento del dirty state volatile (_isDirty, _isDraft) all'importazione di una nuova nota da modpack.
  * FEAT GUIDE: Presentazione della finestra modale informativa (UI.promptModpackGuide) prima della selezione file.
+ * FIX A09/A18/A19: Inclusione/ripristino degli asset binari (img_/aud_) in modpack.assets con rimappatura anti-collisione,
+ * sanificazione HTML su import (ExportManager.sanitizeImportedHTML), validazione difensiva di manifest/schema,
+ * remapping strutturale DOM/JS di ID e titoli (sicuro verso virgolette/backslash/$) e avvisi su link interni/sotto-note esclusi.
  * Localizzazione dinamica con supporto multilingua I18n.
  * CLEAN I18N CALLS: Chiamate dirette a I18n.t() senza controlli ternari o stringhe di fallback duplicate.
  */
@@ -68,14 +71,78 @@ const PackageManager = {
             }
         });
 
+        // Raccolta asset multimediali referenziati nella nota e nei widget esportati (A18)
+        const referencedAssetNames = new Set();
+        const extractAssetRefs = (str) => {
+            if (!str || typeof str !== 'string') return;
+            const refRegex = /data-(?:image|audio)-ref=["']([^"']+)["']/g;
+            let m;
+            while ((m = refRegex.exec(str)) !== null) referencedAssetNames.add(m[1]);
+        };
+        extractAssetRefs(html);
+        Object.values(exportDbs).forEach(st => {
+            if (Array.isArray(st.rows)) {
+                st.rows.forEach(r => {
+                    if (r && r.cells) Object.values(r.cells).forEach(v => { if (typeof v === 'string') extractAssetRefs(v); });
+                });
+            }
+            if (Array.isArray(st.entries)) st.entries.forEach(e => { if (e && typeof e.content === 'string') extractAssetRefs(e.content); });
+            if (Array.isArray(st.contents)) st.contents.forEach(c => { if (typeof c === 'string') extractAssetRefs(c); });
+        });
+
+        const exportAssets = {};
+        const missingExportAssets = [];
+        const blobToDataUrl = (blob) => new Promise(r => {
+            const reader = new FileReader();
+            reader.onload = () => r(reader.result);
+            reader.onerror = () => r(null);
+            reader.readAsDataURL(blob);
+        });
+
+        for (const assetName of referencedAssetNames) {
+            try {
+                let blob = null;
+                if (AppState.storageMode === 'idb' && AppState.workspaceId && typeof Store.idbGetAsset === 'function') {
+                    const rec = await Store.idbGetAsset(AppState.workspaceId, assetName);
+                    if (rec && rec.blob) blob = rec.blob;
+                } else if (AppState.assetsHandle) {
+                    const fileHandle = await AppState.assetsHandle.getFileHandle(assetName, { create: false });
+                    blob = await fileHandle.getFile();
+                }
+                if (blob) {
+                    const dataUrl = await blobToDataUrl(blob);
+                    if (dataUrl) exportAssets[assetName] = dataUrl;
+                    else missingExportAssets.push(assetName);
+                } else {
+                    missingExportAssets.push(assetName);
+                }
+            } catch (_) {
+                missingExportAssets.push(assetName);
+            }
+        }
+
+        const subnotesCount = typeof Store.getChildren === 'function' ? Store.getChildren(noteId).length : 0;
+        const internalLinkCount = (html.match(/class=["'][^"']*internal-link[^"']*["']/g) || []).length;
+
+        const notices = [];
+        if (subnotesCount > 0) notices.push(`${subnotesCount} sotto-note non incluse nel Modpack`);
+        if (internalLinkCount > 0) notices.push(`${internalLinkCount} link interni potrebbero non essere risolti nel workspace di destinazione`);
+        if (missingExportAssets.length > 0) notices.push(`${missingExportAssets.length} allegati non trovati o illeggibili`);
+
+        const noticeHtml = notices.length > 0
+            ? `<div style="margin-top:8px; padding:8px 10px; border-radius:6px; background:rgba(234, 179, 8, 0.12); border:1px solid rgba(234, 179, 8, 0.4); font-size:0.78rem; color:var(--text-primary);">⚠️ ${notices.join(' • ')}</div>`
+            : '';
+
         const bodyHTML = `
             <div style="background: color-mix(in srgb, var(--accent-color) 8%, transparent); border: 1px solid color-mix(in srgb, var(--accent-color) 25%, transparent); padding: 15px; border-radius: 6px; font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 20px;">
                 ${I18n.t('pkg_manager.export_banner', { count: requiredDbs.size })}
+                ${Object.keys(exportAssets).length > 0 ? `<div style="margin-top:6px; font-size:0.78rem; color:var(--accent-color);">Allegati inclusi: <b>${Object.keys(exportAssets).length}</b></div>` : ''}
+                ${noticeHtml}
             </div>
             <div style="display:flex; flex-direction:column; gap:15px;">
                 <div>
                     <label style="font-size:0.8rem; color:var(--text-secondary); font-weight:bold;">${I18n.t('pkg_manager.pack_name_label')}</label>
-                    <input type="text" id="exportMpName" class="modern-input" value="${(note.title || I18n.t('pkg_manager.default_module_title')).replace(/"/g, '&quot;')}">
+                    <input type="text" id="exportMpName" class="modern-input" value="${UI.escapeHTML(note.title || I18n.t('pkg_manager.default_module_title'))}">
                 </div>
                 <div>
                     <label style="font-size:0.8rem; color:var(--text-secondary); font-weight:bold;">${I18n.t('pkg_manager.version_label')}</label>
@@ -94,7 +161,7 @@ const PackageManager = {
 
         UI.openDrawer(`<span style="display:inline-flex; align-items:center; gap:5px;">${Icons.export} ${I18n.t('pkg_manager.export_title')}</span>`, bodyHTML, footerHTML);
 
-        PackageManager._tempExportData = { html: html, databases: exportDbs };
+        PackageManager._tempExportData = { html: html, databases: exportDbs, assets: exportAssets };
     },
 
     _finalizeExport: (noteId) => {
@@ -113,22 +180,26 @@ const PackageManager = {
             databases: PackageManager._tempExportData.databases
         };
 
-        const blob = new Blob([JSON.stringify(modpack, null, 4)], { type: 'application/json' });
+        if (PackageManager._tempExportData.assets && Object.keys(PackageManager._tempExportData.assets).length > 0) {
+            modpack.assets = PackageManager._tempExportData.assets;
+        }
+
+        const blob = new Blob([JSON.stringify(modpack, null, modpack.assets ? 0 : 4)], { type: 'application/json' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.style.display = 'none';
         a.href = url;
         
-        const cleanTitle = name.replace(/[^a-zA-Z0-9_\-\.]/g, '_').toLowerCase();
+        const cleanTitle = name.replace(/[\\/:*?"<>|\x00-\x1F\s]+/g, '_').replace(/[. ]+$/g, '').toLowerCase() || 'modpack';
         a.download = `${cleanTitle}_v${version}.json`;
         
         document.body.appendChild(a);
         a.click();
         
         setTimeout(() => {
-            document.body.removeChild(a);
+            if (a.parentNode) document.body.removeChild(a);
             window.URL.revokeObjectURL(url);
-        }, 150);
+        }, 400);
 
         PackageManager._tempExportData = null;
         UI.closeDrawer();
@@ -136,7 +207,7 @@ const PackageManager = {
     },
 
     // =========================================================================
-    // 2. IMPORTAZIONE (Re-Idratazione e Deep ID Mapping)
+    // 2. IMPORTAZIONE (Re-Idratazione e Deep ID Mapping Strutturale)
     // =========================================================================
     importModpack: async () => {
         try {
@@ -176,19 +247,24 @@ const PackageManager = {
             
             let modpack;
             try {
-                modpack = JSON.parse(text);
+                modpack = JSON.parse(text.replace(/^\uFEFF/, ''));
             } catch (e) {
                 alert(I18n.t('pkg_manager.invalid_json'));
                 return;
             }
 
-            if (modpack.type !== 'vanilladesk_modpack_v2' || !modpack.html || !modpack.databases) {
+            if (!modpack || modpack.type !== 'vanilladesk_modpack_v2' || typeof modpack.html !== 'string' || !modpack.databases || typeof modpack.databases !== 'object' || Array.isArray(modpack.databases)) {
                 alert(I18n.t('pkg_manager.invalid_modpack'));
                 return;
             }
 
-            if (confirm(I18n.t('pkg_manager.confirm_install', { name: modpack.manifest.name, version: modpack.manifest.version, desc: modpack.manifest.description }))) {
-                PackageManager._executeV2Transaction(modpack);
+            const manifest = (modpack.manifest && typeof modpack.manifest === 'object') ? modpack.manifest : {};
+            const packName = manifest.name || I18n.t('pkg_manager.imported_module_title');
+            const packVersion = manifest.version || '1.0';
+            const packDesc = manifest.description || '';
+
+            if (confirm(I18n.t('pkg_manager.confirm_install', { name: packName, version: packVersion, desc: packDesc }))) {
+                await PackageManager._executeV2Transaction(modpack);
             }
 
         } catch (err) {
@@ -196,11 +272,16 @@ const PackageManager = {
         }
     },
 
-    _executeV2Transaction: (modpack) => {
+    _executeV2Transaction: async (modpack) => {
         try {
             const idMap = {};
             const titleMap = {};
+            const assetIdMap = {};
+            const missingAssets = [];
+            const unresolvedInternalLinks = [];
+            const existingDbs = AppState.databases || {};
 
+            // 1. Generazione mappa ID univoci e nomi DB univoci (senza manipolare stringhe JSON)
             Object.keys(modpack.databases).forEach(oldId => {
                 let prefix = 'adv_tbl_';
                 if (oldId.includes('adv_journal_')) prefix = 'adv_journal_';
@@ -216,7 +297,7 @@ const PackageManager = {
                     let baseTitle = state.title;
                     let counter = 1;
                     let finalTitle = baseTitle;
-                    const existingNames = Object.values(AppState.databases).map(db => db.title);
+                    const existingNames = Object.values(existingDbs).map(db => db && db.title);
                     
                     while (existingNames.includes(finalTitle) || Object.values(titleMap).includes(finalTitle)) {
                         finalTitle = `${baseTitle} (${counter})`;
@@ -228,40 +309,153 @@ const PackageManager = {
                 }
             });
 
-            let htmlStr = modpack.html;
-            let stateStr = JSON.stringify(modpack.databases);
+            // 2. Importazione sicura degli eventuali asset inclusi in modpack.assets (A18)
+            if (modpack.assets && typeof modpack.assets === 'object' && (AppState.assetsHandle || AppState.storageMode === 'idb')) {
+                for (const [oldAssetName, dataUrl] of Object.entries(modpack.assets)) {
+                    if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:')) {
+                        missingAssets.push(oldAssetName);
+                        continue;
+                    }
+                    try {
+                        const res = await fetch(dataUrl);
+                        const blob = await res.blob();
+                        const prefix = oldAssetName.startsWith('aud_') ? 'aud' : 'img';
+                        const ext = oldAssetName.includes('.') ? oldAssetName.split('.').pop() : (prefix === 'aud' ? 'mp3' : 'png');
+                        const fileObj = new File([blob], `${oldAssetName.replace(/\.[^.]+$/, '')}.${ext}`, { type: blob.type || undefined });
+                        const savedName = await Store.saveAsset(fileObj, prefix);
+                        if (savedName) assetIdMap[oldAssetName] = savedName;
+                        else missingAssets.push(oldAssetName);
+                    } catch (_) {
+                        missingAssets.push(oldAssetName);
+                    }
+                }
+            }
 
-            Object.keys(idMap).forEach(oldId => {
-                const regex = new RegExp(oldId, 'g');
-                htmlStr = htmlStr.replace(regex, idMap[oldId]);
-                stateStr = stateStr.replace(regex, idMap[oldId]);
+            const escapeRegExp = (string) => string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            const replaceAssetRefsInHtml = (rawHtml) => {
+                if (!rawHtml || typeof rawHtml !== 'string') return rawHtml;
+                return rawHtml.replace(/(data-(?:image|audio)-ref=["'])([^"']+)(["'])/g, (m, pre, ref, post) => {
+                    if (assetIdMap[ref]) return `${pre}${assetIdMap[ref]}${post}`;
+                    missingAssets.push(ref);
+                    return m;
+                });
+            };
+
+            const remapFormulaTitles = (str) => {
+                let out = str;
+                Object.keys(titleMap).forEach(oldTitle => {
+                    const newTitle = titleMap[oldTitle];
+                    const escOld = escapeRegExp(oldTitle);
+                    const escapedDouble = newTitle.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+                    const escapedSingle = newTitle.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+                    out = out.replace(new RegExp(`tabella\\["${escOld}"\\]`, 'g'), () => `tabella["${escapedDouble}"]`);
+                    out = out.replace(new RegExp(`tabella\\['${escOld}'\\]`, 'g'), () => `tabella['${escapedSingle}']`);
+                });
+                return out;
+            };
+
+            const remapStringId = (val) => {
+                if (idMap[val]) return idMap[val];
+                if (val.includes('_cited_')) {
+                    const base = val.split('_cited_')[0];
+                    if (idMap[base]) return val.replace(base, () => idMap[base]);
+                }
+                if (val.startsWith('bl_')) {
+                    let res = val;
+                    Object.keys(idMap).forEach(oldId => {
+                        if (res.includes(oldId)) res = res.replace(oldId, () => idMap[oldId]);
+                    });
+                    return res;
+                }
+                return val;
+            };
+
+            // 3. Remapping strutturale dell'albero JS dei database (A19: zero regex su JSON serializzato)
+            const remapNode = (node, keyName = '', isTopLevelDb = false) => {
+                if (node === null || node === undefined) return node;
+                if (typeof node === 'string') {
+                    if (node.includes('data-image-ref') || node.includes('data-audio-ref')) {
+                        return replaceAssetRefsInHtml(node);
+                    }
+                    if (keyName === 'formula' || node.includes('tabella[')) {
+                        return remapFormulaTitles(node);
+                    }
+                    return remapStringId(node);
+                }
+                if (Array.isArray(node)) {
+                    return node.map(item => remapNode(item, keyName, false));
+                }
+                if (typeof node === 'object') {
+                    const cloned = {};
+                    Object.keys(node).forEach(k => {
+                        const v = node[k];
+                        if (isTopLevelDb && k === 'title' && typeof v === 'string' && !node.isPivot && !node.isLinkedView && titleMap[v]) {
+                            cloned[k] = titleMap[v];
+                        } else {
+                            cloned[k] = remapNode(v, k, false);
+                        }
+                    });
+                    return cloned;
+                }
+                return node;
+            };
+
+            const rehydratedDatabases = {};
+            Object.entries(modpack.databases).forEach(([oldId, rawState]) => {
+                const newId = idMap[oldId] || oldId;
+                rehydratedDatabases[newId] = remapNode(JSON.parse(JSON.stringify(rawState)), '', true);
             });
 
-            Object.keys(titleMap).forEach(oldTitle => {
-                const newTitle = titleMap[oldTitle];
-                const escapeRegExp = (string) => string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-                
-                const titlePropRegex = new RegExp(`"title":"${escapeRegExp(oldTitle)}"`, 'g');
-                stateStr = stateStr.replace(titlePropRegex, `"title":"${newTitle}"`);
-                
-                const formulaRegex1 = new RegExp(`tabella\\[\\\\?"${escapeRegExp(oldTitle)}\\\\?"\\]`, 'g');
-                const formulaRegex2 = new RegExp(`tabella\\[\\\\?'${escapeRegExp(oldTitle)}\\\\?'\\]`, 'g');
-                
-                stateStr = stateStr.replace(formulaRegex1, `tabella[\\"${newTitle}\\"]`);
-                stateStr = stateStr.replace(formulaRegex2, `tabella[\\'${newTitle}\\']`);
+            // 4. Remapping strutturale DOM e sanificazione HTML (A09 + A19)
+            let safeHtml = modpack.html;
+            if (typeof ExportManager !== 'undefined' && typeof ExportManager.sanitizeImportedHTML === 'function') {
+                safeHtml = ExportManager.sanitizeImportedHTML(safeHtml);
+            }
+
+            const tempDiv = document.createElement('div');
+            tempDiv.innerHTML = safeHtml;
+
+            tempDiv.querySelectorAll('[id]').forEach(el => {
+                const curId = el.getAttribute('id');
+                if (curId) el.setAttribute('id', remapStringId(curId));
+            });
+            tempDiv.querySelectorAll('[data-ref-id]').forEach(el => {
+                const refId = el.getAttribute('data-ref-id');
+                if (refId) el.setAttribute('data-ref-id', remapStringId(refId));
+            });
+            tempDiv.querySelectorAll('[data-table-id]').forEach(el => {
+                const tblId = el.getAttribute('data-table-id');
+                if (tblId) el.setAttribute('data-table-id', remapStringId(tblId));
+            });
+            tempDiv.querySelectorAll('img[data-image-ref], audio[data-audio-ref]').forEach(el => {
+                const attr = el.hasAttribute('data-image-ref') ? 'data-image-ref' : 'data-audio-ref';
+                const ref = el.getAttribute(attr);
+                if (ref && assetIdMap[ref]) {
+                    el.setAttribute(attr, assetIdMap[ref]);
+                } else if (ref) {
+                    missingAssets.push(ref);
+                }
+            });
+            tempDiv.querySelectorAll('a.internal-link').forEach(a => {
+                const noteId = a.getAttribute('data-note-id');
+                if (noteId && typeof Store !== 'undefined' && !Store.getNote(noteId)) {
+                    unresolvedInternalLinks.push(a.textContent.trim() || noteId);
+                }
             });
 
-            const rehydratedDatabases = JSON.parse(stateStr);
+            const finalHtmlStr = tempDiv.innerHTML;
+
             if (!AppState.databases) AppState.databases = {};
             Object.assign(AppState.databases, rehydratedDatabases);
 
+            const manifest = (modpack.manifest && typeof modpack.manifest === 'object') ? modpack.manifest : {};
             const newNoteId = Store.generateId();
             const now = new Date().toISOString();
             const newNote = {
                 id: newNoteId,
                 parentId: null,
-                title: (modpack.manifest && modpack.manifest.name) || I18n.t('pkg_manager.imported_module_title'),
-                content: htmlStr,
+                title: manifest.name || I18n.t('pkg_manager.imported_module_title'),
+                content: finalHtmlStr,
                 isMarked: false,
                 expanded: true,
                 createdAt: now,
@@ -281,6 +475,21 @@ const PackageManager = {
 
             Store.triggerAutoSave(true);
             if (typeof UI.showToast !== 'undefined') UI.showToast(I18n.t('pkg_manager.install_success_toast', { title: newNote.title }), "success");
+
+            const warnings = [];
+            if (missingAssets.length > 0) {
+                const uniq = Array.from(new Set(missingAssets));
+                console.warn('[PackageManager] Allegati mancanti nel Modpack:', uniq);
+                warnings.push(`Allegati mancanti (${uniq.length}): ${uniq.slice(0, 10).join(', ')}${uniq.length > 10 ? ', ...' : ''}`);
+            }
+            if (unresolvedInternalLinks.length > 0) {
+                const uniq = Array.from(new Set(unresolvedInternalLinks));
+                console.warn('[PackageManager] Link interni verso note assenti:', uniq);
+                warnings.push(`Link interni non risolti (${uniq.length}): ${uniq.slice(0, 10).join(', ')}${uniq.length > 10 ? ', ...' : ''}`);
+            }
+            if (warnings.length > 0) {
+                alert(`Modpack installato con avvisi:\n\n${warnings.join('\n\n')}`);
+            }
 
         } catch (err) {
             console.error("Errore transazione V2 Modpack:", err);

@@ -12,6 +12,7 @@
  * FIX SIDEBAR SYNC ON DELETE: deleteJournal invoca UI.renderTree() per aggiornare la sidebar alla rimozione del diario.
  * FIX FOCUS POST-RENDER: Applicazione sincrona immediata del focus su _focusAfterRender (delegando al setTimeout il solo scroll) e fallback di ripristino cursore su voci con soli <br> in focusBackup.
  * FIX ESCAPE TITOLO: state.title escapato con UI.escapeHTML() nel template iniziale di wrapper.innerHTML.
+ * FIX CSV FORMULA INJECTION (A14): Neutralizzazione con apostrofo per valori che iniziano con =, +, -, @, tab o CR in exportJournalCSV e quoting completo di \r.
  */
 
 const JournalManager = {
@@ -396,7 +397,11 @@ const JournalManager = {
                 tempDiv.innerHTML = entry.content.replace(/<br\s*[\/]?>/gi, '\n');
                 let cleanText = (tempDiv.innerText || tempDiv.textContent).trim();
 
-                if (cleanText.includes(';') || cleanText.includes('"') || cleanText.includes('\n')) {
+                if (/^\s*[=+\-@\t\r]/.test(cleanText)) {
+                    cleanText = "'" + cleanText;
+                }
+
+                if (cleanText.includes(';') || cleanText.includes('"') || cleanText.includes('\n') || cleanText.includes('\r')) {
                     cleanText = `"${cleanText.replace(/"/g, '""')}"`;
                 }
 

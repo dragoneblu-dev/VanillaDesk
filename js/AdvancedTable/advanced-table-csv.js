@@ -8,11 +8,42 @@
  *   - Step 1: Modalità (Sostituisci vs Aggiungi), file CSV, file Schema JSON opzionale, separatore e intestazioni.
  *   - Step 2: Anteprima valori e Mapping Colonne (destinazione, rinomina, tipologia, DB target relazioni).
  * - Matching per nome sui record delle tabelle collegate (relation) e sui titoli nota (note_link).
+ * - FIX A15/A16/A17: Parsing numeri europei/US (_parseImportedNumber), serializzazione sicura valori multipli
+ *   con virgola (' | '), matching Schema JSON per nome colonna, ripristino configurazione rollup, conferma esplicita
+ *   prima di cestinare record_note in modalità Sostituisci e report finale per relazioni/note_link ambigui o irrisolti.
  */
 
 Object.assign(AdvancedTable, {
 
     _pendingCsvImport: null,
+
+    _parseImportedNumber: (rawStr) => {
+        let s = String(rawStr || '').replace(/[€$%\s\u00A0]/g, '').trim();
+        if (!s) return NaN;
+        const lastComma = s.lastIndexOf(',');
+        const lastDot = s.lastIndexOf('.');
+        if (lastComma !== -1 && lastDot !== -1) {
+            if (lastComma > lastDot) {
+                s = s.replace(/\./g, '').replace(',', '.');
+            } else {
+                s = s.replace(/,/g, '');
+            }
+        } else if (lastComma !== -1) {
+            if ((s.match(/,/g) || []).length > 1) s = s.replace(/,/g, '');
+            else s = s.replace(',', '.');
+        } else if (lastDot !== -1 && (s.match(/\./g) || []).length > 1) {
+            s = s.replace(/\./g, '');
+        }
+        if (!/^-?\d+(?:\.\d+)?$/.test(s)) return NaN;
+        return parseFloat(s);
+    },
+
+    _joinCsvMultiValues: (values) => {
+        const clean = (values || []).map(v => String(v ?? '')).filter(v => v !== '');
+        if (clean.length === 0) return '';
+        const sep = clean.some(v => v.includes(',')) ? ' | ' : ', ';
+        return clean.join(sep);
+    },
 
     _triggerFileDownload: (contentStr, mimeType, filename) => {
         const blob = new Blob([contentStr], { type: mimeType });
@@ -58,10 +89,10 @@ Object.assign(AdvancedTable, {
                         const srcColDef = data.sourceState.columns.find(c => c.id === col.sourceColId);
                         if (srcColDef && srcColDef.type === 'relation') {
                             const rawArray = Array.isArray(row.rawGroupKeys[cIdx]) ? row.rawGroupKeys[cIdx] : [row.rawGroupKeys[cIdx]];
-                            val = rawArray.join(', ');
+                            val = AdvancedTable._joinCsvMultiValues(rawArray);
                         }
                     }
-                    if (Array.isArray(val)) val = val.join(', ');
+                    if (Array.isArray(val)) val = AdvancedTable._joinCsvMultiValues(val);
                     return TableManager.CSV.escapeCSV(String(val), separator);
                 });
                 csvContent += rowData.join(separator) + "\n";
@@ -95,13 +126,13 @@ Object.assign(AdvancedTable, {
                     }
                 } else if (col.type === 'relation' || col.type === 'relation_backlink') {
                     const details = AdvancedTable.resolveRelationDetails(col, val, renderCache);
-                    val = details.map(d => d.name).filter(name => name && name !== orphanLabel).join(', ');
+                    val = AdvancedTable._joinCsvMultiValues(details.map(d => d.name).filter(name => name && name !== orphanLabel));
                 } else if (col.type === 'note_link' || col.type === 'record_note') {
                     val = AdvancedTable.getFormatDisplayValue(col, val, renderCache);
                 } else if (col.type === 'button') {
                     val = '';
                 } else if (Array.isArray(val)) {
-                    val = val.join(', ');
+                    val = AdvancedTable._joinCsvMultiValues(val);
                 }
 
                 return TableManager.CSV.escapeCSV(String(val !== undefined && val !== null ? val : ''), separator);
@@ -510,10 +541,7 @@ Object.assign(AdvancedTable, {
         const boolSet = new Set(['sì', 'si', 'yes', 'true', 'false', 'no', '1', '0', '☑ sì', '☐ no']);
         if (samples.every(s => boolSet.has(s.toLowerCase()))) return 'checkbox';
 
-        if (samples.every(s => {
-            const clean = s.replace(/[€$%\s]/g, '').replace(',', '.');
-            return clean !== '' && !isNaN(clean) && isFinite(Number(clean));
-        })) return 'number';
+        if (samples.every(s => !isNaN(AdvancedTable._parseImportedNumber(s)))) return 'number';
 
         if (samples.every(s => /^(https?:\/\/\S+|www\.\S+\.\S+)$/i.test(s))) {
             return 'url';
@@ -629,10 +657,26 @@ Object.assign(AdvancedTable, {
 
         const colMappings = [];
         const usedExistingIds = new Set();
+        const usedSchemaIndices = new Set();
 
         for (let idx = 0; idx < totalCols; idx++) {
             const srcHeader = headers[idx] || I18n.t('table_csv.default_column_name', { index: idx + 1 });
-            const schemaCol = (ctx.schemaObj && ctx.schemaObj.columns[idx]) ? ctx.schemaObj.columns[idx] : null;
+            let schemaCol = null;
+
+            // Matching Schema JSON prioritario per nome intestazione (A16), fallback su posizione solo senza intestazioni
+            if (ctx.schemaObj && Array.isArray(ctx.schemaObj.columns)) {
+                if (effectiveHasHeaders) {
+                    const lowerSrc = srcHeader.trim().toLowerCase();
+                    const sIdx = ctx.schemaObj.columns.findIndex((sc, si) => !usedSchemaIndices.has(si) && (sc.name || '').trim().toLowerCase() === lowerSrc);
+                    if (sIdx !== -1) {
+                        usedSchemaIndices.add(sIdx);
+                        schemaCol = ctx.schemaObj.columns[sIdx];
+                    }
+                } else if (ctx.schemaObj.columns[idx] && !usedSchemaIndices.has(idx)) {
+                    usedSchemaIndices.add(idx);
+                    schemaCol = ctx.schemaObj.columns[idx];
+                }
+            }
 
             const samples = [];
             for (let r = 0; r < dataRows.length && samples.length < 2; r++) {
@@ -934,7 +978,7 @@ Object.assign(AdvancedTable, {
     },
 
     _buildRelationNameLookup: (col) => {
-        const lookup = new Map();
+        const lookup = new Map(); // lowercaseName -> Array<rowId>
         if (!col || !col.targetTableId) return lookup;
 
         const targetState = AdvancedTable.getTableState(col.targetTableId);
@@ -961,8 +1005,9 @@ Object.assign(AdvancedTable, {
                 : String(rawVal || '');
 
             const cleanKey = String(displayStr || '').trim().toLowerCase();
-            if (cleanKey && !lookup.has(cleanKey)) {
-                lookup.set(cleanKey, tRow.id);
+            if (cleanKey) {
+                if (!lookup.has(cleanKey)) lookup.set(cleanKey, []);
+                lookup.get(cleanKey).push(tRow.id);
             }
         });
 
@@ -991,12 +1036,31 @@ Object.assign(AdvancedTable, {
             }
         }
 
+        let state = AdvancedTable.getState(ctx.realTableId);
+        if (!state) return;
+
+        // Conferma esplicita prima di spostare nel Cestino eventuali record_note esistenti in modalità Sostituisci (A17)
+        if (ctx.importMode === 'replace') {
+            let linkedNotesToTrash = 0;
+            const recCols = (state.columns || []).filter(c => c.type === 'record_note');
+            if (recCols.length > 0 && typeof Store !== 'undefined') {
+                (state.rows || []).forEach(r => {
+                    recCols.forEach(c => {
+                        const noteId = r.cells ? r.cells[c.id] : null;
+                        if (noteId && Store.getNote(noteId)) linkedNotesToTrash++;
+                    });
+                });
+            }
+            if (linkedNotesToTrash > 0) {
+                const proceed = confirm(`Attenzione: sostituendo i dati del database, ${linkedNotesToTrash} pagine collegate (record_note) verranno spostate nel Cestino e non saranno ripristinate automaticamente dal CSV.\n\nVuoi procedere comunque?`);
+                if (!proceed) return;
+            }
+        }
+
         if (typeof Editor !== 'undefined' && typeof Editor.saveSnapshot === 'function') {
             Editor.saveSnapshot();
         }
 
-        let state = AdvancedTable.getState(ctx.realTableId);
-        if (!state) return;
         if (!state.selectOptions) state.selectOptions = {};
         if (!state.selectColors) state.selectColors = {};
 
@@ -1220,6 +1284,21 @@ Object.assign(AdvancedTable, {
             });
         });
 
+        // Ripristina la configurazione delle colonne Rollup da Schema JSON con rimappatura di relationColId (A16)
+        activeMappings.forEach((m, idx) => {
+            const binding = resolvedBindings[idx];
+            if (!binding || !m.schemaCol || binding.col.type !== 'rollup') return;
+            const col = binding.col;
+            const sc = m.schemaCol;
+            if (sc.rollupDirection) col.rollupDirection = sc.rollupDirection;
+            if (sc.targetTableId) col.targetTableId = sc.targetTableId;
+            if (sc.targetColId) col.targetColId = sc.targetColId;
+            if (sc.foreignRelColId) col.foreignRelColId = sc.foreignRelColId;
+            if (sc.relationColId) {
+                col.relationColId = colIdRemap[sc.relationColId] || sc.relationColId;
+            }
+        });
+
         // Rimappa eventuali vecchi ID colonna presenti nelle formule importate da Schema JSON
         Object.keys(colIdRemap).forEach(oldId => {
             const newId = colIdRemap[oldId];
@@ -1331,16 +1410,22 @@ Object.assign(AdvancedTable, {
             }
         }
 
-        // Prepara mappa note attive per eventuale matching note_link
+        // Prepara mappa note attive (con array per rilevare titoli omonimi - A17)
         const notesTitleMap = new Map();
         if (AppState.notes) {
             AppState.notes.forEach(n => {
                 if (n && !n.deletedAt && n.title) {
                     const key = n.title.trim().toLowerCase();
-                    if (!notesTitleMap.has(key)) notesTitleMap.set(key, n);
+                    if (!notesTitleMap.has(key)) notesTitleMap.set(key, []);
+                    notesTitleMap.get(key).push(n);
                 }
             });
         }
+
+        const unresolvedRelations = new Set();
+        const ambiguousRelations = new Set();
+        const unresolvedNoteLinks = new Set();
+        const ambiguousNoteLinks = new Set();
 
         // 3. Costruzione e Iniezione Righe
         const baseNow = Date.now();
@@ -1400,8 +1485,7 @@ Object.assign(AdvancedTable, {
                     const lower = rawVal.toLowerCase();
                     newRow.cells[col.id] = ['sì', 'si', 'yes', 'true', '1', 'v', '☑ sì'].includes(lower);
                 } else if (col.type === 'number') {
-                    const cleanNum = rawVal.replace(/[€$%\s]/g, '').replace(',', '.');
-                    const n = parseFloat(cleanNum);
+                    const n = AdvancedTable._parseImportedNumber(rawVal);
                     newRow.cells[col.id] = isNaN(n) ? '' : n;
                 } else if (col.type === 'date' || col.type === 'datetime') {
                     const isDateTime = col.type === 'datetime';
@@ -1420,9 +1504,18 @@ Object.assign(AdvancedTable, {
                     const tMatch = rawVal.match(/(\d{1,2}:\d{2})/);
                     newRow.cells[col.id] = tMatch ? tMatch[1].padStart(5, '0') : '';
                 } else if (col.type === 'multi-select') {
-                    const parts = rawVal.split(',').map(s => s.trim()).filter(Boolean);
-                    newRow.cells[col.id] = parts;
                     if (!state.selectOptions[col.id]) state.selectOptions[col.id] = [];
+                    let parts = [];
+                    if (rawVal) {
+                        if (rawVal.includes(' | ')) {
+                            parts = rawVal.split(' | ').map(s => s.trim()).filter(Boolean);
+                        } else if (state.selectOptions[col.id].some(opt => opt.toLowerCase() === rawVal.toLowerCase())) {
+                            parts = [rawVal];
+                        } else {
+                            parts = rawVal.split(',').map(s => s.trim()).filter(Boolean);
+                        }
+                    }
+                    newRow.cells[col.id] = parts;
                     parts.forEach(p => {
                         if (!state.selectOptions[col.id].includes(p)) state.selectOptions[col.id].push(p);
                     });
@@ -1434,27 +1527,39 @@ Object.assign(AdvancedTable, {
                     }
                 } else if (col.type === 'relation') {
                     if (!rawVal || !b.relLookup || b.relLookup.size === 0) {
+                        if (rawVal) unresolvedRelations.add(`${col.name}: ${rawVal}`);
                         newRow.cells[col.id] = [];
                     } else {
-                        const exactId = b.relLookup.get(rawVal.toLowerCase());
-                        if (exactId) {
-                            newRow.cells[col.id] = [exactId];
+                        const exactMatches = b.relLookup.get(rawVal.toLowerCase());
+                        if (exactMatches && exactMatches.length > 0) {
+                            if (exactMatches.length > 1) ambiguousRelations.add(`${col.name}: ${rawVal}`);
+                            newRow.cells[col.id] = [exactMatches[0]];
                         } else {
-                            const tokens = rawVal.split(',').map(s => s.trim()).filter(Boolean);
+                            const tokens = (rawVal.includes(' | ') ? rawVal.split(' | ') : rawVal.split(','))
+                                .map(s => s.trim())
+                                .filter(Boolean);
                             const matchedIds = [];
                             tokens.forEach(tok => {
-                                const id = b.relLookup.get(tok.toLowerCase());
-                                if (id && !matchedIds.includes(id)) matchedIds.push(id);
+                                const matches = b.relLookup.get(tok.toLowerCase());
+                                if (matches && matches.length > 0) {
+                                    if (matches.length > 1) ambiguousRelations.add(`${col.name}: ${tok}`);
+                                    if (!matchedIds.includes(matches[0])) matchedIds.push(matches[0]);
+                                } else {
+                                    unresolvedRelations.add(`${col.name}: ${tok}`);
+                                }
                             });
                             newRow.cells[col.id] = col.singleRecord && matchedIds.length > 1 ? [matchedIds[0]] : matchedIds;
                         }
                     }
                 } else if (col.type === 'note_link') {
                     if (rawVal) {
-                        const matchedNote = notesTitleMap.get(rawVal.toLowerCase());
-                        if (matchedNote) {
+                        const matches = notesTitleMap.get(rawVal.toLowerCase());
+                        if (matches && matches.length > 0) {
+                            if (matches.length > 1) ambiguousNoteLinks.add(`${col.name}: ${rawVal}`);
+                            const matchedNote = matches[0];
                             newRow.cells[col.id] = { noteId: matchedNote.id, title: matchedNote.title, anchor: null, refId: null };
                         } else {
+                            unresolvedNoteLinks.add(`${col.name}: ${rawVal}`);
                             newRow.cells[col.id] = null;
                         }
                     } else {
@@ -1494,6 +1599,31 @@ Object.assign(AdvancedTable, {
 
         if (typeof UI !== 'undefined' && UI.showToast) {
             UI.showToast(I18n.t('adv_csv.import_success_toast', { count: importedCount }), "success");
+        }
+
+        const warnings = [];
+        if (ambiguousRelations.size > 0) {
+            const list = Array.from(ambiguousRelations);
+            console.warn('[AdvancedTableCSV] Relazioni ambigue (più record omonimi):', list);
+            warnings.push(`Relazioni ambigue (${list.length}): ${list.slice(0, 10).join(', ')}${list.length > 10 ? ', ...' : ''}`);
+        }
+        if (unresolvedRelations.size > 0) {
+            const list = Array.from(unresolvedRelations);
+            console.warn('[AdvancedTableCSV] Relazioni non risolte:', list);
+            warnings.push(`Relazioni non risolte (${list.length}): ${list.slice(0, 10).join(', ')}${list.length > 10 ? ', ...' : ''}`);
+        }
+        if (ambiguousNoteLinks.size > 0) {
+            const list = Array.from(ambiguousNoteLinks);
+            console.warn('[AdvancedTableCSV] Link a nota ambigui (più note omonime):', list);
+            warnings.push(`Link a nota ambigui (${list.length}): ${list.slice(0, 10).join(', ')}${list.length > 10 ? ', ...' : ''}`);
+        }
+        if (unresolvedNoteLinks.size > 0) {
+            const list = Array.from(unresolvedNoteLinks);
+            console.warn('[AdvancedTableCSV] Link a nota non trovati:', list);
+            warnings.push(`Link a nota non trovati (${list.length}): ${list.slice(0, 10).join(', ')}${list.length > 10 ? ', ...' : ''}`);
+        }
+        if (warnings.length > 0) {
+            alert(`Importazione completata con avvisi:\n\n${warnings.join('\n\n')}`);
         }
     }
 });

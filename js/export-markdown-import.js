@@ -2,16 +2,79 @@
  * js/export-markdown-import.js
  * Sottomodulo di ExportManager dedicato all'Importazione e Parsing di file Markdown.
  * - Estrae i tag e le proprietà di pagina per l'integrazione con SYS_PROPERTIES_DB (getNoteTags, saveNoteTagsToSystemDB).
- * - Parser deterministico Frontmatter YAML Obsidian (parseYamlFrontmatter).
- * - Sincronizzazione automatica delle proprietà Frontmatter in SYS_PROPERTIES_DB (saveNotePropertiesToSystemDB).
- * - Estrazione integrata di tag YAML ed hashtag nel corpo del testo (extractTagsFromMarkdown).
- * - Interfaccia di apertura file e pipeline transazionale di creazione nota (importMarkdown, processMarkdownImport).
- * - Parser completo da Markdown a HTML (parseMarkdownToHTML, _parseMarkdownCellText) con tokenizzazione
- *   isolata per blocchi di codice, tabelle pipe con allineamento colonne, inline code e blockquote/callout continui.
+ * - Parser deterministico Frontmatter YAML Obsidian (parseYamlFrontmatter) BOM-safe, EOF-safe, chiavi Unicode,
+ *   block scalar (| / >) e preservazione delle strutture annidate senza promuoverle a colonne radice.
+ * - Sincronizzazione automatica delle proprietà Frontmatter in SYS_PROPERTIES_DB (saveNotePropertiesToSystemDB)
+ *   con mappatura delle chiavi canoniche (title/created/updated/favorite) e protezione contro perdita dati su conflitto di tipo.
+ * - Estrazione integrata di tag YAML ed hashtag nel corpo (extractTagsFromMarkdown).
+ * - Interfaccia di apertura file e pipeline transazionale di creazione nota (importMarkdown, processMarkdownImport)
+ *   con risoluzione dei wikilink [[...]] verso le note esistenti e avviso per immagini locali non copiabili.
+ * - Parser completo da Markdown a HTML (parseMarkdownToHTML, _parseMarkdownCellText) con sanificazione XSS locale
+ *   (sanitizeImportedHTML) contro script, handler on* e schemi pericolosi (javascript:, vbscript:, data:text/html).
  * CLEAN I18N CALLS: Chiamate dirette a I18n.t() senza controlli ternari o stringhe di fallback duplicate.
  */
 
 Object.assign(ExportManager, {
+
+    _frontmatterRegex: /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/,
+
+    _inferYamlColumnType: (val) => {
+        if (typeof val === 'boolean') return 'checkbox';
+        if (Array.isArray(val)) return 'multi-select';
+        if (typeof val === 'number') return 'number';
+
+        const str = String(val).trim();
+        if (!str) return null;
+        if (str.toLowerCase() === 'true' || str.toLowerCase() === 'false') return 'checkbox';
+        if (/^\[\[\s*[^\]|#]+?(?:#[^\]|]+?)?(?:\|[^\]]+?)?\s*\]\]$/.test(str)) return 'note_link';
+        if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return 'date';
+        if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(str)) return 'datetime';
+        if (/^-?\d+(\.\d+)?$/.test(str)) return 'number';
+        return 'text';
+    },
+
+    // Sanificazione difensiva dell'HTML grezzo importato da Markdown di terze parti
+    sanitizeImportedHTML: (html) => {
+        if (!html || typeof html !== 'string') return '';
+        const doc = new DOMParser().parseFromString(`<div>${html}</div>`, 'text/html');
+        const root = doc.body.firstElementChild;
+        if (!root) return '';
+
+        root.querySelectorAll('script, style, object, embed, applet, form, meta, link, base, noscript, iframe, foreignObject').forEach(el => {
+            el.remove();
+        });
+
+        root.querySelectorAll('*').forEach(el => {
+            const tag = el.tagName.toUpperCase();
+            Array.from(el.attributes).forEach(attr => {
+                const name = attr.name.toLowerCase();
+                const val = (attr.value || '').trim();
+                const compactVal = val.replace(/[\s\u0000-\u001F]+/g, '').toLowerCase();
+
+                if (name.startsWith('on')) {
+                    el.removeAttribute(attr.name);
+                    return;
+                }
+
+                if (['href', 'xlink:href', 'action', 'formaction'].includes(name)) {
+                    if (/^(javascript:|vbscript:|data:)/i.test(compactVal)) {
+                        el.removeAttribute(attr.name);
+                    }
+                    return;
+                }
+
+                if (name === 'src') {
+                    const isDangerousScheme = /^(javascript:|vbscript:)/i.test(compactVal) ||
+                        (compactVal.startsWith('data:') && !((tag === 'IMG' && compactVal.startsWith('data:image/')) || (tag === 'AUDIO' && compactVal.startsWith('data:audio/'))));
+                    if (isDangerousScheme) {
+                        el.removeAttribute(attr.name);
+                    }
+                }
+            });
+        });
+
+        return root.innerHTML;
+    },
 
     // Recupera i tag di una specifica nota da SYS_PROPERTIES_DB
     getNoteTags: (noteId) => {
@@ -73,109 +136,161 @@ Object.assign(ExportManager, {
 
     // =========================================================================
     // PARSER DETERMINISTICO FRONTMATTER YAML OBSIDIAN
-    // Estrae tutte le proprietà scalari, liste, booleani, date, numeri e wikilinks
+    // Estrae tutte le proprietà scalari, chiavi Unicode, liste, block scalar e strutture annidate
     // =========================================================================
     parseYamlFrontmatter: (yamlText) => {
         if (!yamlText || typeof yamlText !== 'string') return {};
-        const lines = yamlText.split(/\r?\n/);
+        const lines = yamlText.replace(/^\uFEFF/, '').split(/\r?\n/);
         const result = {};
         let currentKey = null;
-        let currentList = null;
+        let currentMode = null; // 'pending' | 'list' | 'block' | 'nested'
+        let blockFold = false;
+        let bufferLines = [];
+
+        const stripOuterQuotes = (str) => {
+            const s = str.trim();
+            if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
+                return s.slice(1, -1).trim();
+            }
+            return s;
+        };
+
+        const flushPending = () => {
+            if (!currentKey) return;
+            if (currentMode === 'pending') {
+                result[currentKey] = '';
+            } else if (currentMode === 'block') {
+                const minIndent = bufferLines.reduce((min, l) => {
+                    if (!l.trim()) return min;
+                    const m = l.match(/^(\s*)/);
+                    return Math.min(min, m ? m[1].length : 0);
+                }, Infinity);
+                const stripped = bufferLines.map(l => minIndent === Infinity ? l.trim() : l.slice(minIndent));
+                result[currentKey] = blockFold
+                    ? stripped.map(l => l.trim()).join(' ').trim()
+                    : stripped.join('\n').trimEnd();
+            } else if (currentMode === 'nested') {
+                const minIndent = bufferLines.reduce((min, l) => {
+                    if (!l.trim()) return min;
+                    const m = l.match(/^(\s*)/);
+                    return Math.min(min, m ? m[1].length : 0);
+                }, Infinity);
+                result[currentKey] = bufferLines.map(l => minIndent === Infinity ? l.trim() : l.slice(minIndent)).join('\n').trimEnd();
+            }
+            currentKey = null;
+            currentMode = null;
+            blockFold = false;
+            bufferLines = [];
+        };
 
         for (let i = 0; i < lines.length; i++) {
             const line = lines[i];
             const trimmed = line.trim();
-            if (!trimmed || trimmed.startsWith('#')) continue;
+            if (!trimmed && currentMode !== 'block') continue;
+            if (trimmed.startsWith('#') && currentMode !== 'block') continue;
 
-            // Rileva elemento di lista YAML indentato con trattino: "  - valore" o "- valore"
-            const listMatch = line.match(/^\s*-\s+(.*)$/);
-            if (listMatch && currentKey) {
-                let itemVal = listMatch[1].trim();
-                if ((itemVal.startsWith('"') && itemVal.endsWith('"')) || (itemVal.startsWith("'") && itemVal.endsWith("'"))) {
-                    itemVal = itemVal.slice(1, -1).trim();
+            const isIndented = /^\s+/.test(line);
+
+            if (currentKey && (currentMode === 'block' || currentMode === 'nested')) {
+                if (isIndented || !trimmed) {
+                    bufferLines.push(line);
+                    continue;
                 }
-                if (currentList) {
-                    currentList.push(itemVal);
+                flushPending();
+            }
+
+            // Rileva elemento di lista YAML: "  - valore" o "- valore" (solo dopo una chiave)
+            const listMatch = line.match(/^\s*-\s+(.*)$/);
+            if (listMatch && currentKey && (currentMode === 'pending' || currentMode === 'list')) {
+                const itemVal = stripOuterQuotes(listMatch[1]);
+                if (currentMode === 'pending') {
+                    result[currentKey] = [itemVal];
+                    currentMode = 'list';
                 } else {
-                    currentList = [itemVal];
-                    result[currentKey] = currentList;
+                    result[currentKey].push(itemVal);
                 }
                 continue;
             }
 
-            // Rileva coppia chiave: valore
-            const keyValMatch = line.match(/^([a-zA-Z0-9_\-\s]+?)\s*:(.*)$/);
-            if (keyValMatch) {
-                currentKey = keyValMatch[1].trim();
-                currentList = null;
-                let rawVal = keyValMatch[2].trim();
+            // Righe indentate non-lista sotto una chiave vuota: trattate come blocco/sotto-mappa annidata
+            if (isIndented && currentKey && currentMode === 'pending') {
+                currentMode = 'nested';
+                bufferLines = [line];
+                continue;
+            }
 
-                if (!rawVal) {
-                    // Inizio potenziale di una lista multilinea (es. tags: o aliases:)
-                    result[currentKey] = [];
-                    currentList = result[currentKey];
-                } else if (rawVal.startsWith('[') && rawVal.endsWith(']')) {
-                    // Array inline: [item1, item2, ...] con parsing sicuro di virgolette e wikilinks
-                    const inner = rawVal.slice(1, -1).trim();
-                    if (!inner) {
-                        result[currentKey] = [];
-                    } else {
-                        const items = [];
-                        let buffer = '';
-                        let inQuotes = false;
-                        let quoteChar = '';
-                        let inWiki = false;
+            // Rileva solo coppie chiave: valore top-level (supporto chiavi Unicode)
+            if (!isIndented) {
+                const keyValMatch = line.match(/^([^:\r\n#][^:\r\n]*?):(?:\s(.*))?$/);
+                if (keyValMatch) {
+                    flushPending();
+                    currentKey = keyValMatch[1].trim();
+                    const rawVal = (keyValMatch[2] || '').trim();
 
-                        for (let c = 0; c < inner.length; c++) {
-                            const ch = inner[c];
-                            if (!inQuotes && (ch === '"' || ch === "'")) {
-                                inQuotes = true;
-                                quoteChar = ch;
-                            } else if (inQuotes && ch === quoteChar) {
-                                inQuotes = false;
-                            } else if (!inQuotes && ch === '[' && inner[c + 1] === '[') {
-                                inWiki = true;
-                                buffer += ch;
-                                continue;
-                            } else if (!inQuotes && ch === ']' && inner[c - 1] === ']') {
-                                inWiki = false;
-                                buffer += ch;
-                                continue;
-                            } else if (!inQuotes && !inWiki && ch === ',') {
-                                let cleanItem = buffer.trim();
-                                if ((cleanItem.startsWith('"') && cleanItem.endsWith('"')) || (cleanItem.startsWith("'") && cleanItem.endsWith("'"))) {
-                                    cleanItem = cleanItem.slice(1, -1).trim();
+                    if (!rawVal) {
+                        currentMode = 'pending';
+                    } else if (/^[|>][+-]?$/.test(rawVal)) {
+                        currentMode = 'block';
+                        blockFold = rawVal.startsWith('>');
+                        bufferLines = [];
+                    } else if (rawVal.startsWith('[') && rawVal.endsWith(']')) {
+                        // Array inline: [item1, item2, ...] con parsing sicuro di virgolette e wikilinks
+                        const inner = rawVal.slice(1, -1).trim();
+                        if (!inner) {
+                            result[currentKey] = [];
+                        } else {
+                            const items = [];
+                            let buffer = '';
+                            let inQuotes = false;
+                            let quoteChar = '';
+                            let inWiki = false;
+
+                            for (let c = 0; c < inner.length; c++) {
+                                const ch = inner[c];
+                                if (!inQuotes && (ch === '"' || ch === "'")) {
+                                    inQuotes = true;
+                                    quoteChar = ch;
+                                } else if (inQuotes && ch === quoteChar) {
+                                    inQuotes = false;
+                                } else if (!inQuotes && ch === '[' && inner[c + 1] === '[') {
+                                    inWiki = true;
+                                    buffer += ch;
+                                    continue;
+                                } else if (!inQuotes && ch === ']' && inner[c - 1] === ']') {
+                                    inWiki = false;
+                                    buffer += ch;
+                                    continue;
+                                } else if (!inQuotes && !inWiki && ch === ',') {
+                                    const cleanItem = stripOuterQuotes(buffer);
+                                    if (cleanItem) items.push(cleanItem);
+                                    buffer = '';
+                                    continue;
                                 }
+                                buffer += ch;
+                            }
+                            if (buffer.trim()) {
+                                const cleanItem = stripOuterQuotes(buffer);
                                 if (cleanItem) items.push(cleanItem);
-                                buffer = '';
-                                continue;
                             }
-                            buffer += ch;
+                            result[currentKey] = items;
                         }
-                        if (buffer.trim()) {
-                            let cleanItem = buffer.trim();
-                            if ((cleanItem.startsWith('"') && cleanItem.endsWith('"')) || (cleanItem.startsWith("'") && cleanItem.endsWith("'"))) {
-                                cleanItem = cleanItem.slice(1, -1).trim();
-                            }
-                            if (cleanItem) items.push(cleanItem);
-                        }
-                        result[currentKey] = items;
+                        currentKey = null;
+                        currentMode = null;
+                    } else {
+                        result[currentKey] = stripOuterQuotes(rawVal);
+                        currentKey = null;
+                        currentMode = null;
                     }
-                } else {
-                    // Valore scalare singolo (rimuove virgolette esterne se presenti)
-                    if ((rawVal.startsWith('"') && rawVal.endsWith('"')) || (rawVal.startsWith("'") && rawVal.endsWith("'"))) {
-                        rawVal = rawVal.slice(1, -1).trim();
-                    }
-                    result[currentKey] = rawVal;
                 }
             }
         }
 
+        flushPending();
         return result;
     },
 
     // Salva tutte le proprietà estratte dal Frontmatter YAML in SYS_PROPERTIES_DB creando dinamicamente le colonne
-    saveNotePropertiesToSystemDB: (noteId, propertiesObj, noteMap = null, skipEnsure = false) => {
+    saveNotePropertiesToSystemDB: (noteId, propertiesObj, noteMap = null, skipEnsure = false, inferredTypesMap = null) => {
         if (!noteId || !propertiesObj || typeof propertiesObj !== 'object') return;
         if (!skipEnsure && typeof AdvancedTable !== 'undefined') {
             AdvancedTable.ensureSystemPropertiesDB();
@@ -198,6 +313,8 @@ Object.assign(ExportManager, {
         if (!propsDb.selectOptions) propsDb.selectOptions = {};
         if (!propsDb.selectColors) propsDb.selectColors = {};
 
+        const targetNoteObj = typeof Store !== 'undefined' ? Store.getNote(noteId) : null;
+
         for (const [rawKey, rawVal] of Object.entries(propertiesObj)) {
             const cleanKey = rawKey.trim();
             if (!cleanKey) continue;
@@ -211,28 +328,36 @@ Object.assign(ExportManager, {
                 continue;
             }
 
+            // Chiavi canoniche di nota: non creare colonne duplicate in SYS_PROPERTIES_DB
+            if (lowerKey === 'title') continue;
+            if (lowerKey === 'favorite') {
+                if (targetNoteObj) {
+                    targetNoteObj.isMarked = (rawVal === true || String(rawVal).toLowerCase() === 'true' || String(rawVal).toLowerCase() === 'yes');
+                    targetNoteObj._isDirty = true;
+                }
+                continue;
+            }
+            if (lowerKey === 'created' || lowerKey === 'updated') {
+                if (targetNoteObj && rawVal) {
+                    const parsedDate = new Date(String(rawVal));
+                    if (!isNaN(parsedDate.getTime())) {
+                        if (lowerKey === 'created') targetNoteObj.createdAt = parsedDate.toISOString();
+                        else targetNoteObj.updatedAt = parsedDate.toISOString();
+                        targetNoteObj._isDirty = true;
+                    }
+                }
+                continue;
+            }
+
             // Esclude chiavi di sistema interne
             if (lowerKey === 'id' || lowerKey === 'sys_c_note') continue;
 
             // 2. Controllo o creazione della colonna in SYS_PROPERTIES_DB
             let colDef = propsDb.columns.find(c => c.name.toLowerCase() === lowerKey || c.id.toLowerCase() === `prop_${lowerKey}`);
             
-            // Rilevamento automatico del tipo di dato dal valore
-            const inferColumnType = (val) => {
-                if (typeof val === 'boolean') return 'checkbox';
-                if (Array.isArray(val)) return 'multi-select';
-                if (typeof val === 'number') return 'number';
-
-                const str = String(val).trim();
-                if (str.toLowerCase() === 'true' || str.toLowerCase() === 'false') return 'checkbox';
-                if (/^\[\[(.*?)\]\]$/.test(str)) return 'note_link';
-                if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return 'date';
-                if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(str)) return 'datetime';
-                if (/^-?\d+(\.\d+)?$/.test(str)) return 'number';
-                return 'text';
-            };
-
-            const inferredType = inferColumnType(rawVal);
+            const inferredType = (inferredTypesMap && inferredTypesMap.get(lowerKey)) ||
+                ExportManager._inferYamlColumnType(rawVal) ||
+                'text';
 
             if (!colDef) {
                 const newColId = 'prop_' + Store.generateId();
@@ -246,7 +371,7 @@ Object.assign(ExportManager, {
                 propsDb.columns.push(colDef);
             }
 
-            // 3. Normalizzazione e assegnazione del valore nella cella
+            // 3. Normalizzazione e assegnazione del valore nella cella (senza perdita silenziosa su conflitti tipo)
             if (colDef.type === 'note_link') {
                 const rawStr = String(rawVal).trim();
                 const wikiMatch = rawStr.match(/^\[\[\s*([^\]|#]+?)(?:#([^\]|]+?))?(?:\|([^\]]+?))?\s*\]\]$/);
@@ -277,10 +402,26 @@ Object.assign(ExportManager, {
                     refId: null
                 };
             } else if (colDef.type === 'checkbox') {
-                sysRow.cells[colDef.id] = (rawVal === true || String(rawVal).toLowerCase() === 'true' || String(rawVal).toLowerCase() === 'yes');
+                const lowerBool = String(rawVal).trim().toLowerCase();
+                if (rawVal === true || lowerBool === 'true' || lowerBool === 'yes') {
+                    sysRow.cells[colDef.id] = true;
+                } else if (rawVal === false || lowerBool === 'false' || lowerBool === 'no' || lowerBool === '') {
+                    sysRow.cells[colDef.id] = false;
+                } else {
+                    console.warn(`[ExportManager] Valore non booleano conservato per la proprietà "${cleanKey}":`, rawVal);
+                    sysRow.cells[colDef.id] = String(rawVal);
+                }
             } else if (colDef.type === 'number') {
-                const n = parseFloat(String(rawVal).replace(',', '.'));
-                sysRow.cells[colDef.id] = isNaN(n) ? '' : n;
+                const strVal = String(rawVal).trim();
+                const n = parseFloat(strVal.replace(',', '.'));
+                if (!strVal) {
+                    sysRow.cells[colDef.id] = '';
+                } else if (isNaN(n)) {
+                    console.warn(`[ExportManager] Valore non numerico conservato come testo per la proprietà "${cleanKey}":`, rawVal);
+                    sysRow.cells[colDef.id] = strVal;
+                } else {
+                    sysRow.cells[colDef.id] = n;
+                }
             } else if (colDef.type === 'multi-select') {
                 const arr = Array.isArray(rawVal) ? rawVal.map(String) : [String(rawVal)];
                 sysRow.cells[colDef.id] = arr;
@@ -293,7 +434,7 @@ Object.assign(ExportManager, {
                     }
                 });
             } else {
-                sysRow.cells[colDef.id] = String(rawVal);
+                sysRow.cells[colDef.id] = Array.isArray(rawVal) ? rawVal.join(', ') : String(rawVal);
             }
         }
 
@@ -305,8 +446,8 @@ Object.assign(ExportManager, {
         const tags = new Set();
         if (!markdownText || typeof markdownText !== 'string') return [];
 
-        // 1. Estrazione tramite il parser deterministico YAML
-        const yamlMatch = markdownText.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n/);
+        // 1. Estrazione tramite il parser deterministico YAML (BOM-safe ed EOF-safe)
+        const yamlMatch = markdownText.match(ExportManager._frontmatterRegex);
         if (yamlMatch) {
             const parsedProps = ExportManager.parseYamlFrontmatter(yamlMatch[1]);
             for (const [key, val] of Object.entries(parsedProps)) {
@@ -372,13 +513,50 @@ Object.assign(ExportManager, {
     processMarkdownImport: (mdText, title) => {
         if (!mdText) return;
 
-        // Estrazione di tutte le proprietà dal Frontmatter YAML e di tutti i tag
-        const yamlMatch = mdText.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n/);
+        // Estrazione di tutte le proprietà dal Frontmatter YAML (BOM-safe ed EOF-safe) e di tutti i tag
+        const normalizedMd = mdText.replace(/^\uFEFF/, '');
+        const yamlMatch = normalizedMd.match(ExportManager._frontmatterRegex);
         const yamlProperties = yamlMatch ? ExportManager.parseYamlFrontmatter(yamlMatch[1]) : {};
-        const extractedTags = ExportManager.extractTagsFromMarkdown(mdText);
+        const extractedTags = ExportManager.extractTagsFromMarkdown(normalizedMd);
 
         // Rimozione del Frontmatter prima di convertire l'HTML per non mostrare testo grezzo
-        const cleanMd = mdText.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '');
+        let cleanMd = normalizedMd.replace(ExportManager._frontmatterRegex, '');
+
+        // Mappa note esistenti per risolvere wikilink [[...]] anche nell'import singolo
+        const noteMap = new Map();
+        (AppState.notes || []).forEach(n => {
+            if (!n.deletedAt && n.title) {
+                const key = n.title.trim().toLowerCase();
+                if (!noteMap.has(key)) noteMap.set(key, n.id);
+            }
+        });
+
+        const localAssetsSkipped = new Set();
+
+        cleanMd = cleanMd.replace(/!\[\[\s*([^\]|#]+?)(?:#([^\]|]+?))?(?:\|([^\]]+?))?\s*\]\]/g, (match, target) => {
+            localAssetsSkipped.add(target.trim());
+            return I18n.t('obsidian_importer.asset_not_found', { target: target.trim() });
+        });
+
+        cleanMd = cleanMd.replace(/!\[([^\]]*)\]\(([^)\n]+)\)/g, (match, alt, rawPath) => {
+            const trimmedPath = rawPath.trim().replace(/^<|>$/g, '');
+            if (!/^(https?:|data:|blob:)/i.test(trimmedPath)) {
+                localAssetsSkipped.add(trimmedPath);
+            }
+            return match;
+        });
+
+        cleanMd = cleanMd.replace(/\[\[\s*([^\]|#]+?)(?:#([^\]|]+?))?(?:\|([^\]]+?))?\s*\]\]/g, (match, target, heading, label) => {
+            const targetClean = target.trim().toLowerCase();
+            const targetNoteId = noteMap.get(targetClean);
+            const displayLabel = label ? label.trim() : (heading ? `${target.trim()} > ${heading.trim()}` : target.trim());
+            if (targetNoteId) {
+                const anchorAttr = heading ? ` data-anchor="${UI.escapeHTML(heading.trim())}"` : '';
+                return `<a href="#" class="internal-link" data-note-id="${targetNoteId}"${anchorAttr}>${UI.escapeHTML(displayLabel)}</a>`;
+            }
+            return I18n.t('obsidian_importer.link_unresolved', { label: displayLabel });
+        });
+
         let htmlContent = ExportManager.parseMarkdownToHTML(cleanMd);
         if (typeof Editor !== 'undefined' && typeof Editor.minifyHTMLForStorage === 'function') {
             htmlContent = Editor.minifyHTMLForStorage(htmlContent);
@@ -410,7 +588,7 @@ Object.assign(ExportManager, {
         }
 
         if (Object.keys(yamlProperties).length > 0) {
-            ExportManager.saveNotePropertiesToSystemDB(noteId, yamlProperties, null, true);
+            ExportManager.saveNotePropertiesToSystemDB(noteId, yamlProperties, noteMap, true);
         }
 
         if (extractedTags.length > 0) {
@@ -423,6 +601,12 @@ Object.assign(ExportManager, {
             if (typeof UI.renderTree === 'function') UI.renderTree();
             if (typeof UI.selectNote === 'function') UI.selectNote(noteId);
             if (typeof UI.showToast === 'function') UI.showToast(I18n.t('export_import.toast_md_imported', { title }), 'success');
+        }
+
+        if (localAssetsSkipped.size > 0) {
+            const list = Array.from(localAssetsSkipped);
+            console.warn('[ExportManager] Immagini/allegati locali non copiabili da import singolo:', list);
+            alert(`Nota importata con allegati locali non copiati (${list.length}): ${list.slice(0, 10).join(', ')}${list.length > 10 ? ', ...' : ''}\n\nPer importare automaticamente anche gli allegati locali, usa "Importa Vault Obsidian...".`);
         }
         
         if (typeof Store !== 'undefined' && typeof Store.triggerAutoSave === 'function') {
@@ -465,7 +649,7 @@ Object.assign(ExportManager, {
         return t || '<br>';
     },
 
-    parseMarkdownToHTML: (md) => {
+    parseMarkdownToHTML: (md, _isNested = false) => {
         let html = md.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
 
         // 1. TOKENIZZAZIONE DEI BLOCCHI DI CODICE FENCED (```...```)
@@ -523,7 +707,7 @@ Object.assign(ExportManager, {
             }
 
             const innerMd = cleanLines.join('\n');
-            const innerHtml = ExportManager.parseMarkdownToHTML(innerMd);
+            const innerHtml = ExportManager.parseMarkdownToHTML(innerMd, true);
 
             quoteBlocks.push(`<blockquote>${innerHtml}</blockquote>`);
             return `\n\n<vd-quote-token id="${quoteBlocks.length - 1}"></vd-quote-token>\n\n`;
@@ -876,6 +1060,10 @@ Object.assign(ExportManager, {
             const i = parseInt(idx, 10);
             return inlineCodes[i] !== undefined ? inlineCodes[i] : match;
         });
+
+        if (!_isNested) {
+            html = ExportManager.sanitizeImportedHTML(html);
+        }
 
         return html;
     }

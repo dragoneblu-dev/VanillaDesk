@@ -19,7 +19,7 @@
  * Ottimizzazione O(1) di hasUnsavedChanges per prevenire blocchi computazionali su collezioni con 1000+ note.
  * Azzeramento completo dello storico multi-nota (Editor.clearAllHistory) al ripristino sessione e al caricamento backup JSON.
  * REFACTOR: La logica specifica per IndexedDB è delegata a js/store-idb.js.
- * FIX ORPHAN SCAN & DATA SAFETY (#2, #4, #5): scanActiveEntities ignora #noteContent se la nota corrente non esiste e scansiona solo activeDbIds; downloadSnapshot(includeAssets = true) include/esclude gli allegati su IDB e FSAA; loadSnapshot valida/decifra in isolamento con rollback prima di toccare workspaceHandle/Undo/hash e usa markNeedsPhysicalGC per sovrascrittura IDB atomica.
+ * FIX ORPHAN SCAN & DATA SAFETY (#2, #4, #5): scanActiveEntities ignora #noteContent se la nota corrente non esiste e scansiona solo activeDbIds; downloadSnapshot(includeAssets = true) usa showSaveFilePicker / Blob URL (no data: URI), segnala asset mancanti/non leggibili e aggiorna lastBackupAt solo a salvataggio confermato; loadSnapshot valida/decifra in isolamento con rollback prima di toccare workspaceHandle/Undo/hash e usa markNeedsPhysicalGC per sovrascrittura IDB atomica.
  */
 
 const Store = {
@@ -642,6 +642,8 @@ const Store = {
 
     downloadSnapshot: async (includeAssets = true) => {
         let payloadObj = Store.prepareForSave();
+        const missingAssets = [];
+        let includedAssetsCount = 0;
 
         if (includeAssets) {
             const blobToDataUrl = (blob) => new Promise(r => {
@@ -650,6 +652,10 @@ const Store = {
                 reader.onerror = () => r(null);
                 reader.readAsDataURL(blob);
             });
+
+            const { activeImageIds, activeAudioIds } = Store.scanActiveEntities(false);
+            const expectedAssets = new Set([...activeImageIds, ...activeAudioIds]);
+            const foundAssets = new Set();
 
             // Estrae e serializza gli allegati multimediali (sia IndexedDB che Cartella PC FSAA)
             if (AppState.storageMode === 'idb' && AppState.workspaceId && typeof Store.idbListAssets === 'function') {
@@ -663,22 +669,40 @@ const Store = {
                                 const dataUrl = await blobToDataUrl(asset.blob);
                                 if (dataUrl) {
                                     payloadObj.assets[asset.name] = dataUrl;
+                                    foundAssets.add(asset.name);
+                                    includedAssetsCount++;
+                                } else {
+                                    missingAssets.push(asset.name);
                                 }
+                            } else if (asset.name) {
+                                missingAssets.push(asset.name);
                             }
+                        }
+                        if (Object.keys(payloadObj.assets).length === 0) {
+                            delete payloadObj.assets;
                         }
                     }
                 } catch (assetErr) {
                     console.warn("[STORE] Errore serializzazione allegati per backup JSON:", assetErr);
+                    expectedAssets.forEach(name => missingAssets.push(name));
                 }
             } else if (AppState.assetsHandle) {
                 try {
                     payloadObj.assets = {};
                     for await (const entry of AppState.assetsHandle.values()) {
                         if (entry.kind === 'file' && (entry.name.startsWith('img_') || entry.name.startsWith('aud_'))) {
-                            const file = await entry.getFile();
-                            const dataUrl = await blobToDataUrl(file);
-                            if (dataUrl) {
-                                payloadObj.assets[entry.name] = dataUrl;
+                            try {
+                                const file = await entry.getFile();
+                                const dataUrl = await blobToDataUrl(file);
+                                if (dataUrl) {
+                                    payloadObj.assets[entry.name] = dataUrl;
+                                    foundAssets.add(entry.name);
+                                    includedAssetsCount++;
+                                } else {
+                                    missingAssets.push(entry.name);
+                                }
+                            } catch (_) {
+                                missingAssets.push(entry.name);
                             }
                         }
                     }
@@ -687,29 +711,69 @@ const Store = {
                     }
                 } catch (assetErr) {
                     console.warn("[STORE] Errore serializzazione allegati su disco per backup JSON:", assetErr);
+                    expectedAssets.forEach(name => missingAssets.push(name));
                 }
+            }
+
+            expectedAssets.forEach(name => {
+                if (!foundAssets.has(name) && !missingAssets.includes(name)) {
+                    missingAssets.push(name);
+                }
+            });
+        }
+
+        let dataToWrite = payloadObj.assets ? JSON.stringify(payloadObj) : JSON.stringify(payloadObj, null, 2);
+        if (AppState.documentPassword) dataToWrite = await CryptoUtils.encrypt(dataToWrite, AppState.documentPassword);
+
+        let cleanFileName = (AppState.fileName || "Workspace").replace(/\.json$/i, '').replace(/[\\/:*?"<>|\x00-\x1F]/g, '_');
+        const date = new Date().toISOString().slice(0, 19).replace(/:/g, "-");
+        const suggestedName = `${cleanFileName}_Backup_${date}.json`;
+
+        let savedConfirmed = false;
+        if (window.showSaveFilePicker) {
+            try {
+                const fileHandle = await window.showSaveFilePicker({
+                    suggestedName,
+                    types: [{ description: 'JSON Files', accept: { 'application/json': ['.json'] } }]
+                });
+                const writable = await fileHandle.createWritable();
+                await writable.write(dataToWrite);
+                await writable.close();
+                savedConfirmed = true;
+            } catch (err) {
+                if (err && err.name === 'AbortError') return;
+                console.warn("[STORE] showSaveFilePicker non riuscito, fallback su download Blob:", err);
             }
         }
 
-        let dataToWrite = JSON.stringify(payloadObj, null, 2);
-        if (AppState.documentPassword) dataToWrite = await CryptoUtils.encrypt(dataToWrite, AppState.documentPassword);
+        if (!savedConfirmed) {
+            const blob = new Blob([dataToWrite], { type: 'application/json;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const downloadAnchorNode = document.createElement('a');
+            downloadAnchorNode.style.display = 'none';
+            downloadAnchorNode.setAttribute("href", url);
+            downloadAnchorNode.setAttribute("download", suggestedName);
+            document.body.appendChild(downloadAnchorNode);
+            downloadAnchorNode.click();
+            downloadAnchorNode.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            savedConfirmed = true;
+        }
 
-        const dataStr = "data:text/plain;charset=utf-8," + encodeURIComponent(dataToWrite);
-        const downloadAnchorNode = document.createElement('a');
-        downloadAnchorNode.setAttribute("href", dataStr);
-        let cleanFileName = (AppState.fileName || "Workspace").replace(/\.json$/i, '');
-        const date = new Date().toISOString().slice(0, 19).replace(/:/g, "-");
-        downloadAnchorNode.setAttribute("download", `${cleanFileName}_Backup_${date}.json`);
-        document.body.appendChild(downloadAnchorNode);
-        downloadAnchorNode.click();
-        downloadAnchorNode.remove();
-
-        // Registrazione data e ora ultimo backup per workspace nel browser
-        if (AppState.storageMode === 'idb' && AppState.workspaceId) {
+        // Registrazione data e ora ultimo backup per workspace nel browser solo a salvataggio riuscito
+        if (savedConfirmed && AppState.storageMode === 'idb' && AppState.workspaceId) {
             AppState.lastBackupAt = new Date().toISOString();
             if (typeof Store.saveToIndexedDB === 'function') {
                 Store.saveToIndexedDB();
             }
+        }
+
+        if (missingAssets.length > 0) {
+            const uniqueMissing = Array.from(new Set(missingAssets));
+            console.warn("[STORE] Asset mancanti o illeggibili durante il backup JSON:", uniqueMissing);
+            alert(`Backup salvato (${includedAssetsCount} allegati inclusi).\n\nAttenzione: ${uniqueMissing.length} allegati non erano leggibili o risultano mancanti:\n${uniqueMissing.slice(0, 15).join(', ')}${uniqueMissing.length > 15 ? ', ...' : ''}`);
+        } else if (typeof UI !== 'undefined' && typeof UI.showToast === 'function') {
+            UI.showToast(I18n.t('store.toast_monolithic_backup_saved'), "success");
         }
     },
 

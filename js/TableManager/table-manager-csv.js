@@ -6,6 +6,9 @@
  * FEAT PRESERVAZIONE FORMATTAZIONE: Nella funzione "Modifica Massiva dati (CSV/Testo)",
  * aggiunta opzione e algoritmo _updateTablePreservingFormatting per mantenere stili,
  * classi colore (hl-c*), allineamenti e tag d'intestazione (th/td) esistenti.
+ * FIX A14/A15: Supporto separatori multi-carattere in parseFullCSV; escapeCSV preserva testo letterale
+ * e spazi (parsing HTML solo con isHtml = true) e neutralizza formula injection (=, +, -, @, tab, CR)
+ * escludendo i soli numeri reali (neutralizeFormulas = true per export/Excel, false per edit interno).
  */
 
 Object.assign(TableManager.CSV, {
@@ -245,9 +248,10 @@ Object.assign(TableManager.CSV, {
                 } else {
                     insideQuote = !insideQuote;
                 }
-            } else if (char === separator && !insideQuote) {
+            } else if (!insideQuote && separator && text.startsWith(separator, i)) {
                 currentRow.push(currentCell);
                 currentCell = '';
+                i += separator.length - 1;
             } else if (char === '\n' && !insideQuote) {
                 currentRow.push(currentCell);
                 rows.push(currentRow);
@@ -265,12 +269,22 @@ Object.assign(TableManager.CSV, {
         return rows;
     },
 
-    escapeCSV: (text, separator = ';') => {
-        if (!text) return "";
-        text = text.trim();
-        let tempDiv = document.createElement('div');
-        tempDiv.innerHTML = text;
-        let cleanText = tempDiv.innerText || tempDiv.textContent;
+    escapeCSV: (text, separator = ';', isHtml = false, neutralizeFormulas = true) => {
+        if (text === null || text === undefined || text === '') return "";
+        let cleanText = String(text);
+
+        if (isHtml) {
+            let tempDiv = document.createElement('div');
+            tempDiv.innerHTML = cleanText.trim();
+            cleanText = tempDiv.innerText || tempDiv.textContent || '';
+        }
+
+        if (neutralizeFormulas) {
+            const isPlainNumber = /^\s*-?\d+(?:[.,]\d+)?\s*$/.test(cleanText);
+            if (!isPlainNumber && /^\s*[=+\-@\t\r]/.test(cleanText)) {
+                cleanText = "'" + cleanText;
+            }
+        }
 
         if (cleanText.includes(separator) || cleanText.includes('"') || cleanText.includes('\n') || cleanText.includes('\r')) {
             return `"${cleanText.replace(/"/g, '""')}"`;
@@ -278,7 +292,7 @@ Object.assign(TableManager.CSV, {
         return cleanText;
     },
 
-    getTableAsCSVText: (table, separatorChar) => {
+    getTableAsCSVText: (table, separatorChar, neutralizeFormulas = true) => {
         let csvLines = [];
         const rows = table.rows;
 
@@ -288,7 +302,7 @@ Object.assign(TableManager.CSV, {
             for (let j = 0; j < cells.length; j++) {
                 let cellHtml = cells[j].innerHTML;
                 cellHtml = cellHtml.replace(/<br\s*[\/]?>/gi, '\n');
-                rowData.push(TableManager.CSV.escapeCSV(cellHtml, separatorChar));
+                rowData.push(TableManager.CSV.escapeCSV(cellHtml, separatorChar, true, neutralizeFormulas));
             }
             csvLines.push(rowData.join(separatorChar));
         }
@@ -304,7 +318,7 @@ Object.assign(TableManager.CSV, {
             if (separatorRaw === 'TAB') sepChar = '\t';
             else if (separatorRaw === ',') sepChar = ',';
             else if (separatorRaw === '|') sepChar = '|';
-            textarea.value = TableManager.CSV.getTableAsCSVText(table, sepChar);
+            textarea.value = TableManager.CSV.getTableAsCSVText(table, sepChar, false);
         }
     },
 
@@ -332,7 +346,10 @@ Object.assign(TableManager.CSV, {
         }
 
         TableManager.editingTable = table;
-        const initialCsvContent = TableManager.CSV.getTableAsCSVText(table, ';');
+        const initialCsvContent = TableManager.CSV.getTableAsCSVText(table, ';', false);
+        const safeInitialCsv = (typeof UI !== 'undefined' && typeof UI.escapeHTML === 'function')
+            ? UI.escapeHTML(initialCsvContent)
+            : initialCsvContent.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
         const bodyHTML = `
             <div style="background: rgba(234, 179, 8, 0.1); border: 1px solid rgba(234, 179, 8, 0.3); padding: 10px; border-radius: 6px; margin-bottom: 12px; font-size: 0.85rem; color: var(--text-primary);">
@@ -352,7 +369,7 @@ Object.assign(TableManager.CSV, {
                     ${I18n.t('table_csv.keep_formatting_label')}
                 </label>
             </div>
-            <textarea id="tblCsvInput" class="modern-input" placeholder="${I18n.t('table_csv.paste_data_placeholder')}" style="font-family: monospace; resize:vertical; height: 100%; width:100%; white-space: pre;">${initialCsvContent}</textarea>
+            <textarea id="tblCsvInput" class="modern-input" placeholder="${I18n.t('table_csv.paste_data_placeholder')}" style="font-family: monospace; resize:vertical; height: 100%; width:100%; white-space: pre;">${safeInitialCsv}</textarea>
         `;
 
         const footerHTML = `
@@ -367,7 +384,7 @@ Object.assign(TableManager.CSV, {
         const table = TableManager.editingTable || TableManager.currentTable;
         if (!table) return;
 
-        const csvContent = TableManager.CSV.getTableAsCSVText(table, ';');
+        const csvContent = TableManager.CSV.getTableAsCSVText(table, ';', true);
 
         const blob = new Blob(["\uFEFF" + csvContent], { type: 'text/csv;charset=utf-8;' });
         const url = window.URL.createObjectURL(blob);
@@ -383,7 +400,7 @@ Object.assign(TableManager.CSV, {
         const table = TableManager.currentTable;
         if (!table) return;
 
-        const tsvContent = TableManager.CSV.getTableAsCSVText(table, '\t');
+        const tsvContent = TableManager.CSV.getTableAsCSVText(table, '\t', true);
 
         navigator.clipboard.writeText(tsvContent).then(() => {
             if (typeof UI !== 'undefined' && UI.showToast) {

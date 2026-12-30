@@ -3,17 +3,19 @@
  * Modulo di importazione nativa per Vault di Obsidian in VanillaDesk.
  * - Scansione ricorsiva cartelle e file (.md, immagini, audio).
  * - Copia fisica degli asset nella cartella assets/ del Workspace o in IndexedDB.
- * - Two-Pass Resolver per wikilinks ([[Nota]], [[Nota|Alias]], [[Nota#Capitolo]]).
- * - Estrazione completa delle proprietà Frontmatter YAML (type, role, location, status, faction, ecc.)
- *   con mappatura relazionale diretta nelle colonne di SYS_PROPERTIES_DB.
- * - Risoluzione automatica dei wikilinks inseriti nelle proprietà Frontmatter (es. location: "[[The Greyflat Pans]]")
- *   nel tipo nativo 'note_link' di VanillaDesk, collegati al noteId della nota corrispondente.
+ * - Two-Pass Resolver per wikilinks ([[Nota]], [[Nota|Alias]], [[Nota#Capitolo]]) con disambiguazione
+ *   per percorso esatto -> relativo alla cartella corrente -> basename (con segnalazione ambiguità).
+ * - Estrazione completa delle proprietà Frontmatter YAML (BOM-safe, EOF-safe) con inferenza aggregata
+ *   dei tipi su tutte le note del Vault prima della scrittura in SYS_PROPERTIES_DB.
+ * - Risoluzione automatica dei wikilinks inseriti nelle proprietà Frontmatter nel tipo nativo 'note_link'.
  * - Estrazione completa dei tag da Frontmatter YAML e inline hashtag (#tag) con salvataggio in SYS_PROPERTIES_DB.
  * - Ottimizzazione salvataggio tag riciclando la procedura nativa senza verifiche ridondanti.
  * - Conversione marker Obsidian %%commento%% negli appunti nascosti inline di VanillaDesk.
  * - Conversione evidenziatore ==testo== e tag <mark> negli span con classe highlighter (.hl-c5).
  * - Feedback visivo dinamico e calcolato durante la scrittura fisica dei file JSON su disco o in IDB.
  * - Normalizzazione canonica preventiva dei contenuti HTML con Editor.minifyHTMLForStorage e inizializzazione expanded: true.
+ * - FIX A02/A03/A04/A06/A07/A09: Risoluzione asset e note anti-collisione, aggancio diretto data-image-ref/data-audio-ref
+ *   senza onerror inline né src relativo morto, elenco embed non supportati, rollback atomico su errore in RAM/DB/asset.
  * CLEAN I18N CALLS: Chiamate dirette a I18n.t() senza stringhe di fallback duplicate o testi hardcoded.
  */
 
@@ -73,6 +75,12 @@ const ObsidianImporter = {
     },
 
     startImport: async () => {
+        const addedNoteIds = new Set();
+        const savedAssets = [];
+        const hadPropsDb = !!(AppState.databases && AppState.databases['SYS_PROPERTIES_DB']);
+        const prevPropsDbSnapshot = hadPropsDb ? JSON.parse(JSON.stringify(AppState.databases['SYS_PROPERTIES_DB'])) : null;
+        const prevIsDirty = Store.isDirty;
+
         try {
             // 1. Selezione della cartella del Vault tramite File System Access API
             const vaultDirHandle = await window.showDirectoryPicker({ mode: 'read' });
@@ -100,14 +108,80 @@ const ObsidianImporter = {
 
             updateProgress(I18n.t('obsidian_importer.scanning'), 0, 100);
 
-            // 2. Mappature di stato per risoluzione e asset
-            const fileEntries = []; // Tutti i file .md trovati
-            const assetEntries = []; // Tutte le immagini e file audio
-            const dirEntries = []; // Tutte le cartelle
-            const noteMap = new Map(); // pathRelativo / nomeFile -> noteId VanillaDesk
-            const assetMap = new Map(); // nomeFileOriginale -> assetFileName VanillaDesk
-            const extractedPropertiesMap = new Map(); // noteId -> Object proprietà YAML estratte
-            const extractedTagsMap = new Map(); // noteId -> Array di stringhe tag
+            // 2. Mappature di stato per risoluzione anti-collisione e asset
+            const fileEntries = [];
+            const assetEntries = [];
+            const dirEntries = [];
+            const noteMap = new Map(); // Compatibilità saveNotePropertiesToSystemDB (chiave lowercase -> noteId)
+            const notePathMap = new Map(); // pathRelativo senza .md (lowercase) -> noteId
+            const noteBaseListMap = new Map(); // basename (lowercase) -> Array<{ id, parentPath, path }>
+            const assetPathMap = new Map(); // pathRelativo (lowercase) -> savedFileName
+            const assetBaseListMap = new Map(); // basename (lowercase) -> Array<{ ref, parentPath, path }>
+            const extractedPropertiesMap = new Map();
+            const extractedTagsMap = new Map();
+            const ambiguousLinks = new Set();
+            const ambiguousAssets = new Set();
+            const unsupportedAssets = new Set();
+
+            const normalizeRelPath = (baseParent, rawTarget) => {
+                let target = String(rawTarget || '').trim().replace(/\\/g, '/');
+                try { target = decodeURIComponent(target); } catch (_) {}
+                target = target.replace(/^\.\//, '');
+                if (!baseParent || target.startsWith('/')) {
+                    return target.replace(/^\/+/, '');
+                }
+                const parts = `${baseParent}/${target}`.split('/');
+                const stack = [];
+                for (const p of parts) {
+                    if (!p || p === '.') continue;
+                    if (p === '..') stack.pop();
+                    else stack.push(p);
+                }
+                return stack.join('/');
+            };
+
+            const resolveFromMaps = (rawTarget, currentParentPath, pathMap, baseListMap, stripMdExt, ambiguousSet, getValue) => {
+                if (!rawTarget) return null;
+                let normalized = String(rawTarget).trim().replace(/\\/g, '/');
+                try { normalized = decodeURIComponent(normalized); } catch (_) {}
+                normalized = normalized.replace(/^\.\//, '');
+                if (stripMdExt) normalized = normalized.replace(/\.md$/i, '');
+                const lowerDirect = normalized.toLowerCase();
+
+                if (pathMap.has(lowerDirect)) return pathMap.get(lowerDirect);
+
+                const resolvedRel = normalizeRelPath(currentParentPath || '', normalized).toLowerCase();
+                if (resolvedRel && pathMap.has(resolvedRel)) return pathMap.get(resolvedRel);
+
+                const baseName = lowerDirect.split('/').pop();
+                const candidates = baseName ? baseListMap.get(baseName) : null;
+                if (!candidates || candidates.length === 0) return null;
+                if (candidates.length === 1) return getValue(candidates[0]);
+
+                const lowerParent = (currentParentPath || '').toLowerCase();
+                const sameDir = candidates.filter(c => c.parentPath === lowerParent);
+                if (sameDir.length === 1) return getValue(sameDir[0]);
+
+                if (ambiguousSet) ambiguousSet.add(rawTarget.trim());
+                return getValue(candidates[0]);
+            };
+
+            const resolveNoteId = (rawTarget, currentParentPath = '') =>
+                resolveFromMaps(rawTarget, currentParentPath, notePathMap, noteBaseListMap, true, ambiguousLinks, c => c.id);
+
+            const resolveAssetRef = (rawTarget, currentParentPath = '') =>
+                resolveFromMaps(rawTarget, currentParentPath, assetPathMap, assetBaseListMap, false, ambiguousAssets, c => c.ref);
+
+            const buildAssetHtml = (assetRef, altText) => {
+                if (assetRef.startsWith('img_')) {
+                    const safeAlt = UI.escapeHTML((altText || '').trim());
+                    return `<img data-image-ref="${assetRef}" alt="${safeAlt}">`;
+                }
+                if (assetRef.startsWith('aud_')) {
+                    return `<audio controls data-audio-ref="${assetRef}"></audio>`;
+                }
+                return null;
+            };
 
             // Cartelle da ignorare tassativamente
             const ignoredDirs = new Set(['.obsidian', '.trash', '.git', '.smart-env']);
@@ -126,7 +200,7 @@ const ObsidianImporter = {
                         if (lowerName.endsWith('.md')) {
                             fileEntries.push({ handle: entry, path: subRelPath, name: entry.name, parentPath: relPath });
                         } else if (/\.(png|jpe?g|gif|webp|svg|bmp|mp3|wav|ogg|m4a|aac)$/i.test(lowerName)) {
-                            assetEntries.push({ handle: entry, path: subRelPath, name: entry.name });
+                            assetEntries.push({ handle: entry, path: subRelPath, name: entry.name, parentPath: relPath });
                         }
                     }
                 }
@@ -139,6 +213,7 @@ const ObsidianImporter = {
             if (wrapInRoot) {
                 vaultRootNoteId = Store.generateId();
                 const now = new Date().toISOString();
+                addedNoteIds.add(vaultRootNoteId);
                 AppState.notes.push({
                     id: vaultRootNoteId,
                     parentId: null,
@@ -167,8 +242,13 @@ const ObsidianImporter = {
                     
                     const savedFileName = await Store.saveAsset(file, prefix);
                     if (savedFileName) {
-                        assetMap.set(asset.name.toLowerCase(), savedFileName);
-                        assetMap.set(asset.path.toLowerCase(), savedFileName);
+                        savedAssets.push({ name: savedFileName, type: prefix });
+                        const lowerName = asset.name.toLowerCase();
+                        const lowerPath = asset.path.toLowerCase();
+                        const lowerParent = (asset.parentPath || '').toLowerCase();
+                        assetPathMap.set(lowerPath, savedFileName);
+                        if (!assetBaseListMap.has(lowerName)) assetBaseListMap.set(lowerName, []);
+                        assetBaseListMap.get(lowerName).push({ ref: savedFileName, parentPath: lowerParent, path: lowerPath });
                     }
                 } catch (err) {
                     console.warn(`[ObsidianImporter] Impossibile copiare asset ${asset.name}:`, err);
@@ -179,13 +259,14 @@ const ObsidianImporter = {
             }
 
             // 5. Creazione nodi cartella come note genitore in VanillaDesk
-            const folderNoteMap = new Map(); // pathCartella -> noteId
+            const folderNoteMap = new Map();
             dirEntries.sort((a, b) => a.path.split('/').length - b.path.split('/').length);
 
             for (const dir of dirEntries) {
                 const folderNoteId = Store.generateId();
                 const parentFolderId = dir.parentPath ? folderNoteMap.get(dir.parentPath) : vaultRootNoteId;
                 const now = new Date().toISOString();
+                addedNoteIds.add(folderNoteId);
 
                 AppState.notes.push({
                     id: folderNoteId,
@@ -222,13 +303,19 @@ const ObsidianImporter = {
 
                 const baseKey = noteTitle.toLowerCase();
                 const pathKey = entry.path.replace(/\.md$/i, '').toLowerCase();
+                const lowerParent = (entry.parentPath || '').toLowerCase();
 
-                noteMap.set(baseKey, noteId);
+                notePathMap.set(pathKey, noteId);
+                if (!noteMap.has(baseKey)) noteMap.set(baseKey, noteId);
                 noteMap.set(pathKey, noteId);
+
+                if (!noteBaseListMap.has(baseKey)) noteBaseListMap.set(baseKey, []);
+                noteBaseListMap.get(baseKey).push({ id: noteId, parentPath: lowerParent, path: pathKey });
 
                 rawNotesData.push({
                     id: noteId,
                     parentId: parentNoteId,
+                    parentPath: entry.parentPath || '',
                     title: noteTitle,
                     rawMarkdown: rawMarkdown,
                     createdAt: now,
@@ -240,12 +327,14 @@ const ObsidianImporter = {
             }
 
             // 7. PASSAGGIO 2: Parsing del contenuto, risoluzione Wikilinks ed estrazione Proprietà/Tag (35% - 60%)
+            const frontmatterRegex = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
+
             for (let i = 0; i < rawNotesData.length; i++) {
                 const item = rawNotesData[i];
-                let md = item.rawMarkdown;
+                let md = item.rawMarkdown.replace(/^\uFEFF/, '');
 
-                // Estrazione di tutte le proprietà dal Frontmatter YAML (type, role, location, status, faction, ecc.)
-                const yamlMatch = md.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n/);
+                // Estrazione di tutte le proprietà dal Frontmatter YAML (BOM-safe ed EOF-safe)
+                const yamlMatch = md.match(frontmatterRegex);
                 if (yamlMatch) {
                     const parsedProps = ExportManager.parseYamlFrontmatter(yamlMatch[1]);
                     if (Object.keys(parsedProps).length > 0) {
@@ -259,25 +348,36 @@ const ObsidianImporter = {
                     extractedTagsMap.set(item.id, allTags);
                 }
 
-                md = md.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '');
+                md = md.replace(frontmatterRegex, '');
 
                 md = md.replace(/!\[\[\s*([^\]|#]+?)(?:#([^\]|]+?))?(?:\|([^\]]+?))?\s*\]\]/g, (match, target, heading, label) => {
-                    const targetClean = target.trim().toLowerCase();
-                    const assetRef = assetMap.get(targetClean);
+                    const assetRef = resolveAssetRef(target, item.parentPath);
 
                     if (assetRef) {
-                        if (assetRef.startsWith('img_')) {
-                            return `![${label || target}](assets/${assetRef})`;
-                        } else if (assetRef.startsWith('aud_')) {
-                            return `<audio controls data-audio-ref="${assetRef}" src="assets/${assetRef}"></audio>`;
-                        }
+                        const assetHtml = buildAssetHtml(assetRef, label || target);
+                        if (assetHtml) return assetHtml;
+                    }
+                    if (/\.[a-z0-9]{1,8}$/i.test(target.trim())) {
+                        unsupportedAssets.add(target.trim());
                     }
                     return I18n.t('obsidian_importer.asset_not_found', { target });
                 });
 
+                md = md.replace(/!\[([^\]]*)\]\(([^)\n]+)\)/g, (match, alt, rawPath) => {
+                    const trimmedPath = rawPath.trim().replace(/^<|>$/g, '');
+                    if (/^(https?:|data:|blob:)/i.test(trimmedPath)) return match;
+
+                    const assetRef = resolveAssetRef(trimmedPath, item.parentPath);
+                    if (assetRef) {
+                        const assetHtml = buildAssetHtml(assetRef, alt || trimmedPath.split(/[\\/]/).pop());
+                        if (assetHtml) return assetHtml;
+                    }
+                    unsupportedAssets.add(trimmedPath);
+                    return match;
+                });
+
                 md = md.replace(/\[\[\s*([^\]|#]+?)(?:#([^\]|]+?))?(?:\|([^\]]+?))?\s*\]\]/g, (match, target, heading, label) => {
-                    const targetClean = target.trim().toLowerCase();
-                    const targetNoteId = noteMap.get(targetClean);
+                    const targetNoteId = resolveNoteId(target, item.parentPath);
                     const displayLabel = label ? label.trim() : (heading ? `${target.trim()} > ${heading.trim()}` : target.trim());
 
                     if (targetNoteId) {
@@ -299,6 +399,7 @@ const ObsidianImporter = {
                 }
 
                 const finalRevId = Store.generateId();
+                addedNoteIds.add(item.id);
                 AppState.notes.push({
                     id: item.id,
                     parentId: item.parentId,
@@ -319,13 +420,38 @@ const ObsidianImporter = {
             }
 
             // 8. Sincronizzazione atomica di tutte le Proprietà Frontmatter e Tag in SYS_PROPERTIES_DB
+            // Inferenza aggregata del tipo colonna su tutte le note del Vault (evita deformazioni dalla 1ª nota)
+            const inferredTypesMap = new Map();
+            if (extractedPropertiesMap.size > 0 && typeof ExportManager._inferYamlColumnType === 'function') {
+                const keyTypes = new Map();
+                extractedPropertiesMap.forEach((propsObj) => {
+                    Object.entries(propsObj).forEach(([rawKey, rawVal]) => {
+                        const lowerKey = rawKey.trim().toLowerCase();
+                        if (!lowerKey || ['tags', 'tag', 'id', 'sys_c_note', 'title', 'created', 'updated', 'favorite'].includes(lowerKey)) return;
+                        const t = ExportManager._inferYamlColumnType(rawVal);
+                        if (!t) return;
+                        if (!keyTypes.has(lowerKey)) keyTypes.set(lowerKey, new Set());
+                        keyTypes.get(lowerKey).add(t);
+                    });
+                });
+                keyTypes.forEach((typesSet, lowerKey) => {
+                    if (typesSet.size === 1) {
+                        inferredTypesMap.set(lowerKey, Array.from(typesSet)[0]);
+                    } else if (typesSet.size === 2 && typesSet.has('date') && typesSet.has('datetime')) {
+                        inferredTypesMap.set(lowerKey, 'datetime');
+                    } else {
+                        inferredTypesMap.set(lowerKey, 'text');
+                    }
+                });
+            }
+
             if (typeof AdvancedTable !== 'undefined') {
                 AdvancedTable.ensureSystemPropertiesDB();
             }
 
             if (extractedPropertiesMap.size > 0) {
                 extractedPropertiesMap.forEach((propsObj, noteId) => {
-                    ExportManager.saveNotePropertiesToSystemDB(noteId, propsObj, noteMap, true);
+                    ExportManager.saveNotePropertiesToSystemDB(noteId, propsObj, noteMap, true, inferredTypesMap);
                 });
             }
 
@@ -358,11 +484,31 @@ const ObsidianImporter = {
             const toastMsg = I18n.t('obsidian_importer.toast_success', { 
                 notes: totalFiles, 
                 folders: dirEntries.length, 
-                assets: totalAssets 
+                assets: savedAssets.length 
             });
 
             if (typeof UI !== 'undefined' && typeof UI.showToast === 'function') {
                 UI.showToast(toastMsg, "success");
+            }
+
+            const warnings = [];
+            if (ambiguousLinks.size > 0) {
+                const list = Array.from(ambiguousLinks);
+                console.warn('[ObsidianImporter] Wikilink ambigui (più note con lo stesso nome):', list);
+                warnings.push(`Link ambigui (${list.length}): ${list.slice(0, 10).join(', ')}${list.length > 10 ? ', ...' : ''}`);
+            }
+            if (ambiguousAssets.size > 0) {
+                const list = Array.from(ambiguousAssets);
+                console.warn('[ObsidianImporter] Allegati ambigui (più file con lo stesso nome):', list);
+                warnings.push(`Allegati ambigui (${list.length}): ${list.slice(0, 10).join(', ')}${list.length > 10 ? ', ...' : ''}`);
+            }
+            if (unsupportedAssets.size > 0) {
+                const list = Array.from(unsupportedAssets);
+                console.warn('[ObsidianImporter] Allegati non supportati o non trovati:', list);
+                warnings.push(`Allegati non supportati o mancanti (${list.length}): ${list.slice(0, 10).join(', ')}${list.length > 10 ? ', ...' : ''}`);
+            }
+            if (warnings.length > 0) {
+                alert(`Importazione completata con avvisi:\n\n${warnings.join('\n\n')}`);
             }
 
             if (rawNotesData.length > 0) {
@@ -372,6 +518,28 @@ const ObsidianImporter = {
         } catch (err) {
             if (err.name !== 'AbortError') {
                 console.error("Errore importazione Vault Obsidian:", err);
+            }
+
+            // Rollback atomico di note, database proprietà e asset creati durante questo tentativo
+            if (addedNoteIds.size > 0) {
+                AppState.notes = AppState.notes.filter(n => !addedNoteIds.has(n.id));
+            }
+            if (AppState.databases) {
+                if (hadPropsDb && prevPropsDbSnapshot) {
+                    AppState.databases['SYS_PROPERTIES_DB'] = prevPropsDbSnapshot;
+                } else if (!hadPropsDb && AppState.databases['SYS_PROPERTIES_DB']) {
+                    delete AppState.databases['SYS_PROPERTIES_DB'];
+                }
+            }
+            if (savedAssets.length > 0 && typeof Store.deleteOrphanedAssets === 'function') {
+                try { await Store.deleteOrphanedAssets(savedAssets); } catch (_) {}
+            }
+            Store.isDirty = prevIsDirty;
+            if (typeof UI !== 'undefined' && typeof UI.renderTree === 'function') {
+                UI.renderTree();
+            }
+
+            if (err.name !== 'AbortError') {
                 alert(I18n.t('obsidian_importer.import_error_prefix') + err.message);
             }
             const btnStart = document.getElementById('btnStartObsidianImport');
