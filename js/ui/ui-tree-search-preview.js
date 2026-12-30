@@ -459,7 +459,7 @@ Object.assign(UI, {
         const termObjs = terms.map((t, idx) => ({
             raw: t,
             lower: t.toLowerCase(),
-            colorClass: isMultiTerm ? `hl-c${5 + (idx % 6)}` : ''
+            colorClass: isMultiTerm ? `hl-c${4 + (idx % 7)}` : ''
         }));
 
         const sorted = [...termObjs].sort((a, b) => b.raw.length - a.raw.length);

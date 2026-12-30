@@ -11,7 +11,8 @@
  * Risoluzione semantica dei record collegati, date ad intervallo {start, end} e note_link.
  * Supporto al filtraggio per sole note senza tag/proprietà valorizzata (*EMPTY*) o presenti (*EXISTS*).
  * Selettore rapido di ambito (Stesso paragrafo, Stesso capitolo, Tutta la nota) per ricerche multi-termine con ';'.
- * FEAT LOCAL NOTE SEARCH: Pillola binaria interattiva ("Solo questa nota" ↔ "Tutto il workspace") con ancoraggio verticale della nota/capitolo al cambio ambito, e disattivazione automatica del filtro locale quando si seleziona un filtro proprietà/tag.
+ * FEAT LOCAL NOTE SEARCH: Coppia compatta di pillole ("Questa nota" / "Workspace") con stato attivo coerente con le pillole di ambito,
+ * ancoraggio verticale della nota/capitolo al cambio ambito e disattivazione automatica del filtro locale quando si seleziona un filtro proprietà/tag.
  * FIX AUTOCOMPLETE HIDE TIMER: Cancellazione preventiva di _hideTimer in showHistory, show e hide per prevenire chiusure spurie su cambi focus rapidi.
  * Aggiornate le pillole di ambito di ricerca in renderPills() per supportare le variabili dedicate --shell-* della sidebar.
  * FIX ESCAPING AUTOCOMPLETE & PILLOLE: Escape HTML completo in show(), openPillMenu() e renderPills(), e binding mousedown tramite data-sug-idx in show() senza stringhe JS inline.
@@ -812,6 +813,12 @@ const SidebarManager = {
             }
         },
 
+        setCurrentNoteScope: (isLocal) => {
+            if (!AppState.currentNoteId) return;
+            if (!!AppState.searchCurrentNoteOnly === !!isLocal) return;
+            SidebarManager.SearchAutocomplete.toggleCurrentNoteScope();
+        },
+
         toggleCurrentNoteScope: () => {
             if (!AppState.currentNoteId) return;
             const anchor = (typeof UI !== 'undefined' && typeof UI._captureTreeScrollAnchor === 'function')
@@ -864,30 +871,30 @@ const SidebarManager = {
 
             let html = '';
 
-            // Pillola binaria separata per l'ambito di ricerca (Solo questa nota ↔ Tutto il workspace)
+            // Coppia compatta di pillole per l'ambito di ricerca (Questa nota / Workspace)
             if (showBinaryScopePill) {
                 const isLocal = !!AppState.searchCurrentNoteOnly;
-                const label = isLocal ? I18n.t('tree.scope_local_note') : I18n.t('tree.scope_workspace');
-                const tip = isLocal ? I18n.t('tree.scope_local_note_title') : I18n.t('tree.scope_workspace_title');
-                const icon = isLocal
-                    ? (typeof Icons !== 'undefined' && Icons.file ? Icons.file : '📄')
-                    : (typeof Icons !== 'undefined' && Icons.globe ? Icons.globe : '🌐');
-                const pillStyle = isLocal
-                    ? 'background:var(--shell-active-bg, var(--item-active)); color:var(--shell-active-text, var(--accent-color)); border:1px solid var(--shell-active-text, var(--accent-color)); font-weight:600;'
-                    : 'background:transparent; color:var(--shell-text-secondary, var(--text-secondary)); border:1px solid var(--shell-border, var(--border-color)); opacity:0.85;';
-                const safeTip = (typeof UI !== 'undefined' && UI.escapeHTML)
-                    ? UI.escapeHTML(tip)
-                    : String(tip).replace(/"/g, '&quot;');
+                const activeStyle = 'background:var(--shell-active-bg, var(--item-active)); color:var(--shell-active-text, var(--accent-color)); border:1px solid var(--shell-active-text, var(--accent-color)); font-weight:600;';
+                const inactiveStyle = 'background:transparent; color:var(--shell-text-secondary, var(--text-secondary)); border:1px solid var(--shell-border, var(--border-color)); opacity:0.85;';
+                const esc = SidebarManager.SearchAutocomplete._escapeHtml;
 
-                html += `<div style="display:flex; width:100%; margin-bottom:${(isMultiTerm || hasPropFilters) ? '4px' : '0'};">
-                    <span class="adv-select-pill" data-tooltip="${safeTip}"
-                          style="cursor:pointer; margin:0; padding:2px 8px; font-size:0.72rem; border-radius:10px; user-select:none; display:inline-flex; align-items:center; gap:5px; ${pillStyle}"
-                          onmousedown="event.preventDefault();"
-                          onclick="SidebarManager.SearchAutocomplete.toggleCurrentNoteScope()">
-                        <span style="display:inline-flex; transform:scale(0.85);">${icon}</span>
-                        <span>${label}</span>
-                    </span>
-                </div>`;
+                const scopeTargets = [
+                    { isLocal: true, label: I18n.t('tree.scope_local_note'), title: I18n.t('tree.scope_local_note_title'), icon: (typeof Icons !== 'undefined' && Icons.file ? Icons.file : '📄') },
+                    { isLocal: false, label: I18n.t('tree.scope_workspace'), title: I18n.t('tree.scope_workspace_title'), icon: (typeof Icons !== 'undefined' && Icons.globe ? Icons.globe : '🌐') }
+                ];
+
+                html += `<div style="display:flex; flex-wrap:wrap; gap:4px; width:100%; margin-bottom:${(isMultiTerm || hasPropFilters) ? '4px' : '0'};">`;
+                scopeTargets.forEach(opt => {
+                    const isActive = opt.isLocal === isLocal;
+                    html += `<span class="adv-select-pill" data-tooltip="${esc(opt.title)}"
+                              style="cursor:pointer; margin:0; padding:1px 7px; font-size:0.72rem; border-radius:10px; user-select:none; display:inline-flex; align-items:center; gap:4px; ${isActive ? activeStyle : inactiveStyle}"
+                              onmousedown="event.preventDefault();"
+                              onclick="SidebarManager.SearchAutocomplete.setCurrentNoteScope(${opt.isLocal})">
+                            <span style="display:inline-flex; transform:scale(0.82);">${opt.icon}</span>
+                            <span>${opt.label}</span>
+                        </span>`;
+                });
+                html += `</div>`;
             }
 
             // Pillole di selezione ambito per ricerca multi-termine con tooltip personalizzato coerente col tema

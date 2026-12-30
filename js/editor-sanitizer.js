@@ -630,7 +630,7 @@ Object.assign(Editor, {
         const termObjs = terms.map((t, idx) => ({
             raw: t,
             lower: t.replace(/\u00A0/g, ' ').toLowerCase(),
-            colorClass: isMultiTerm ? `hl-c${5 + (idx % 6)}` : ''
+            colorClass: isMultiTerm ? `hl-c${4 + (idx % 7)}` : ''
         }));
 
         const isExcludedFromHighlight = (el) => {

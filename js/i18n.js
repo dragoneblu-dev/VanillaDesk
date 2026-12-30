@@ -565,9 +565,9 @@ conflict: {
     toast_reloaded: "Nota ricaricata da disco. Le tue modifiche sono recuperabili con Ctrl+Z."
 },
 tree: {
-    scope_local_note: "Solo questa nota",
+    scope_local_note: "Questa nota",
     scope_local_note_title: "Ricerca limitata alla nota aperta (Ctrl+F) — Clicca per cercare in tutto il Workspace",
-    scope_workspace: "Tutto il workspace",
+    scope_workspace: "Workspace",
     scope_workspace_title: "Ricerca nell'intero Workspace (Ctrl+Shift+F) — Clicca per limitare alla nota corrente",
     badge_bookmark: "Segnalibro",
     badge_inline_note: "Appunto inline",
@@ -614,6 +614,8 @@ trash: {
     note_in_trash_banner_desc: "Questa nota si trova nel Cestino (Sola Lettura). I database al suo interno continuano a funzionare per i collegamenti esterni."
 },
 security: {
+    password_requirements: "Minimo 8 caratteri, con almeno una minuscola, una maiuscola, un numero e un carattere speciale.",
+    error_weak_password: "La password non soddisfa i requisiti minimi di sicurezza:\n- almeno 8 caratteri\n- almeno una lettera minuscola\n- almeno una lettera maiuscola\n- almeno un numero\n- almeno un carattere speciale",
     drawer_title: "Sicurezza Workspace",
     banner_info: "<b>L'applicazione usa la crittografia di grado militare (AES-GCM 256bit)</b>.<br>Se imposti una password, l'intero Workspace diventerà illeggibile e protetto in modo assoluto su disco.<br><br><span style=\"color:var(--danger-color);\"><b>ATTENZIONE:</b> Se dimentichi la password, i dati andranno persi per sempre. Non c'è alcun modo per recuperarla!</span>",
     new_password_label: "Imposta una nuova password:",
@@ -2669,9 +2671,9 @@ conflict: {
     toast_reloaded: "Note reloaded from disk. Your edits can be restored with Ctrl+Z."
 },
 tree: {
-    scope_local_note: "Current note only",
+    scope_local_note: "This note",
     scope_local_note_title: "Search limited to open note (Ctrl+F) — Click to search entire Workspace",
-    scope_workspace: "Entire workspace",
+    scope_workspace: "Workspace",
     scope_workspace_title: "Search entire Workspace (Ctrl+Shift+F) — Click to limit to current note",
     badge_bookmark: "Bookmark",
     badge_inline_note: "Inline note",
@@ -2718,6 +2720,8 @@ trash: {
     note_in_trash_banner_desc: "This note is in the Trash (Read-Only). Embedded databases continue to work for external links."
 },
 security: {
+    password_requirements: "Minimum 8 characters, including at least one lowercase letter, one uppercase letter, one number, and one special character.",
+    error_weak_password: "The password does not meet the minimum security requirements:\n- at least 8 characters\n- at least one lowercase letter\n- at least one uppercase letter\n- at least one number\n- at least one special character",
     drawer_title: "Workspace Security",
     banner_info: "<b>The application uses military-grade encryption (AES-GCM 256-bit)</b>.<br>Setting a password will render the entire workspace unreadable and fully encrypted on disk.<br><br><span style=\"color:var(--danger-color);\"><b>WARNING:</b> If you forget your password, your data is lost forever. There is no recovery mechanism!</span>",
     new_password_label: "Set a new password:",
@@ -4771,9 +4775,9 @@ conflict: {
     toast_reloaded: "Nota recargada desde el disco. Tus cambios se pueden recuperar con Ctrl+Z."
 },
 tree: {
-    scope_local_note: "Solo esta nota",
+    scope_local_note: "Esta nota",
     scope_local_note_title: "Búsqueda limitada a la nota abierta (Ctrl+F) — Haz clic para buscar en todo el Workspace",
-    scope_workspace: "Todo el workspace",
+    scope_workspace: "Workspace",
     scope_workspace_title: "Búsqueda en todo el Workspace (Ctrl+Shift+F) — Haz clic para limitar a la nota actual",
     badge_bookmark: "Marcador",
     badge_inline_note: "Nota en línea",
@@ -4820,6 +4824,8 @@ trash: {
     note_in_trash_banner_desc: "Esta nota se encuentra en la Papelera (Solo Lectura). Las bases de datos en su interior continúan funcionando para enlaces externos."
 },
 security: {
+    password_requirements: "Mínimo 8 caracteres, con al menos una letra minúscula, una mayúscula, un número y un carácter especial.",
+    error_weak_password: "La contraseña no cumple los requisitos mínimos de seguridad:\n- al menos 8 caracteres\n- al menos una letra minúscula\n- al menos una letra mayúscula\n- al menos un número\n- al menos un carácter especial",
     drawer_title: "Seguridad del Espacio",
     banner_info: "<b>La aplicación utiliza cifrado militar (AES-GCM 256 bits)</b>.<br>Si configuras una contraseña, todo el Espacio de Trabajo quedará ilegible y protegido de forma absoluta en el disco.<br><br><span style=\"color:var(--danger-color);\"><b>ATENCIÓN:</b> Si olvidas tu contraseña, los datos se perderán para siempre. ¡No hay forma de recuperarla!</span>",
     new_password_label: "Establecer una nueva contraseña:",
@@ -6873,9 +6879,9 @@ conflict: {
     toast_reloaded: "Notiz von Festplatte neu geladen. Änderungen können mit Strg+Z wiederhergestellt werden."
 },
 tree: {
-    scope_local_note: "Nur aktuelle Notiz",
+    scope_local_note: "Diese Notiz",
     scope_local_note_title: "Suche auf geöffnete Notiz beschränkt (Ctrl+F) — Klicken für gesamten Workspace",
-    scope_workspace: "Gesamter Workspace",
+    scope_workspace: "Workspace",
     scope_workspace_title: "Suche im gesamten Workspace (Ctrl+Shift+F) — Klicken für aktuelle Notiz",
     badge_bookmark: "Lesezeichen",
     badge_inline_note: "Inline-Notiz",
@@ -6922,6 +6928,8 @@ trash: {
     note_in_trash_banner_desc: "Diese Notiz befindet sich im Papierkorb (Schreibgeschützt). Eingebettete Datenbanken funktionieren weiterhin für externe Links."
 },
 security: {
+    password_requirements: "Mindestens 8 Zeichen, mit mindestens einem Kleinbuchstaben, einem Großbuchstaben, einer Zahl und einem Sonderzeichen.",
+    error_weak_password: "Das Passwort erfüllt nicht die Mindestanforderungen an die Sicherheit:\n- mindestens 8 Zeichen\n- mindestens ein Kleinbuchstabe\n- mindestens ein Großbuchstabe\n- mindestens eine Zahl\n- mindestens ein Sonderzeichen",
     drawer_title: "Arbeitsbereich-Sicherheit",
     banner_info: "<b>Die Anwendung verwendet militärische Verschlüsselung (AES-GCM 256-Bit)</b>.<br>Wenn du ein Passwort festlegst, wird der gesamte Arbeitsbereich auf der Festplatte unlesbar und vollständig verschlüsselt gespeichert.<br><br><span style=\"color:var(--danger-color);\"><b>WARNUNG:</b> Wenn du dein Passwort vergisst, sind deine Daten für immer verloren! Es gibt keine Möglichkeit zur Wiederherstellung!</span>",
     new_password_label: "Neues Passwort festlegen:",

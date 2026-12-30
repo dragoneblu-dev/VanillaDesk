@@ -6,6 +6,7 @@
  * FIX AUTOFILL & CREDENTIAL POPUP: Inserimento attributi autocomplete="new-password", data-lpignore
  * e disattivazione euristica form-manager per impedire a Chrome di suggerire credenziali esterne.
  * FIX MOUNT TARGET: Append protetto su document.body con fallback su document.documentElement.
+ * FEAT PASSWORD POLICY: Validazione sicurezza minima su saveNewPassword (min. 8 caratteri, minuscola, maiuscola, numero e carattere speciale).
  */
 
 Object.assign(UI, {
@@ -21,6 +22,7 @@ Object.assign(UI, {
                 <div style="${hasPassword ? 'display:none;' : 'display:block;'}">
                     <label class="ui-label-primary">${I18n.t('security.new_password_label')}</label>
                     <input type="password" id="newDocPassword" name="workspace_encryption_key" autocomplete="new-password" data-lpignore="true" data-form-type="other" spellcheck="false" autocorrect="off" autocapitalize="off" class="modern-input ui-input-full" style="margin-bottom: 10px;" placeholder="${I18n.t('security.new_password_placeholder')}">
+                    <div style="font-size:0.75rem; color:var(--text-secondary); margin:-6px 0 12px 0;">${I18n.t('security.password_requirements')}</div>
                     
                     <label class="ui-label-primary">${I18n.t('security.confirm_password_label')}</label>
                     <input type="password" id="newDocPasswordConfirm" name="workspace_encryption_confirm" autocomplete="new-password" data-lpignore="true" data-form-type="other" spellcheck="false" autocorrect="off" autocapitalize="off" class="modern-input ui-input-full" style="margin-bottom: 20px;" placeholder="${I18n.t('security.confirm_password_placeholder')}">
@@ -51,6 +53,8 @@ Object.assign(UI, {
             const p2 = document.getElementById('newDocPasswordConfirm').value;
 
             if (!p1) { alert(I18n.t('security.error_empty')); return; }
+            const isStrong = p1.length >= 8 && /[a-z]/.test(p1) && /[A-Z]/.test(p1) && /\d/.test(p1) && /[^a-zA-Z0-9\s]/.test(p1);
+            if (!isStrong) { alert(I18n.t('security.error_weak_password')); return; }
             if (p1 !== p2) { alert(I18n.t('security.error_mismatch')); return; }
 
             AppState.documentPassword = p1;
