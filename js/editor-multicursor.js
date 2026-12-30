@@ -10,9 +10,12 @@
  * HARDENING MULTI-CURSORE: Blacklist nodi nascosti/inline protetti, scope automatico per contesto
  * (singolo pre.code-content, .col-box/.adv-columns-continuous, .simple-table-wrapper o testo libero),
  * smart word-boundary Unicode (solo su soli caratteri di parola), tracking _lastAddedMark per wrap-around stabile,
- * protezione beforeinput su master (con controllo offset sicuro sia su TextNode sia su Element), contatore live
- * (#adv-multicursor-badge), supporto a Invio sincronizzato su tutte le occorrenze (handleMultiCursorEnter +
- * _normalizeRangeIntoMaster per cursore sul bordo esterno di master + _syncClonesFromMaster con preservazione di <br>),
+ * protezione beforeinput su master (con controllo offset sicuro sia su TextNode sia su Element), toolbar contestuale
+ * in-place dentro #editorToolbar (#adv-multicursor-badge, stile nativo .toolbar button / .active-format / .separator)
+ * con contatore live, toggle Parola intera (toggleMultiCursorWordBoundary) e Case sensitive (toggleMultiCursorCaseSensitive)
+ * con ricalcolo immediato e preservazione del case originale nei cloni, Salta (skipCurrentMultiCursor) e Tutte
+ * (selectAllMultiCursor / Ctrl+Shift+L, limite 200), supporto a Invio sincronizzato su tutte le occorrenze
+ * (handleMultiCursorEnter + _normalizeRangeIntoMaster + _syncClonesFromMaster con preservazione di <br>),
  * pulizia selettiva di \u200B e re-highlight differito su CodeManager.
  */
 
@@ -23,8 +26,11 @@ Object.assign(Editor, {
     _multiCursorScope: null,
     _multiCursorCodePre: null,
     _multiCursorWordBoundary: false,
+    _multiCursorCaseSensitive: true,
     _lastAddedMark: null,
     _multiCursorTotalMatches: 0,
+    _toolbarHiddenChildren: null,
+    MAX_MULTI_CURSOR_MATCHES: 200,
 
     _isWordChar: (ch) => !!ch && /[a-zA-Z0-9À-ÿ_]/.test(ch),
 
@@ -127,19 +133,21 @@ Object.assign(Editor, {
         Editor._syncClonesFromMaster(master);
     },
 
-    _findTermInText: (text, term, fromIndex = 0, wordBoundary = false) => {
+    _findTermInText: (text, term, fromIndex = 0, wordBoundary = false, caseSensitive = true) => {
         if (!text || !term) return -1;
-        let idx = text.indexOf(term, fromIndex);
+        const haystack = caseSensitive ? text : text.toLowerCase();
+        const needle = caseSensitive ? term : term.toLowerCase();
+        let idx = haystack.indexOf(needle, fromIndex);
         if (!wordBoundary) return idx;
 
         while (idx !== -1) {
             const before = idx > 0 ? text.charAt(idx - 1) : '';
-            const afterIdx = idx + term.length;
+            const afterIdx = idx + needle.length;
             const after = afterIdx < text.length ? text.charAt(afterIdx) : '';
             if (!Editor._isWordChar(before) && !Editor._isWordChar(after)) {
                 return idx;
             }
-            idx = text.indexOf(term, idx + 1);
+            idx = haystack.indexOf(needle, idx + 1);
         }
         return -1;
     },
@@ -207,7 +215,7 @@ Object.assign(Editor, {
         return true;
     },
 
-    _countMatchesInScope: (scopeRoot, term, isCodeScope, wordBoundary) => {
+    _countMatchesInScope: (scopeRoot, term, isCodeScope, wordBoundary, caseSensitive = true) => {
         if (!scopeRoot || !term) return 0;
         let count = 0;
         const walker = document.createTreeWalker(scopeRoot, NodeFilter.SHOW_TEXT, null, false);
@@ -217,7 +225,7 @@ Object.assign(Editor, {
             const val = txt.nodeValue || '';
             let pos = 0;
             while (pos <= val.length - term.length) {
-                const found = Editor._findTermInText(val, term, pos, wordBoundary);
+                const found = Editor._findTermInText(val, term, pos, wordBoundary, caseSensitive);
                 if (found === -1) break;
                 count++;
                 pos = found + term.length;
@@ -226,20 +234,217 @@ Object.assign(Editor, {
         return count;
     },
 
+    _findNextOccurrence: (scopeRoot, isCodeScope, term, wordBoundary, refMark, caseSensitive = true) => {
+        const textNodes = [];
+        const walker = document.createTreeWalker(scopeRoot, NodeFilter.SHOW_TEXT, null, false);
+        while (walker.nextNode()) {
+            textNodes.push(walker.currentNode);
+        }
+
+        let startIndex = 0;
+        if (refMark && refMark.firstChild) {
+            const refIdx = textNodes.indexOf(refMark.firstChild);
+            if (refIdx !== -1) startIndex = refIdx + 1;
+        }
+
+        for (let i = startIndex; i < textNodes.length; i++) {
+            const txt = textNodes[i];
+            if (!Editor._isNodeSafeForMultiCursor(txt, scopeRoot, isCodeScope)) continue;
+            const idx = Editor._findTermInText(txt.nodeValue, term, 0, wordBoundary, caseSensitive);
+            if (idx !== -1) return { node: txt, offset: idx };
+        }
+
+        // Wrap-around: ricomincia dall'inizio dello scope se non trova nulla in avanti
+        for (let i = 0; i < startIndex; i++) {
+            const txt = textNodes[i];
+            if (!Editor._isNodeSafeForMultiCursor(txt, scopeRoot, isCodeScope)) continue;
+            const idx = Editor._findTermInText(txt.nodeValue, term, 0, wordBoundary, caseSensitive);
+            if (idx !== -1) return { node: txt, offset: idx };
+        }
+
+        return null;
+    },
+
+    _initMasterFromSelection: () => {
+        const sel = window.getSelection();
+        if (!sel || !sel.rangeCount) return false;
+
+        const editor = document.getElementById('noteContent');
+        if (!editor || !editor.contains(sel.anchorNode)) return false;
+
+        const ctx = Editor._resolveMultiCursorContext(sel.anchorNode);
+        if (!ctx) {
+            if (typeof UI !== 'undefined' && UI.showToast) {
+                UI.showToast(I18n.t('editor_alerts.multicursor_no_widget'), "warning");
+            }
+            return false;
+        }
+
+        let wasCollapsed = false;
+        if (sel.isCollapsed) {
+            sel.modify("move", "backward", "word");
+            sel.modify("extend", "forward", "word");
+            wasCollapsed = true;
+        }
+
+        const selectedTerm = sel.toString();
+        if (!selectedTerm || !selectedTerm.trim()) {
+            sel.collapseToEnd();
+            return false;
+        }
+
+        let useWordBoundary = false;
+        const allWordChars = Array.from(selectedTerm).every(ch => Editor._isWordChar(ch));
+        const range = sel.getRangeAt(0);
+        if (allWordChars && wasCollapsed) {
+            useWordBoundary = true;
+        } else if (allWordChars && range.startContainer === range.endContainer && range.startContainer.nodeType === 3) {
+            const fullVal = range.startContainer.nodeValue || '';
+            const beforeCh = range.startOffset > 0 ? fullVal.charAt(range.startOffset - 1) : '';
+            const afterCh = range.endOffset < fullVal.length ? fullVal.charAt(range.endOffset) : '';
+            if (!Editor._isWordChar(beforeCh) && !Editor._isWordChar(afterCh)) {
+                useWordBoundary = true;
+            }
+        }
+
+        Editor.multiSelectTerm = selectedTerm;
+        Editor._multiCursorScope = ctx.scopeRoot;
+        Editor._multiCursorCodePre = ctx.codePre;
+        Editor._multiCursorWordBoundary = useWordBoundary;
+        Editor._multiCursorCaseSensitive = true;
+
+        if (ctx.isCode && typeof CodeManager !== 'undefined' && CodeManager._typingTimer) {
+            clearTimeout(CodeManager._typingTimer);
+        }
+
+        Editor.saveSnapshot();
+
+        const mark = document.createElement('mark');
+        mark.className = 'adv-multi-cursor master';
+        mark.textContent = Editor.multiSelectTerm;
+        range.deleteContents();
+        range.insertNode(mark);
+
+        Editor.multiSelectActive = true;
+        Editor._lastAddedMark = mark;
+
+        const remaining = Editor._countMatchesInScope(ctx.scopeRoot, Editor.multiSelectTerm, ctx.isCode, useWordBoundary, Editor._multiCursorCaseSensitive);
+        Editor._multiCursorTotalMatches = 1 + remaining;
+
+        const newRange = document.createRange();
+        newRange.selectNodeContents(mark);
+        sel.removeAllRanges();
+        sel.addRange(newRange);
+
+        Editor._updateMultiCursorBadge(1, Editor._multiCursorTotalMatches);
+        return true;
+    },
+
+    _restoreToolbarFromMultiCursor: () => {
+        const badge = document.getElementById('adv-multicursor-badge');
+        if (badge) badge.remove();
+
+        if (Array.isArray(Editor._toolbarHiddenChildren)) {
+            Editor._toolbarHiddenChildren.forEach(({ el, display }) => {
+                if (el && el.style) el.style.display = display;
+            });
+            Editor._toolbarHiddenChildren = null;
+        }
+
+        if (typeof Editor.updateToolbarOverflow === 'function') {
+            Editor.updateToolbarOverflow();
+        }
+    },
+
     _updateMultiCursorBadge: (selectedCount, totalCount) => {
-        let badge = document.getElementById('adv-multicursor-badge');
         if (!Editor.multiSelectActive || selectedCount <= 0) {
-            if (badge) badge.remove();
+            Editor._restoreToolbarFromMultiCursor();
             return;
         }
+
+        const toolbar = document.getElementById('editorToolbar');
+        if (!toolbar) return;
+
+        let badge = document.getElementById('adv-multicursor-badge');
         if (!badge) {
+            // Sostituisce temporaneamente i controlli della toolbar principale nello stesso identico spazio (zero layout shift)
+            Editor._toolbarHiddenChildren = [];
+            Array.from(toolbar.children).forEach(child => {
+                Editor._toolbarHiddenChildren.push({ el: child, display: child.style.display });
+                child.style.display = 'none';
+            });
+
+            const overflowBtn = document.getElementById('btnToolbarOverflow');
+            if (overflowBtn) {
+                Editor._toolbarHiddenChildren.push({ el: overflowBtn, display: overflowBtn.style.display });
+                overflowBtn.style.display = 'none';
+            }
+
             badge = document.createElement('div');
             badge.id = 'adv-multicursor-badge';
-            badge.style.cssText = 'position:fixed; bottom:18px; right:24px; z-index:9999; background:var(--accent-color); color:var(--accent-color-tx, #fff); font-size:0.75rem; font-weight:bold; font-family:monospace; padding:4px 10px; border-radius:12px; box-shadow:0 4px 12px rgba(0,0,0,0.22); pointer-events:none; user-select:none;';
-            document.body.appendChild(badge);
+            badge.style.cssText = 'width:100%; height:100%; display:flex; align-items:center; justify-content:space-between; gap:4px; color:var(--text-primary); font-size:0.85rem; user-select:none;';
+            badge.onmousedown = (e) => { e.preventDefault(); e.stopPropagation(); };
+            badge.onclick = (e) => { e.stopPropagation(); };
+            toolbar.appendChild(badge);
         }
+
         const total = Math.max(selectedCount, totalCount || selectedCount);
-        badge.textContent = `${selectedCount} / ${total}`;
+        const master = document.querySelector('.adv-multi-cursor.master');
+        const canToggleWord = !!Editor.multiSelectTerm && Array.from(Editor.multiSelectTerm).every(ch => Editor._isWordChar(ch));
+        const isWordOn = !!Editor._multiCursorWordBoundary;
+        const isCaseOn = !!Editor._multiCursorCaseSensitive;
+        const canSkip = !!(selectedCount < total && Editor._lastAddedMark && master && Editor._lastAddedMark !== master && document.body.contains(Editor._lastAddedMark));
+        const canSelectAll = selectedCount < total && selectedCount < Editor.MAX_MULTI_CURSOR_MATCHES;
+
+        const wordLabel = I18n.t('editor_alerts.multicursor_whole_word');
+        const wordTitle = I18n.t('editor_alerts.multicursor_whole_word_title');
+        const caseLabel = I18n.t('editor_alerts.multicursor_case_sensitive');
+        const caseTitle = I18n.t('editor_alerts.multicursor_case_sensitive_title');
+        const skipLabel = I18n.t('editor_alerts.multicursor_skip');
+        const allLabel = I18n.t('editor_alerts.multicursor_all');
+        const allTitle = I18n.t('editor_alerts.multicursor_all_title');
+        const closeTitle = I18n.t('common.close') + ' (Esc)';
+
+        const counterStyle = 'background:var(--accent-soft-bg); color:var(--accent-color); border:1px solid var(--accent-soft-border); font-weight:600; font-family:monospace; font-size:0.78rem; height:24px; padding:0 8px; border-radius:4px; display:inline-flex; align-items:center; flex-shrink:0;';
+        const tbBtnStyle = 'padding:0 8px; font-size:0.82rem; font-weight:500;';
+
+        badge.innerHTML = `
+            <div style="display:flex; align-items:center; gap:4px;">
+                <span style="${counterStyle}">${selectedCount} / ${total}</span>
+                <div class="separator"></div>
+                ${canToggleWord ? `<button type="button" class="${isWordOn ? 'active-format' : ''}" aria-pressed="${isWordOn ? 'true' : 'false'}" style="${tbBtnStyle}${isWordOn ? ' font-weight:600;' : ''}" title="${wordTitle}" onclick="Editor.toggleMultiCursorWordBoundary()">${wordLabel}</button>` : ''}
+                <button type="button" class="${isCaseOn ? 'active-format' : ''}" aria-pressed="${isCaseOn ? 'true' : 'false'}" style="${tbBtnStyle}${isCaseOn ? ' font-weight:600;' : ''}" title="${caseTitle}" onclick="Editor.toggleMultiCursorCaseSensitive()"><span style="font-family:serif; font-weight:700; margin-right:4px;">Aa</span>${caseLabel}</button>
+                ${(canSkip || canSelectAll) ? `<div class="separator"></div>` : ''}
+                ${canSkip ? `<button type="button" style="${tbBtnStyle}" onclick="Editor.skipCurrentMultiCursor()">${skipLabel}</button>` : ''}
+                ${canSelectAll ? `<button type="button" style="${tbBtnStyle} color:var(--accent-color); font-weight:600;" title="${allTitle}" onclick="Editor.selectAllMultiCursor()">${allLabel}</button>` : ''}
+            </div>
+            <button type="button" style="padding:0 8px; font-size:0.85rem;" title="${closeTitle}" onclick="Editor.clearMultiCursor()">✕</button>
+        `;
+    },
+
+    _refreshMultiCursorState: (scopeRoot, isCodeScope) => {
+        const allMarks = Array.from(scopeRoot.querySelectorAll('.adv-multi-cursor'));
+        Editor._lastAddedMark = allMarks.length > 0 ? allMarks[allMarks.length - 1] : null;
+
+        const remaining = Editor._countMatchesInScope(
+            scopeRoot,
+            Editor.multiSelectTerm,
+            isCodeScope,
+            !!Editor._multiCursorWordBoundary,
+            !!Editor._multiCursorCaseSensitive
+        );
+        Editor._multiCursorTotalMatches = allMarks.length + remaining;
+
+        const masterMark = document.querySelector('.adv-multi-cursor.master');
+        const sel = window.getSelection();
+        if (masterMark && sel && document.body.contains(masterMark)) {
+            const selRange = document.createRange();
+            selRange.selectNodeContents(masterMark);
+            sel.removeAllRanges();
+            sel.addRange(selRange);
+        }
+
+        Editor._updateMultiCursorBadge(allMarks.length, Editor._multiCursorTotalMatches);
     },
 
     _placeCaretInMaster: (master, atEnd = true) => {
@@ -275,6 +480,7 @@ Object.assign(Editor, {
                 Editor._multiCursorScope = null;
                 Editor._multiCursorCodePre = null;
                 Editor._multiCursorWordBoundary = false;
+                Editor._multiCursorCaseSensitive = true;
                 Editor._lastAddedMark = null;
                 Editor._multiCursorTotalMatches = 0;
                 Editor._updateMultiCursorBadge(0, 0);
@@ -336,135 +542,34 @@ Object.assign(Editor, {
         if (!editor || !editor.contains(sel.anchorNode)) return;
 
         if (!Editor.multiSelectActive) {
-            const ctx = Editor._resolveMultiCursorContext(sel.anchorNode);
-            if (!ctx) {
-                if (typeof UI !== 'undefined' && UI.showToast) {
-                    UI.showToast(I18n.t('editor_alerts.multicursor_no_widget'), "warning");
-                }
-                return;
-            }
-
-            let wasCollapsed = false;
-            if (sel.isCollapsed) {
-                sel.modify("move", "backward", "word");
-                sel.modify("extend", "forward", "word");
-                wasCollapsed = true;
-            }
-
-            const selectedTerm = sel.toString();
-            if (!selectedTerm || !selectedTerm.trim()) {
-                sel.collapseToEnd();
-                return;
-            }
-
-            let useWordBoundary = false;
-            const allWordChars = Array.from(selectedTerm).every(ch => Editor._isWordChar(ch));
-            const range = sel.getRangeAt(0);
-            if (allWordChars && wasCollapsed) {
-                useWordBoundary = true;
-            } else if (allWordChars && range.startContainer === range.endContainer && range.startContainer.nodeType === 3) {
-                const fullVal = range.startContainer.nodeValue || '';
-                const beforeCh = range.startOffset > 0 ? fullVal.charAt(range.startOffset - 1) : '';
-                const afterCh = range.endOffset < fullVal.length ? fullVal.charAt(range.endOffset) : '';
-                if (!Editor._isWordChar(beforeCh) && !Editor._isWordChar(afterCh)) {
-                    useWordBoundary = true;
-                }
-            }
-
-            Editor.multiSelectTerm = selectedTerm;
-            Editor._multiCursorScope = ctx.scopeRoot;
-            Editor._multiCursorCodePre = ctx.codePre;
-            Editor._multiCursorWordBoundary = useWordBoundary;
-
-            if (ctx.isCode && typeof CodeManager !== 'undefined' && CodeManager._typingTimer) {
-                clearTimeout(CodeManager._typingTimer);
-            }
-
-            Editor.saveSnapshot();
-
-            const mark = document.createElement('mark');
-            mark.className = 'adv-multi-cursor master';
-            mark.textContent = Editor.multiSelectTerm;
-            range.deleteContents();
-            range.insertNode(mark);
-
-            Editor.multiSelectActive = true;
-            Editor._lastAddedMark = mark;
-
-            const remaining = Editor._countMatchesInScope(ctx.scopeRoot, Editor.multiSelectTerm, ctx.isCode, useWordBoundary);
-            Editor._multiCursorTotalMatches = 1 + remaining;
-
-            const newRange = document.createRange();
-            newRange.selectNodeContents(mark);
-            sel.removeAllRanges();
-            sel.addRange(newRange);
-
-            Editor._updateMultiCursorBadge(1, Editor._multiCursorTotalMatches);
+            if (!Editor._initMasterFromSelection()) return;
         }
 
         const term = Editor.multiSelectTerm;
         const scopeRoot = Editor._multiCursorScope || editor;
         const isCodeScope = !!Editor._multiCursorCodePre;
         const wordBoundary = !!Editor._multiCursorWordBoundary;
+        const caseSensitive = !!Editor._multiCursorCaseSensitive;
 
         if (!document.body.contains(scopeRoot)) {
             Editor.clearMultiCursor();
             return;
         }
 
-        // Mappatura lineare assoluta dei soli Text Node sicuri nello scope corrente
-        const textNodes = [];
-        const walker = document.createTreeWalker(scopeRoot, NodeFilter.SHOW_TEXT, null, false);
-        while (walker.nextNode()) {
-            textNodes.push(walker.currentNode);
-        }
-
         const refMark = (Editor._lastAddedMark && document.body.contains(Editor._lastAddedMark))
             ? Editor._lastAddedMark
             : document.querySelector('.adv-multi-cursor.master');
 
-        let startIndex = 0;
-        if (refMark && refMark.firstChild) {
-            const refIdx = textNodes.indexOf(refMark.firstChild);
-            if (refIdx !== -1) startIndex = refIdx + 1;
-        }
+        const found = Editor._findNextOccurrence(scopeRoot, isCodeScope, term, wordBoundary, refMark, caseSensitive);
 
-        let foundNode = null;
-        let foundOffset = -1;
-
-        for (let i = startIndex; i < textNodes.length; i++) {
-            const txt = textNodes[i];
-            if (!Editor._isNodeSafeForMultiCursor(txt, scopeRoot, isCodeScope)) continue;
-            const idx = Editor._findTermInText(txt.nodeValue, term, 0, wordBoundary);
-            if (idx !== -1) {
-                foundNode = txt;
-                foundOffset = idx;
-                break;
-            }
-        }
-
-        // Wrap-around: ricomincia dall'inizio dello scope se non trova nulla in avanti
-        if (!foundNode) {
-            for (let i = 0; i < startIndex; i++) {
-                const txt = textNodes[i];
-                if (!Editor._isNodeSafeForMultiCursor(txt, scopeRoot, isCodeScope)) continue;
-                const idx = Editor._findTermInText(txt.nodeValue, term, 0, wordBoundary);
-                if (idx !== -1) {
-                    foundNode = txt;
-                    foundOffset = idx;
-                    break;
-                }
-            }
-        }
-
-        if (foundNode) {
+        if (found) {
             const range = document.createRange();
-            range.setStart(foundNode, foundOffset);
-            range.setEnd(foundNode, foundOffset + term.length);
+            range.setStart(found.node, found.offset);
+            range.setEnd(found.node, found.offset + term.length);
 
             const mark = document.createElement('mark');
             mark.className = 'adv-multi-cursor';
-            mark.textContent = term;
+            mark.textContent = range.toString();
             range.deleteContents();
             range.insertNode(mark);
 
@@ -488,6 +593,206 @@ Object.assign(Editor, {
         }
     },
 
+    skipCurrentMultiCursor: () => {
+        if (!Editor.multiSelectActive) return;
+        const master = document.querySelector('.adv-multi-cursor.master');
+        const markToSkip = Editor._lastAddedMark;
+        const scopeRoot = Editor._multiCursorScope || document.getElementById('noteContent');
+        if (!master || !markToSkip || markToSkip === master || !scopeRoot || !document.body.contains(markToSkip)) return;
+
+        const isCodeScope = !!Editor._multiCursorCodePre;
+        const found = Editor._findNextOccurrence(scopeRoot, isCodeScope, Editor.multiSelectTerm, !!Editor._multiCursorWordBoundary, markToSkip, !!Editor._multiCursorCaseSensitive);
+        if (!found) {
+            if (typeof UI !== 'undefined' && UI.showToast) {
+                UI.showToast(I18n.t('editor_alerts.multicursor_no_more'), "info");
+            }
+            return;
+        }
+
+        const range = document.createRange();
+        range.setStart(found.node, found.offset);
+        range.setEnd(found.node, found.offset + Editor.multiSelectTerm.length);
+
+        const newMark = document.createElement('mark');
+        newMark.className = 'adv-multi-cursor';
+        newMark.textContent = range.toString();
+        range.deleteContents();
+        range.insertNode(newMark);
+
+        const skipParent = markToSkip.parentNode;
+        if (skipParent) {
+            while (markToSkip.firstChild) skipParent.insertBefore(markToSkip.firstChild, markToSkip);
+            skipParent.removeChild(markToSkip);
+            skipParent.normalize();
+        }
+
+        Editor._lastAddedMark = newMark;
+        newMark.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+
+        const sel = window.getSelection();
+        if (sel && document.body.contains(master)) {
+            const selRange = document.createRange();
+            selRange.selectNodeContents(master);
+            sel.removeAllRanges();
+            sel.addRange(selRange);
+        }
+
+        const selectedCount = scopeRoot.querySelectorAll('.adv-multi-cursor').length;
+        Editor._updateMultiCursorBadge(selectedCount, Editor._multiCursorTotalMatches);
+    },
+
+    selectAllMultiCursor: () => {
+        if (!Editor.multiSelectActive) {
+            if (!Editor._initMasterFromSelection()) return;
+        }
+
+        const scopeRoot = Editor._multiCursorScope || document.getElementById('noteContent');
+        if (!scopeRoot || !document.body.contains(scopeRoot)) {
+            Editor.clearMultiCursor();
+            return;
+        }
+
+        const isCodeScope = !!Editor._multiCursorCodePre;
+        const term = Editor.multiSelectTerm;
+        const wordBoundary = !!Editor._multiCursorWordBoundary;
+        const caseSensitive = !!Editor._multiCursorCaseSensitive;
+        const existingCount = scopeRoot.querySelectorAll('.adv-multi-cursor').length;
+        const maxToAdd = Math.max(0, Editor.MAX_MULTI_CURSOR_MATCHES - existingCount);
+
+        const matches = [];
+        let truncated = false;
+        const walker = document.createTreeWalker(scopeRoot, NodeFilter.SHOW_TEXT, null, false);
+        let txt;
+        while ((txt = walker.nextNode())) {
+            if (!Editor._isNodeSafeForMultiCursor(txt, scopeRoot, isCodeScope)) continue;
+            const val = txt.nodeValue || '';
+            let pos = 0;
+            while (pos <= val.length - term.length) {
+                const found = Editor._findTermInText(val, term, pos, wordBoundary, caseSensitive);
+                if (found === -1) break;
+                if (matches.length >= maxToAdd) {
+                    truncated = true;
+                    break;
+                }
+                matches.push({ node: txt, offset: found });
+                pos = found + term.length;
+            }
+            if (truncated) break;
+        }
+
+        // Inserisce dal fondo verso l'inizio per non invalidare gli offset dei nodi di testo condivisi
+        for (let i = matches.length - 1; i >= 0; i--) {
+            const m = matches[i];
+            const range = document.createRange();
+            range.setStart(m.node, m.offset);
+            range.setEnd(m.node, m.offset + term.length);
+            const mark = document.createElement('mark');
+            mark.className = 'adv-multi-cursor';
+            mark.textContent = range.toString();
+            range.deleteContents();
+            range.insertNode(mark);
+        }
+
+        const allMarks = scopeRoot.querySelectorAll('.adv-multi-cursor');
+        if (allMarks.length > 0) {
+            Editor._lastAddedMark = allMarks[allMarks.length - 1];
+        }
+
+        const masterMark = document.querySelector('.adv-multi-cursor.master');
+        const sel = window.getSelection();
+        if (masterMark && sel) {
+            const selRange = document.createRange();
+            selRange.selectNodeContents(masterMark);
+            sel.removeAllRanges();
+            sel.addRange(selRange);
+        }
+
+        Editor._updateMultiCursorBadge(allMarks.length, Editor._multiCursorTotalMatches);
+
+        if (truncated && typeof UI !== 'undefined' && UI.showToast) {
+            UI.showToast(I18n.t('editor_alerts.multicursor_limit_toast', { max: Editor.MAX_MULTI_CURSOR_MATCHES }), "warning");
+        }
+    },
+
+    toggleMultiCursorWordBoundary: () => {
+        if (!Editor.multiSelectActive) return;
+        if (!Editor.multiSelectTerm || !Array.from(Editor.multiSelectTerm).every(ch => Editor._isWordChar(ch))) return;
+
+        const scopeRoot = Editor._multiCursorScope || document.getElementById('noteContent');
+        if (!scopeRoot || !document.body.contains(scopeRoot)) {
+            Editor.clearMultiCursor();
+            return;
+        }
+
+        const isCodeScope = !!Editor._multiCursorCodePre;
+        Editor._multiCursorWordBoundary = !Editor._multiCursorWordBoundary;
+
+        if (Editor._multiCursorWordBoundary) {
+            const getEdgeChar = (el, side) => {
+                let sib = side === 'prev' ? el.previousSibling : el.nextSibling;
+                while (sib) {
+                    const txt = sib.nodeType === 3 ? (sib.nodeValue || '') : (sib.textContent || '');
+                    if (txt.length > 0) return side === 'prev' ? txt.charAt(txt.length - 1) : txt.charAt(0);
+                    sib = side === 'prev' ? sib.previousSibling : sib.nextSibling;
+                }
+                return '';
+            };
+
+            let unwrapped = false;
+            scopeRoot.querySelectorAll('.adv-multi-cursor:not(.master)').forEach(c => {
+                const before = getEdgeChar(c, 'prev');
+                const after = getEdgeChar(c, 'next');
+                if (Editor._isWordChar(before) || Editor._isWordChar(after)) {
+                    const parent = c.parentNode;
+                    if (!parent) return;
+                    while (c.firstChild) parent.insertBefore(c.firstChild, c);
+                    parent.removeChild(c);
+                    unwrapped = true;
+                }
+            });
+            if (unwrapped) {
+                scopeRoot.normalize();
+            }
+        }
+
+        Editor._refreshMultiCursorState(scopeRoot, isCodeScope);
+    },
+
+    toggleMultiCursorCaseSensitive: () => {
+        if (!Editor.multiSelectActive) return;
+        const scopeRoot = Editor._multiCursorScope || document.getElementById('noteContent');
+        if (!scopeRoot || !document.body.contains(scopeRoot)) {
+            Editor.clearMultiCursor();
+            return;
+        }
+
+        const isCodeScope = !!Editor._multiCursorCodePre;
+        Editor._multiCursorCaseSensitive = !Editor._multiCursorCaseSensitive;
+
+        if (Editor._multiCursorCaseSensitive) {
+            const masterMark = document.querySelector('.adv-multi-cursor.master');
+            const masterMatchesTerm = !masterMark || masterMark.textContent.replace(/\u200B/g, '') === Editor.multiSelectTerm;
+
+            if (masterMatchesTerm) {
+                let unwrapped = false;
+                scopeRoot.querySelectorAll('.adv-multi-cursor:not(.master)').forEach(c => {
+                    if (c.textContent !== Editor.multiSelectTerm) {
+                        const parent = c.parentNode;
+                        if (!parent) return;
+                        while (c.firstChild) parent.insertBefore(c.firstChild, c);
+                        parent.removeChild(c);
+                        unwrapped = true;
+                    }
+                });
+                if (unwrapped) {
+                    scopeRoot.normalize();
+                }
+            }
+        }
+
+        Editor._refreshMultiCursorState(scopeRoot, isCodeScope);
+    },
+
     clearMultiCursor: () => {
         if (!Editor.multiSelectActive) return;
 
@@ -497,6 +802,7 @@ Object.assign(Editor, {
         Editor._multiCursorScope = null;
         Editor._multiCursorCodePre = null;
         Editor._multiCursorWordBoundary = false;
+        Editor._multiCursorCaseSensitive = true;
         Editor._lastAddedMark = null;
         Editor._multiCursorTotalMatches = 0;
         Editor._updateMultiCursorBadge(0, 0);

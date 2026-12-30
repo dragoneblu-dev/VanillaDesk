@@ -27,7 +27,7 @@
  * FIX HISTORY PREVIEW SCROLL: Esclusi #navHistoryPreviewBox e #docPreviewTooltip dal listener globale di scroll per evitare la chiusura automatica del menu storico durante il montaggio di widget con auto-scroll (es. Timeline, Calendario).
  * FIX CTRL+F VIEWPORT ANCHOR: Resetta _currentHighlightIndex = -1 su riattivazione di Ctrl+F/Ctrl+Shift+F con testo già presente per ripartire dalla parte visibile della nota.
  * FIX SIMPLE TABLE SCROLL TRIGGERS: Aggiornamento in tempo reale dei trigger delle tabelle semplici su scroll di #editorScrollContent anziché nasconderli.
- * FIX MULTI-CURSORE EXIT & ENTER: Delega Enter a Editor.handleMultiCursorEnter per andare a capo su tutte le occorrenze selezionate; chiude pulitamente su Tab, ArrowUp, ArrowDown, Ctrl+Z, Ctrl+Shift+Z e Ctrl+Y.
+ * FIX MULTI-CURSORE EXIT & ENTER: Delega Enter a Editor.handleMultiCursorEnter per andare a capo su tutte le occorrenze selezionate; chiude pulitamente su Tab, ArrowUp, ArrowDown, Ctrl+Z, Ctrl+Shift+Z e Ctrl+Y; aggiunta scorciatoia Ctrl+Shift+L per Editor.selectAllMultiCursor().
  */
 
 window.EventsGlobal = window.EventsGlobal || {};
@@ -552,6 +552,12 @@ Object.assign(EventsGlobal, {
                     e.preventDefault(); 
                     Editor.triggerMultiCursor(); 
                     return; 
+                }
+                if (e.shiftKey && !e.altKey && key === 'l') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    Editor.selectAllMultiCursor();
+                    return;
                 }
             }
 
