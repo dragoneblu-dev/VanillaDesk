@@ -24,6 +24,8 @@
  * AUTOINCREMENT: Riconoscimento valore stringa in getFormatDisplayValue.
  * Sostituzione delle stringhe di fallback (Orfano, Senza Nome, Senza Titolo, Riferimento Circolare) con I18n.t().
  * SIMBOLO/UNITÀ NUMERICA: Supporto opzionale numberUnit (%, €, $) in getFormatDisplayValue.
+ * FIX SELF-REF & MISSING DB: Rilevazione esplicita di auto-riferimento formula in buildVirtualRow (inclusi backtick)
+ * ed errore ReferenceError esplicito in _buildTabellaContext per database inesistenti/typo.
  */
 
 Object.assign(AdvancedTable, {
@@ -282,6 +284,7 @@ Object.assign(AdvancedTable, {
         const proxy = new Proxy({}, {
             get: function(target, prop) {
                 if (prop in target) return target[prop];
+                if (typeof prop === 'symbol' || prop === 'then' || prop === 'toJSON') return undefined;
 
                 let foundState = null;
                 let foundId = null;
@@ -307,7 +310,9 @@ Object.assign(AdvancedTable, {
                     }
                 }
 
-                if (!foundState) return [];
+                if (!foundState) {
+                    throw new ReferenceError(`Database "${String(prop)}" non trovato`);
+                }
 
                 const mappedRows = (foundState.rows || []).map(row => {
                     return new Proxy({}, {
@@ -682,6 +687,13 @@ Object.assign(AdvancedTable, {
                 const resolved = new Set();
                 const resolving = new Set();
 
+                const buildColRefRegex = (targetCol) => {
+                    const escapedName = targetCol.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                    const escapedId = targetCol.id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                    const isIdent = /^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(targetCol.name);
+                    return new RegExp(`\\briga\\s*\\[\\s*(["'\`])(?:${escapedName}|${escapedId})\\1\\s*\\]` + (isIdent ? `|\\briga\\.${escapedName}\\b` : ''));
+                };
+
                 const resolveFormula = (col) => {
                     if (resolved.has(col.id)) return;
                     
@@ -694,13 +706,18 @@ Object.assign(AdvancedTable, {
                     
                     resolving.add(col.id);
 
+                    // Rilevazione esplicita di auto-riferimento diretto (evita lettura di valori stale da row.cells)
+                    if (col.formula && buildColRefRegex(col).test(col.formula)) {
+                        vRow.virtualCells[col.id] = I18n.t('adv_context.circular_ref_warning');
+                        resolving.delete(col.id);
+                        resolved.add(col.id);
+                        return;
+                    }
+
                     // Cerca dipendenze incrociate analizzando il codice sorgente della formula (sia per nome che per ID)
                     formulaCols.forEach(otherCol => {
                         if (otherCol.id !== col.id && col.formula) {
-                            const escapedName = otherCol.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-                            const escapedId = otherCol.id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-                            const regex = new RegExp(`riga\\s*\\[\\s*["'](${escapedName}|${escapedId})["']\\s*\\]|riga\\.${escapedName}\\b`);
-                            if (regex.test(col.formula)) {
+                            if (buildColRefRegex(otherCol).test(col.formula)) {
                                 resolveFormula(otherCol);
                             }
                         }

@@ -17,6 +17,8 @@
  * locale in ricorsione (crossDbTriggerId = null + snapshot pre-regola), validazione DB eliminati e blocco salvataggio
  * regole invalide, supporto autoincrement e selezione colonna testuale target in insert_row.
  * FIX ASYNC PERSISTENCE: Aggiunto Store.triggerAutoSave() in startCronEngine, triggerOnLoad, triggerFromNoteChange e triggerFromPropertyChange a valle delle mutazioni.
+ * FIX CRON CATCH-UP & PRUNING: Check ogni 30s con catch-up sicuro (24h su exact_date/datetime, giornaliero su ricorrenti
+ * senza sparo retroattivo su saveAutomation) e pruning automatico delle chiavi obsolete in auto._firedDates.
  */
 
 const AdvancedAutomations = {
@@ -36,11 +38,14 @@ const AdvancedAutomations = {
 
     startCronEngine: () => {
         if (AdvancedAutomations._cronTimer) clearInterval(AdvancedAutomations._cronTimer);
+        const CATCH_UP_MS = 24 * 60 * 60 * 1000;
+        const STALE_DATETIME_MS = 48 * 60 * 60 * 1000;
         
         AdvancedAutomations._cronTimer = setInterval(async () => {
             if (!AppState.databases) return;
 
             const now = new Date();
+            const nowMs = now.getTime();
             const currentDay = now.getDay(); 
             const mm = String(now.getMonth() + 1).padStart(2, '0');
             const dd = String(now.getDate()).padStart(2, '0');
@@ -53,6 +58,8 @@ const AdvancedAutomations = {
                 const state = AppState.databases[tId];
                 if (!state || !state.automations || state.isPivot || state.isLinkedView) continue;
 
+                const validRowIds = new Set((state.rows || []).map(r => r.id));
+
                 for (const auto of state.automations) {
                     if (!auto.active || !auto.isValid) continue;
 
@@ -61,11 +68,31 @@ const AdvancedAutomations = {
 
                     let isTimeTriggerFired = false;
                     let fireForSpecificRows = [];
+                    let didPruneFiredDates = false;
 
                     if (timerTrigger.operator === 'col_reference') {
                         const dateColId = timerTrigger.value;
                         const colDef = state.columns.find(c => c.id === dateColId);
                         const offsetMins = parseInt(timerTrigger.dateShift) || 0;
+
+                        if (auto._firedDates && typeof auto._firedDates === 'object') {
+                            Object.keys(auto._firedDates).forEach(key => {
+                                const firedVal = auto._firedDates[key];
+                                if (!validRowIds.has(key)) {
+                                    delete auto._firedDates[key];
+                                    didPruneFiredDates = true;
+                                } else if (colDef && colDef.type === 'date' && firedVal !== todayStr) {
+                                    delete auto._firedDates[key];
+                                    didPruneFiredDates = true;
+                                } else if (colDef && colDef.type !== 'date' && typeof firedVal === 'string') {
+                                    const parsedFiredMs = AdvancedAutomations._parseDateFuzzy(firedVal.replace(' ', 'T'));
+                                    if (isNaN(parsedFiredMs) || (nowMs - parsedFiredMs) > STALE_DATETIME_MS) {
+                                        delete auto._firedDates[key];
+                                        didPruneFiredDates = true;
+                                    }
+                                }
+                            });
+                        }
                         
                         if (state.rows && colDef) {
                             state.rows.forEach(row => {
@@ -95,31 +122,45 @@ const AdvancedAutomations = {
                                         } else {
                                             const triggerStr = `${triggerDate.getFullYear()}-${t_mm}-${t_dd} ${String(triggerDate.getHours()).padStart(2, '0')}:${String(triggerDate.getMinutes()).padStart(2, '0')}`;
                                             
-                                            if (triggerStr === currentMinuteStr && auto._lastFired !== currentMinuteStr) {
-                                                fireForSpecificRows.push(row.id);
+                                            if (nowMs >= triggerTimeMs && (nowMs - triggerTimeMs) <= CATCH_UP_MS) {
+                                                auto._firedDates = auto._firedDates || {};
+                                                if (auto._firedDates[row.id] !== triggerStr) {
+                                                    auto._firedDates[row.id] = triggerStr;
+                                                    auto._lastFired = currentMinuteStr;
+                                                    fireForSpecificRows.push(row.id);
+                                                }
                                             }
                                         }
                                     }
                                 }
                             });
-                            if (colDef.type !== 'date' && fireForSpecificRows.length > 0) {
-                                 auto._lastFired = currentMinuteStr;
-                            }
                         }
                     } else if (timerTrigger.operator === 'exact_date') {
                         const targetDate = new Date(timerTrigger.value);
                         if (!isNaN(targetDate.getTime())) {
+                            const targetMs = targetDate.getTime();
                             const t_mm = String(targetDate.getMonth() + 1).padStart(2, '0');
                             const t_dd = String(targetDate.getDate()).padStart(2, '0');
                             const t_hh = String(targetDate.getHours()).padStart(2, '0');
                             const t_min = String(targetDate.getMinutes()).padStart(2, '0');
                             const targetStr = `${targetDate.getFullYear()}-${t_mm}-${t_dd} ${t_hh}:${t_min}`;
                             
-                            if (targetStr === currentMinuteStr && auto._lastFired !== currentMinuteStr) {
+                            if (nowMs >= targetMs && (nowMs - targetMs) <= CATCH_UP_MS && auto._lastFired !== targetStr) {
+                                auto._lastFired = targetStr;
                                 isTimeTriggerFired = true;
                             }
                         }
                     } else if (timerTrigger.operator === 'formula') {
+                        if (auto._firedDates && typeof auto._firedDates === 'object') {
+                            const currentSuffix = `_${currentMinuteStr}`;
+                            Object.keys(auto._firedDates).forEach(key => {
+                                if (!key.endsWith(currentSuffix)) {
+                                    delete auto._firedDates[key];
+                                    didPruneFiredDates = true;
+                                }
+                            });
+                        }
+
                         if (state.rows) {
                             for (const row of state.rows) {
                                 const vRow = AdvancedTable.buildVirtualRow(tId, row, state);
@@ -145,14 +186,21 @@ const AdvancedAutomations = {
                             if (activeDays.includes(String(currentDay))) dayMatch = true;
                         }
 
-                        if (dayMatch && timerTrigger.value === currentHourMinute && auto._lastFired !== currentMinuteStr) {
+                        if (dayMatch && timerTrigger.value && currentHourMinute >= timerTrigger.value && auto._lastFiredDate !== todayStr) {
+                            auto._lastFiredDate = todayStr;
+                            auto._lastFired = currentMinuteStr;
                             isTimeTriggerFired = true;
                         }
                     }
 
+                    if (didPruneFiredDates) {
+                        AdvancedTable.setState(tId, state);
+                        anyDbPersisted = true;
+                    }
+
                     // Esecuzione controllata: separazione tra azioni globali (scatto singolo) e aggiornamento righe
                     if (isTimeTriggerFired) {
-                        auto._lastFired = currentMinuteStr;
+                        if (!auto._lastFired) auto._lastFired = currentMinuteStr;
                         AdvancedTable.setState(tId, state);
                         anyDbPersisted = true;
 
@@ -204,7 +252,7 @@ const AdvancedAutomations = {
             if (anyDbPersisted && typeof Store !== 'undefined' && typeof Store.triggerAutoSave === 'function') {
                 Store.triggerAutoSave();
             }
-        }, 60000); 
+        }, 30000); 
     },
 
     triggerOnLoad: async (tableId) => {
@@ -417,6 +465,29 @@ const AdvancedAutomations = {
             return;
         }
         auto.isValid = true;
+
+        // Evita che un timer ricorrente o una data esatta già passata scatti retroattivamente appena salvati
+        const timerTrigger = auto.triggers.find(t => t.colId === 'SYS_TIMER');
+        if (timerTrigger) {
+            const now = new Date();
+            const mm = String(now.getMonth() + 1).padStart(2, '0');
+            const dd = String(now.getDate()).padStart(2, '0');
+            const todayStr = `${now.getFullYear()}-${mm}-${dd}`;
+            const currentHourMinute = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+
+            if (timerTrigger.operator === 'exact_date') {
+                const targetDate = new Date(timerTrigger.value);
+                if (!isNaN(targetDate.getTime()) && (now.getTime() - targetDate.getTime()) > 60000) {
+                    const t_mm = String(targetDate.getMonth() + 1).padStart(2, '0');
+                    const t_dd = String(targetDate.getDate()).padStart(2, '0');
+                    const t_hh = String(targetDate.getHours()).padStart(2, '0');
+                    const t_min = String(targetDate.getMinutes()).padStart(2, '0');
+                    auto._lastFired = `${targetDate.getFullYear()}-${t_mm}-${t_dd} ${t_hh}:${t_min}`;
+                }
+            } else if (!['col_reference', 'formula'].includes(timerTrigger.operator) && timerTrigger.value && timerTrigger.value < currentHourMinute) {
+                auto._lastFiredDate = todayStr;
+            }
+        }
 
         if (!auto.name || auto.name.trim() === '') {
             let tName = I18n.t('adv_auto_core.default_trigger_name');

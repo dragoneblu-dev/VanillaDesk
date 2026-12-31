@@ -9,6 +9,8 @@
  * Ripristinato il layout a pillole compatto ed elegante con soli database reali.
  * FEAT IMMUTABLE ID: Supporto bivalente nel calcolo e nei prompt sia per Titoli che per ID Immutabili.
  * FIX CONSOLE LOG NOISE: Soppressione dei falsi allarmi console.error durante i test controllati di formule errate.
+ * FIX NUMERIC SAFETY: Helper _NUM in SOMMA/MEDIA per decimali italiani/US, gestione esplicita di Infinity/-Infinity/NaN
+ * come ERROR e lookup interno protetto di righe rispetto a ReferenceError su DB inesistenti.
  */
 
 Object.assign(AdvancedTable, {
@@ -23,25 +25,53 @@ Object.assign(AdvancedTable, {
         const NOTA_CORRENTE = () => riga["_sys_note_id"] || (typeof AppState !== 'undefined' ? AppState.currentNoteId : null) || null;
         
         const SE = (condizione, se_vero, se_falso) => condizione ? se_vero : se_falso;
+
+        const _NUM = (val) => {
+            if (typeof val === 'number') return Number.isFinite(val) ? val : NaN;
+            if (val === undefined || val === null || typeof val === 'boolean') return NaN;
+            let s = String(val).trim().replace(/[\\s\\u00A0]/g, '');
+            if (!s) return NaN;
+            const hasComma = s.includes(',');
+            const hasDot = s.includes('.');
+            if (hasComma && hasDot) {
+                if (s.lastIndexOf(',') > s.lastIndexOf('.')) s = s.replace(/\\./g, '').replace(',', '.');
+                else s = s.replace(/,/g, '');
+            } else if (hasComma) {
+                const commaCount = (s.match(/,/g) || []).length;
+                s = commaCount > 1 ? s.replace(/,/g, '') : s.replace(',', '.');
+            } else if (hasDot) {
+                const dotCount = (s.match(/\\./g) || []).length;
+                if (dotCount > 1) s = s.replace(/\\./g, '');
+            }
+            if (!/^[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)$/.test(s)) return NaN;
+            const n = Number(s);
+            return Number.isFinite(n) ? n : NaN;
+        };
         
         // Aggiornate per accettare sia un Array interno (Aggregatori) sia N-Argomenti separati (Excel Mode)
         const SOMMA = (...args) => { 
             if(args.length === 0) return 0; 
             if(Array.isArray(args[0])) { 
                 const arr = args[0], col = args[1]; 
-                return arr.reduce((s, r) => s + (Number(typeof r === 'object' && r !== null && col ? r[col] : r) || 0), 0); 
+                return arr.reduce((s, r) => {
+                    const n = _NUM(typeof r === 'object' && r !== null && col ? r[col] : r);
+                    return s + (Number.isFinite(n) ? n : 0);
+                }, 0); 
             } 
-            return args.reduce((s, val) => s + (Number(val) || 0), 0); 
+            return args.reduce((s, val) => {
+                const n = _NUM(val);
+                return s + (Number.isFinite(n) ? n : 0);
+            }, 0); 
         };
         
         const MEDIA = (...args) => { 
             if(args.length === 0) return 0; 
             if(Array.isArray(args[0])) { 
                 const arr = args[0], col = args[1]; 
-                const v = arr.filter(r => { const val = typeof r === 'object' && r !== null && col ? r[col] : r; return val!==''&&!isNaN(val); }); 
-                return v.length ? v.reduce((s,r) => s + Number(typeof r === 'object' && r !== null && col ? r[col] : r), 0) / v.length : 0; 
+                const v = arr.map(r => _NUM(typeof r === 'object' && r !== null && col ? r[col] : r)).filter(n => Number.isFinite(n)); 
+                return v.length ? v.reduce((s, n) => s + n, 0) / v.length : 0; 
             } 
-            const nums = args.map(n => Number(n)).filter(n => !isNaN(n));
+            const nums = args.map(n => _NUM(n)).filter(n => Number.isFinite(n));
             return nums.length ? nums.reduce((s, n) => s + n, 0) / nums.length : 0;
         };
         
@@ -144,12 +174,18 @@ Object.assign(AdvancedTable, {
             const riga = AdvancedTable._buildRigaContext(row, columns, virtualCells, renderCache || {}, tableId);
             const tabella = AdvancedTable._buildTabellaContext(renderCache);
             
-            // Risoluzione certa e lineare delle righe del database corrente
-            let righe = tableId ? tabella[tableId] : null;
-            if (!righe || righe.length === 0) {
-                righe = stateTitle ? tabella[stateTitle] : null;
+            // Risoluzione certa e lineare delle righe del database corrente (protetta da ReferenceError su DB non registrati)
+            let righe = [];
+            const _cleanId = tableId ? String(tableId).split('_cited_')[0] : null;
+            try {
+                if (_cleanId && typeof AppState !== 'undefined' && AppState.databases && AppState.databases[_cleanId]) {
+                    righe = tabella[_cleanId];
+                } else if (stateTitle) {
+                    righe = tabella[stateTitle];
+                }
+            } catch (_) {
+                righe = [];
             }
-            if (!righe) righe = [];
 
             const origine = origineContext || {};
 
@@ -165,7 +201,7 @@ Object.assign(AdvancedTable, {
 
             if (result === undefined || result === null) return '';
             if (typeof result === 'object') return JSON.stringify(result);
-            if (Number.isNaN(result)) return 'NaN';
+            if (typeof result === 'number' && !Number.isFinite(result)) return `ERROR: ${result}`;
             return String(result);
         } catch (e) {
             // Durante l'esecuzione dei test unitari sopprime il console.error per i test negativi attesi
@@ -182,12 +218,18 @@ Object.assign(AdvancedTable, {
             const riga = AdvancedTable._buildRigaContext(row, columns, virtualCells, {}, tableId);
             const tabella = AdvancedTable._buildTabellaContext(null); 
             
-            // Risoluzione certa e lineare delle righe del database corrente
-            let righe = tableId ? tabella[tableId] : null;
-            if (!righe || righe.length === 0) {
-                righe = stateTitle ? tabella[stateTitle] : null;
+            // Risoluzione certa e lineare delle righe del database corrente (protetta da ReferenceError su DB non registrati)
+            let righe = [];
+            const _cleanId = tableId ? String(tableId).split('_cited_')[0] : null;
+            try {
+                if (_cleanId && typeof AppState !== 'undefined' && AppState.databases && AppState.databases[_cleanId]) {
+                    righe = tabella[_cleanId];
+                } else if (stateTitle) {
+                    righe = tabella[stateTitle];
+                }
+            } catch (_) {
+                righe = [];
             }
-            if (!righe) righe = [];
 
             const origine = origineContext || {};
 
@@ -200,7 +242,7 @@ Object.assign(AdvancedTable, {
             const result = await executor.call(null, riga, tabella, righe, origine, undefined, undefined, undefined, undefined, AppState, Store, undefined, AdvancedTable, undefined);
 
             if (result === undefined || result === null) return '';
-            if (Number.isNaN(result)) return 'NaN';
+            if (typeof result === 'number' && !Number.isFinite(result)) return `ERROR: ${result}`;
             // Restituisce direttamente il risultato preservandone il tipo nativo (Number, Boolean, Object, String)
             return result;
         } catch (e) {
@@ -877,12 +919,18 @@ LA MIA RICHIESTA:
                 const riga = AdvancedTable._buildRigaContext(mockRow, state.columns || [], mockRow.virtualCells, {}, tableId);
                 const tabella = AdvancedTable._buildTabellaContext();
                 
-                // Risoluzione certa con fallback per la verifica live
-                let righe = tableId ? tabella[tableId] : null;
-                if (!righe || righe.length === 0) {
-                    righe = state.title ? tabella[state.title] : null;
+                // Risoluzione certa con fallback per la verifica live (protetta da ReferenceError su DB non registrati)
+                let righe = [];
+                const _cleanId = tableId ? String(tableId).split('_cited_')[0] : null;
+                try {
+                    if (_cleanId && typeof AppState !== 'undefined' && AppState.databases && AppState.databases[_cleanId]) {
+                        righe = tabella[_cleanId];
+                    } else if (state.title) {
+                        righe = tabella[state.title];
+                    }
+                } catch (_) {
+                    righe = [];
                 }
-                if (!righe) righe = [];
 
                 const fullCode = `'use strict';\n${AdvancedTable._formulaWrappers}\nreturn ${formulaStr};`;
 
@@ -891,6 +939,10 @@ LA MIA RICHIESTA:
                 const executor = new AsyncFunction('riga', 'tabella', 'righe', 'window', 'document', 'localStorage', 'fetch', 'AppState', 'Store', 'Editor', 'AdvancedTable', 'UI', fullCode);
                 
                 const result = await executor.call(null, riga, tabella, righe, undefined, undefined, undefined, undefined, AppState, Store, undefined, AdvancedTable, undefined);
+
+                if (typeof result === 'number' && !Number.isFinite(result)) {
+                    throw new Error(String(result));
+                }
 
                 icon.innerHTML = Icons.checkCircle;
                 icon.style.color = 'var(--accent-color)';

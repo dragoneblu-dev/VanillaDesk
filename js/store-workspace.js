@@ -16,10 +16,10 @@
  * FEAT INTELLIGENT WORKSPACE RECONNECT: Riconoscimento contestuale tra nuovo workspace da zero e salvataggio/ricollegamento
  * di sessione esistente su cartella di lavoro, eliminando avvisi allarmistici fuorvianti.
  * FEAT DUAL STORAGE ENGINE (IDB & FSAA): Supporto trasparente per il salvataggio di asset e note sia su disco sia in IndexedDB.
- * ZERO OVERHEAD: Nessun accesso o scrittura su IndexedDB durante il lavoro su Hard Disk.
- * CLEAN I18N CALLS: Chiamate dirette a I18n.t() senza controlli ternari o stringhe di fallback duplicate.
  * Azzeramento completo dello storico multi-nota (Editor.clearAllHistory) al cambio/creazione Workspace su disco e invalidazione su sync multi-scheda (BroadcastChannel).
- * FIX DATA SAFETY (#1, #3, #6): openWorkspace esegue rollback completo se cartella/password non valide prima di azzerare stato e crash_recovery, e carica anche file notes/*.json assenti da noteOrder; corretto typo data-audio-ref in _processLoadedMonolith.
+ * FIX DATA SAFETY (#1, #3, #6, A21, A22, A25): openWorkspace esegue rollback completo se cartella/password non valide prima di azzerare stato e crash_recovery;
+ * _decryptAndProcess valida la struttura del backup (_isValidBackupPayload) rifiutando JSON estranei ({}, Schema, Modpack);
+ * riconoscimento cifratura V1/V2 tramite CryptoUtils.isEncrypted(); createWorkspace copia in assets/ eventuali asset ripristinati in RAM da Store._lastImportedAssets.
  */
 
 Object.assign(Store, {
@@ -199,7 +199,7 @@ Object.assign(Store, {
             const file = await fileHandle.getFile();
             let text = await file.text();
             
-            if (text.startsWith('PRONOTES_ENC_V1|') && AppState.documentPassword) {
+            if (CryptoUtils.isEncrypted(text) && AppState.documentPassword) {
                 try {
                     text = await CryptoUtils.decrypt(text, AppState.documentPassword);
                 } catch(e) { 
@@ -713,7 +713,7 @@ Object.assign(Store, {
                     continue;
                 } 
                 else if (diskResult.status === 'success') {
-                    if (!diskResult.data.startsWith('PRONOTES_ENC_V1|') || AppState.documentPassword) {
+                    if (!CryptoUtils.isEncrypted(diskResult.data) || AppState.documentPassword) {
                         try {
                             const diskState = JSON.parse(diskResult.data);
                             const currentDiskHash = Store._hashObj(diskState, cryptoPrefix);
@@ -1158,6 +1158,7 @@ Object.assign(Store, {
                 else Editor.clearHistory();
                 Editor.imageCache = {};
                 Editor.audioCache = {};
+                Store._lastImportedAssets = null;
                 AppState.notes = []; 
                 AppState.databases = {}; 
                 AppState.homeCitations = []; 
@@ -1178,6 +1179,27 @@ Object.assign(Store, {
             CryptoUtils.clearCache();
             
             try { AppState.assetsHandle = await dirHandle.getDirectoryHandle('assets', { create: true }); } catch(e) {}
+
+            // Copia su disco eventuali asset ripristinati in RAM da un backup JSON (A22)
+            if (!shouldReset && Store._lastImportedAssets && AppState.assetsHandle) {
+                for (const [name, dataUrl] of Object.entries(Store._lastImportedAssets)) {
+                    if (!name || typeof dataUrl !== 'string' || !dataUrl.startsWith('data:')) continue;
+                    try {
+                        const res = await fetch(dataUrl);
+                        const blob = await res.blob();
+                        const fileHandle = await AppState.assetsHandle.getFileHandle(name, { create: true });
+                        const writable = await fileHandle.createWritable();
+                        await writable.write(blob);
+                        await writable.close();
+                        const blobUrl = URL.createObjectURL(blob);
+                        if (name.startsWith('img_')) Editor.imageCache[name] = blobUrl;
+                        if (name.startsWith('aud_')) Editor.audioCache[name] = blobUrl;
+                    } catch (assetErr) {
+                        console.warn(`[STORE] Impossibile copiare asset ripristinato ${name} su disco:`, assetErr);
+                    }
+                }
+                Store._lastImportedAssets = null;
+            }
 
             Store._diskHashes = { notes: {}, databases: {}, index: "" };
             Store._baseDatabases = {};
@@ -1306,20 +1328,41 @@ Object.assign(Store, {
         }
     },
 
+    _isValidBackupPayload: (parsedData) => {
+        if (!parsedData) return false;
+        if (Array.isArray(parsedData)) {
+            return parsedData.every(n => n && typeof n === 'object' && ('id' in n || 'title' in n || 'content' in n));
+        }
+        if (typeof parsedData !== 'object') return false;
+        if (parsedData.format === 'vanilladesk_db_schema_v1') return false;
+        if (parsedData.type === 'vanilladesk_modpack_v2') return false;
+        return Array.isArray(parsedData.notes);
+    },
+
     _decryptAndProcess: async (text) => {
         try {
-            if (text.startsWith('PRONOTES_ENC_V1|')) {
+            if (CryptoUtils.isEncrypted(text)) {
                 const password = await UI.PasswordManager.promptForOpen();
                 if (!password) return false; 
                 try {
                     const decryptedJson = await CryptoUtils.decrypt(text, password);
+                    const parsed = JSON.parse(decryptedJson);
+                    if (!Store._isValidBackupPayload(parsed)) {
+                        alert(I18n.t('store_workspace.alert_invalid_file_format'));
+                        return false;
+                    }
                     AppState.documentPassword = password; 
-                    Store._processLoadedMonolith(JSON.parse(decryptedJson));
+                    Store._processLoadedMonolith(parsed);
                     return true;
                 } catch (err) { alert(I18n.t('store_workspace.alert_wrong_password_or_corrupted')); return false; }
             } else {
+                const parsed = JSON.parse(text);
+                if (!Store._isValidBackupPayload(parsed)) {
+                    alert(I18n.t('store_workspace.alert_invalid_file_format'));
+                    return false;
+                }
                 AppState.documentPassword = null;
-                Store._processLoadedMonolith(JSON.parse(text));
+                Store._processLoadedMonolith(parsed);
                 return true;
             }
         } catch (e) { alert(I18n.t('store_workspace.alert_invalid_file_format')); return false; }
@@ -1328,7 +1371,7 @@ Object.assign(Store, {
     _decryptAndProcessFragment: async (text, type, entityId = null) => {
         let jsonStr = text;
         
-        if (text.startsWith('PRONOTES_ENC_V1|')) {
+        if (CryptoUtils.isEncrypted(text)) {
             if (!AppState.documentPassword) {
                 const password = await UI.PasswordManager.promptForOpen("Sblocca il Workspace");
                 if (!password) return false;
@@ -1392,6 +1435,8 @@ Object.assign(Store, {
                     Editor.audioCache[filename] = dataUrl;
                 }
             }
+        } else {
+            Store._lastImportedAssets = null;
         }
 
         let rawNotes = Array.isArray(parsedData) ? parsedData : (parsedData.notes || []);

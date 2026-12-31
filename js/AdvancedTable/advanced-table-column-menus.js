@@ -23,6 +23,9 @@
  * Salvataggio automatico della rinomina colonna su blur (senza popup di conferma bloccanti) e supporto auto-focus su creazione.
  * AUTOINCREMENT: Configurazione prefisso e padding numerico per ID Auto-Incrementale.
  * SIMBOLO/UNITÀ NUMERICA: Sottomenù dedicato per impostare %, € o $ sui campi numerici, rollup e formule.
+ * FIX VALIDAZIONE & RIFERIMENTI: Unicità nomi in changeColName; parsing numerico stretto IT/US, validazione orario e avviso
+ * troncamento select >50 char in changeColType; rilevazione formule locali, varianti sintattiche e self-relation in deleteCol;
+ * supporto backtick, dot notation, tabella[...][...] e helper annidati mirati in _updateColumnReferencesInFormulas.
  */
 
 const AdvancedTableColumnMenus = {
@@ -695,6 +698,14 @@ const AdvancedTableColumnMenus = {
             return;
         }
 
+        const duplicateCol = state.columns.find(c => c.id !== colId && String(c.name || '').trim().toLowerCase() === newName.toLowerCase());
+        if (duplicateCol) {
+            alert(I18n.t('adv_col_menu.warn_duplicate_col_name', { name: newName }));
+            input.value = oldName;
+            input._isSubmitting = false;
+            return;
+        }
+
         col.name = newName;
 
         // AGGIORNAMENTO A CASCATA FORMULE (Stesso DB e Cross-DB)
@@ -769,6 +780,30 @@ const AdvancedTableColumnMenus = {
         }
 
         let hasDataLoss = false;
+
+        const parseStrictNumber = (rawStr) => {
+            if (!rawStr) return null;
+            let s = rawStr.replace(/[\s\u00A0]/g, '');
+            if (!s) return null;
+            const hasComma = s.includes(',');
+            const hasDot = s.includes('.');
+            if (hasComma && hasDot) {
+                if (s.lastIndexOf(',') > s.lastIndexOf('.')) {
+                    s = s.replace(/\./g, '').replace(',', '.');
+                } else {
+                    s = s.replace(/,/g, '');
+                }
+            } else if (hasComma) {
+                const commaCount = (s.match(/,/g) || []).length;
+                s = commaCount > 1 ? s.replace(/,/g, '') : s.replace(',', '.');
+            } else if (hasDot) {
+                const dotCount = (s.match(/\./g) || []).length;
+                if (dotCount > 1) s = s.replace(/\./g, '');
+            }
+            if (!/^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/.test(s)) return null;
+            const n = Number(s);
+            return Number.isFinite(n) ? n : null;
+        };
 
         let formulaValues = {};
         if (oldType === 'formula' || oldType === 'rollup' || oldType === 'relation_backlink') {
@@ -1056,8 +1091,8 @@ const AdvancedTableColumnMenus = {
                         newVal = strVal;
                         break;
                     case 'number':
-                        const n = parseFloat(strVal.replace(',', '.'));
-                        if (isNaN(n)) {
+                        const n = parseStrictNumber(strVal);
+                        if (n === null) {
                             newVal = '';
                             if (strVal !== '') hasDataLoss = true;
                         } else {
@@ -1101,11 +1136,27 @@ const AdvancedTableColumnMenus = {
                         }
                         break;
                     case 'time':
-                        newVal = strVal.length >= 5 ? strVal.substring(0, 5) : '';
-                        if (!newVal && strVal !== '') hasDataLoss = true;
+                        const timeMatch = strVal.match(/^(\d{1,2}):([0-5]\d)(?::([0-5]\d))?$/);
+                        if (timeMatch) {
+                            const hh = parseInt(timeMatch[1], 10);
+                            if (hh >= 0 && hh <= 23) {
+                                newVal = `${String(hh).padStart(2, '0')}:${timeMatch[2]}`;
+                            } else {
+                                newVal = '';
+                                hasDataLoss = true;
+                            }
+                        } else {
+                            newVal = '';
+                            if (strVal !== '') hasDataLoss = true;
+                        }
                         break;
                     case 'select':
-                        newVal = strVal.substring(0, 50);
+                        if (strVal.length > 50) {
+                            hasDataLoss = true;
+                            newVal = strVal.substring(0, 50);
+                        } else {
+                            newVal = strVal;
+                        }
                         if (newVal) newSelectOptions.add(newVal);
                         break;
                     case 'multi-select':
@@ -1299,19 +1350,30 @@ const AdvancedTableColumnMenus = {
         let isTargetOfRelation = false;
         let pointingTableName = "";
 
-        const searchPattern = `riga["${col.name}"]`;
-        const searchIdPattern = `riga["${col.id}"]`;
+        const escRe = (str) => String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const escColName = escRe(col.name);
+        const escColId = escRe(col.id);
+        const isValidIdent = /^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(col.name);
+        const localRefRegex = new RegExp(`\\b(?:riga|r|origine|row|item)\\s*\\[\\s*(["'\`])(?:${escColName}|${escColId})\\1\\s*\\]` + (isValidIdent ? `|\\b(?:riga|r|origine|row|item)\\.${escColName}\\b` : ''));
+        const externalRefParts = [escRe(realTableId)];
+        if (state.title) externalRefParts.push(escRe(state.title));
+        const externalDbRegex = new RegExp(`tabella\\s*\\[\\s*(["'\`])(?:${externalRefParts.join('|')})\\1\\s*\\]`);
+        const externalColRegex = new RegExp(`\\[\\s*(["'\`])(?:${escColName}|${escColId})\\1\\s*\\]|\\b(?:SOMMA|MEDIA|CONTA|CERCA|UNISCI)\\s*\\([^;{}]*?(["'\`])${escColName}\\2`, 'i');
 
-        // Scansione di protezione su tutti i database per rilevare formule, relazioni e rollup (uscenti o entranti)
+        // Scansione di protezione su tutti i database (incluso quello corrente) per rilevare formule, relazioni e rollup (uscenti o entranti)
         if (AppState.databases) {
             Object.keys(AppState.databases).forEach(otherDbId => {
-                if (otherDbId === realTableId) return;
                 const otherDb = AppState.databases[otherDbId];
                 if (!otherDb || !Array.isArray(otherDb.columns)) return;
+                const isSameDb = otherDbId === realTableId;
 
                 otherDb.columns.forEach(cDef => {
-                    if (cDef.type === 'formula' && cDef.formula && (cDef.formula.includes(searchPattern) || cDef.formula.includes(searchIdPattern))) {
-                        isUsedInFormula = true;
+                    if (isSameDb && cDef.id === colId) return;
+                    if (cDef.type === 'formula' && cDef.formula) {
+                        if ((isSameDb && localRefRegex.test(cDef.formula)) ||
+                            (externalDbRegex.test(cDef.formula) && externalColRegex.test(cDef.formula))) {
+                            isUsedInFormula = true;
+                        }
                     }
                     if (cDef.type === 'relation' && cDef.targetTableId === realTableId && cDef.targetColId === colId) {
                         isTargetOfRelation = true;
@@ -1334,9 +1396,14 @@ const AdvancedTableColumnMenus = {
                 try {
                     const s = JSON.parse(m[3].replace(/&quot;/g, '"'));
                     if (s.columns) {
+                        const isSameDb = foundTableId === realTableId;
                         s.columns.forEach(cDef => {
-                            if (cDef.type === 'formula' && cDef.formula && (cDef.formula.includes(searchPattern) || cDef.formula.includes(searchIdPattern))) {
-                                isUsedInFormula = true;
+                            if (isSameDb && cDef.id === colId) return;
+                            if (cDef.type === 'formula' && cDef.formula) {
+                                if ((isSameDb && localRefRegex.test(cDef.formula)) ||
+                                    (externalDbRegex.test(cDef.formula) && externalColRegex.test(cDef.formula))) {
+                                    isUsedInFormula = true;
+                                }
                             }
                             if ((cDef.type === 'relation' || cDef.type === 'rollup') && cDef.targetColId === colId && cDef.targetTableId === realTableId) {
                                 isTargetOfRelation = true;
@@ -1480,27 +1547,82 @@ Object.assign(AdvancedTable, {
     _updateColumnReferencesInFormulas: (tableId, oldName, newName) => {
         if (!oldName || !newName || oldName === newName || !AppState.databases) return;
 
-        const escapeRegExp = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        const escapedOld = escapeRegExp(oldName);
-        const escapedNew = newName.replace(/"/g, '\\"');
-
-        // Regex 1: Accesso alla proprietà tramite parentesi quadre (compatibilità cross-browser senza lookbehind variabile)
-        const bracketRegex = new RegExp(`\\b(riga|r|origine|row|item)\\s*\\[\\s*(["'])${escapedOld}\\2\\s*\\]`, 'g');
-        const bracketReplace = `$1["${escapedNew}"]`;
-
-        // Regex 2: Argomento testuale nelle funzioni helper: SOMMA(righe, "Col"), MEDIA(..., "Col"), CERCA(..., "Col", ...)
-        const helperRegex = new RegExp(`(\\b(?:SOMMA|MEDIA|CONTA|CERCA|UNISCI)\\s*\\([^)]*?)(["'])${escapedOld}\\2`, 'gi');
-
-        const updateStringFormula = (formulaStr) => {
-            if (!formulaStr || typeof formulaStr !== 'string') return formulaStr;
-            let updated = formulaStr.replace(bracketRegex, bracketReplace);
-            updated = updated.replace(helperRegex, `$1"${escapedNew}"`);
-            return updated;
-        };
-
         const targetRealId = AdvancedTable._resolveSourceId(tableId);
         const targetState = AppState.databases[targetRealId];
         const targetTitle = targetState ? targetState.title : null;
+
+        const escapeRegExp = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const escapeForQuote = (str, q) => {
+            const s = String(str).replace(/\\/g, '\\\\');
+            if (q === '"') return s.replace(/"/g, '\\"');
+            if (q === "'") return s.replace(/'/g, "\\'");
+            return s.replace(/`/g, '\\`');
+        };
+        const escapedOld = escapeRegExp(oldName);
+        const isOldIdent = /^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(oldName);
+        const isNewIdent = /^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(newName);
+
+        // Regex 1: Accesso alla proprietà tramite parentesi quadre con apici doppi, singoli o backtick
+        const bracketRegex = new RegExp(`\\b(riga|r|origine|row|item)\\s*\\[\\s*(["'\`])${escapedOld}\\2\\s*\\]`, 'g');
+        // Regex 2: Dot notation (riga.Col) quando il vecchio nome è un identificatore JS valido
+        const dotRegex = isOldIdent ? new RegExp(`\\b(riga|r|origine|row|item)\\.${escapedOld}\\b`, 'g') : null;
+
+        const targetRefParts = [escapeRegExp(targetRealId)];
+        if (targetTitle) targetRefParts.push(escapeRegExp(targetTitle));
+        const targetDbBracketRegex = new RegExp(`tabella\\s*\\[\\s*(["'\`])(?:${targetRefParts.join('|')})\\1\\s*\\]`);
+        // Regex 3: Accesso diretto concatenato tabella["DB"][0]["Col"] o tabella["DB"]["Col"]
+        const tabellaDirectChainRegex = new RegExp(`(tabella\\s*\\[\\s*(["'\`])(?:${targetRefParts.join('|')})\\2\\s*\\](?:\\s*\\[[^\\]]*\\])?\\s*\\[\\s*)(["'\`])${escapedOld}\\3(\\s*\\])`, 'g');
+
+        const replaceInHelperCalls = (src, isLocalDb) => {
+            const callRe = /\b(?:SOMMA|MEDIA|CONTA|CERCA|UNISCI)\s*\(/gi;
+            const oldArgRe = new RegExp(`(["'\`])${escapedOld}\\1`, 'g');
+            let out = '';
+            let lastIdx = 0;
+            let m;
+            while ((m = callRe.exec(src)) !== null) {
+                const openIdx = callRe.lastIndex - 1;
+                let depth = 1;
+                let pos = openIdx + 1;
+                let inQuote = null;
+                while (pos < src.length && depth > 0) {
+                    const ch = src[pos];
+                    if (inQuote) {
+                        if (ch === '\\') pos++;
+                        else if (ch === inQuote) inQuote = null;
+                    } else {
+                        if (ch === '"' || ch === "'" || ch === '`') inQuote = ch;
+                        else if (ch === '(') depth++;
+                        else if (ch === ')') depth--;
+                    }
+                    pos++;
+                }
+                if (depth !== 0) continue;
+                const inner = src.slice(openIdx + 1, pos - 1);
+                const matchesThisDb = (isLocalDb && /\brighe\b/.test(inner)) || targetDbBracketRegex.test(inner);
+                out += src.slice(lastIdx, openIdx + 1);
+                if (matchesThisDb) {
+                    out += inner.replace(oldArgRe, (_, q) => `${q}${escapeForQuote(newName, q)}${q}`);
+                } else {
+                    out += inner;
+                }
+                out += ')';
+                lastIdx = pos;
+                callRe.lastIndex = pos;
+            }
+            out += src.slice(lastIdx);
+            return out;
+        };
+
+        const updateStringFormula = (formulaStr, isLocalDb) => {
+            if (!formulaStr || typeof formulaStr !== 'string') return formulaStr;
+            let updated = formulaStr.replace(bracketRegex, (_, obj, q) => `${obj}[${q}${escapeForQuote(newName, q)}${q}]`);
+            if (dotRegex) {
+                updated = updated.replace(dotRegex, (_, obj) => isNewIdent ? `${obj}.${newName}` : `${obj}["${escapeForQuote(newName, '"')}"]`);
+            }
+            updated = updated.replace(tabellaDirectChainRegex, (_, prefix, _q1, q2, suffix) => `${prefix}${q2}${escapeForQuote(newName, q2)}${q2}${suffix}`);
+            updated = replaceInHelperCalls(updated, isLocalDb);
+            return updated;
+        };
 
         Object.keys(AppState.databases).forEach(dbId => {
             const s = AppState.databases[dbId];
@@ -1512,13 +1634,7 @@ Object.assign(AdvancedTable, {
             // Guardia difensiva rigorosa su Array.isArray(s.columns) per isolare widget non-tabellari (codice, diari, bottoni)
             const referencesThisDb = Boolean(
                 Array.isArray(s.columns) && 
-                s.columns.some(c => 
-                    c.type === 'formula' && c.formula && 
-                    (
-                        (targetTitle && (c.formula.includes(`tabella["${targetTitle}"]`) || c.formula.includes(`tabella['${targetTitle}']`))) ||
-                        (targetRealId && (c.formula.includes(`tabella["${targetRealId}"]`) || c.formula.includes(`tabella['${targetRealId}']`)))
-                    )
-                )
+                s.columns.some(c => c.type === 'formula' && c.formula && targetDbBracketRegex.test(c.formula))
             );
 
             if (isCurrentDb || referencesThisDb) {
@@ -1526,7 +1642,7 @@ Object.assign(AdvancedTable, {
                 if (Array.isArray(s.columns)) {
                     s.columns.forEach(c => {
                         if (c.type === 'formula' && c.formula) {
-                            const newFormula = updateStringFormula(c.formula);
+                            const newFormula = updateStringFormula(c.formula, isCurrentDb);
                             if (newFormula !== c.formula) {
                                 c.formula = newFormula;
                                 changed = true;
@@ -1541,7 +1657,7 @@ Object.assign(AdvancedTable, {
                         if (Array.isArray(auto.triggers)) {
                             auto.triggers.forEach(t => {
                                 if (t.colId === 'SYS_JS_FORMULA' && t.value) {
-                                    const newF = updateStringFormula(t.value);
+                                    const newF = updateStringFormula(t.value, isCurrentDb);
                                     if (newF !== t.value) { t.value = newF; changed = true; }
                                 }
                             });
@@ -1549,7 +1665,7 @@ Object.assign(AdvancedTable, {
                         if (Array.isArray(auto.actions)) {
                             auto.actions.forEach(a => {
                                 if (a.type && a.type.includes('formula') && a.value) {
-                                    const newF = updateStringFormula(a.value);
+                                    const newF = updateStringFormula(a.value, isCurrentDb);
                                     if (newF !== a.value) { a.value = newF; changed = true; }
                                 }
                             });
@@ -1565,7 +1681,7 @@ Object.assign(AdvancedTable, {
                                 if (Array.isArray(blk.filters)) {
                                     blk.filters.forEach(f => {
                                         if (f.colId === 'SYS_JS_FORMULA' && f.value) {
-                                            const newF = updateStringFormula(f.value);
+                                            const newF = updateStringFormula(f.value, isCurrentDb);
                                             if (newF !== f.value) { f.value = newF; changed = true; }
                                         }
                                     });
@@ -1573,7 +1689,7 @@ Object.assign(AdvancedTable, {
                                 if (Array.isArray(blk.actions)) {
                                     blk.actions.forEach(act => {
                                         if (act.type && act.type.includes('formula') && act.value) {
-                                            const newF = updateStringFormula(act.value);
+                                            const newF = updateStringFormula(act.value, isCurrentDb);
                                             if (newF !== act.value) { act.value = newF; changed = true; }
                                         }
                                     });

@@ -17,6 +17,8 @@
  * (selectAllMultiCursor / Ctrl+Shift+L, limite 200), supporto a Invio sincronizzato su tutte le occorrenze
  * (handleMultiCursorEnter + _normalizeRangeIntoMaster + _syncClonesFromMaster con preservazione di <br>),
  * pulizia selettiva di \u200B e re-highlight differito su CodeManager.
+ * FEAT FORMATTAZIONE IN MULTI-CURSORE: Espone getMultiCursorTargets() e _suspendMultiCursorSync e mantiene visibili
+ * i comandi B/I/U/S, Maiusc./Minusc., colori e font nella toolbar quando il multi-cursore è fuori da pre.code-content.
  */
 
 Object.assign(Editor, {
@@ -30,7 +32,16 @@ Object.assign(Editor, {
     _lastAddedMark: null,
     _multiCursorTotalMatches: 0,
     _toolbarHiddenChildren: null,
+    _suspendMultiCursorSync: false,
     MAX_MULTI_CURSOR_MATCHES: 200,
+
+    getMultiCursorTargets: () => {
+        if (!Editor.multiSelectActive || Editor._multiCursorCodePre) return null;
+        const scope = Editor._multiCursorScope || document.getElementById('noteContent');
+        if (!scope) return null;
+        const marks = Array.from(scope.querySelectorAll('.adv-multi-cursor'));
+        return marks.length > 0 ? marks : null;
+    },
 
     _isWordChar: (ch) => !!ch && /[a-zA-Z0-9À-ÿ_]/.test(ch),
 
@@ -365,24 +376,39 @@ Object.assign(Editor, {
         const toolbar = document.getElementById('editorToolbar');
         if (!toolbar) return;
 
+        const allowFormatting = !Editor._multiCursorCodePre;
+        const isFormattingControl = (el) => {
+            if (!el || !el.tagName) return false;
+            if (['btnFormatB', 'btnFormatI', 'btnFormatU', 'btnFormatS', 'btnToggleCase'].includes(el.id)) return true;
+            if (el.classList && el.classList.contains('color-picker-group')) {
+                return !!el.querySelector('#btnColorHlMain, #btnColorTxMain, #btnFormatTMenu');
+            }
+            return false;
+        };
+
         let badge = document.getElementById('adv-multicursor-badge');
         if (!badge) {
-            // Sostituisce temporaneamente i controlli della toolbar principale nello stesso identico spazio (zero layout shift)
+            // Mantiene visibili i comandi di formattazione fuori dai blocchi codice; nasconde il resto per compattare la barra
             Editor._toolbarHiddenChildren = [];
             Array.from(toolbar.children).forEach(child => {
+                if (allowFormatting && isFormattingControl(child)) return;
                 Editor._toolbarHiddenChildren.push({ el: child, display: child.style.display });
                 child.style.display = 'none';
             });
 
-            const overflowBtn = document.getElementById('btnToolbarOverflow');
-            if (overflowBtn) {
-                Editor._toolbarHiddenChildren.push({ el: overflowBtn, display: overflowBtn.style.display });
-                overflowBtn.style.display = 'none';
+            if (!allowFormatting) {
+                const overflowBtn = document.getElementById('btnToolbarOverflow');
+                if (overflowBtn) {
+                    Editor._toolbarHiddenChildren.push({ el: overflowBtn, display: overflowBtn.style.display });
+                    overflowBtn.style.display = 'none';
+                }
             }
 
             badge = document.createElement('div');
             badge.id = 'adv-multicursor-badge';
-            badge.style.cssText = 'width:100%; height:100%; display:flex; align-items:center; justify-content:space-between; gap:4px; color:var(--text-primary); font-size:0.85rem; user-select:none;';
+            badge.style.cssText = allowFormatting
+                ? 'flex:1; min-width:fit-content; height:100%; display:flex; align-items:center; justify-content:space-between; gap:4px; color:var(--text-primary); font-size:0.85rem; user-select:none;'
+                : 'width:100%; height:100%; display:flex; align-items:center; justify-content:space-between; gap:4px; color:var(--text-primary); font-size:0.85rem; user-select:none;';
             badge.onmousedown = (e) => { e.preventDefault(); e.stopPropagation(); };
             badge.onclick = (e) => { e.stopPropagation(); };
             toolbar.appendChild(badge);
@@ -410,6 +436,7 @@ Object.assign(Editor, {
 
         badge.innerHTML = `
             <div style="display:flex; align-items:center; gap:4px;">
+                ${allowFormatting ? `<div class="separator"></div>` : ''}
                 <span style="${counterStyle}">${selectedCount} / ${total}</span>
                 <div class="separator"></div>
                 ${canToggleWord ? `<button type="button" class="${isWordOn ? 'active-format' : ''}" aria-pressed="${isWordOn ? 'true' : 'false'}" style="${tbBtnStyle}${isWordOn ? ' font-weight:600;' : ''}" title="${wordTitle}" onclick="Editor.toggleMultiCursorWordBoundary()">${wordLabel}</button>` : ''}
@@ -420,6 +447,10 @@ Object.assign(Editor, {
             </div>
             <button type="button" style="padding:0 8px; font-size:0.85rem;" title="${closeTitle}" onclick="Editor.clearMultiCursor()">✕</button>
         `;
+
+        if (allowFormatting && typeof Editor.updateToolbarOverflow === 'function') {
+            Editor.updateToolbarOverflow();
+        }
     },
 
     _refreshMultiCursorState: (scopeRoot, isCodeScope) => {
@@ -463,7 +494,7 @@ Object.assign(Editor, {
 
     initMultiCursor: (editorEl) => {
         Editor._multiCursorObserver = new MutationObserver(() => {
-            if (!Editor.multiSelectActive) return;
+            if (!Editor.multiSelectActive || Editor._suspendMultiCursorSync) return;
 
             const master = document.querySelector('.adv-multi-cursor.master');
 
@@ -797,6 +828,7 @@ Object.assign(Editor, {
         if (!Editor.multiSelectActive) return;
 
         Editor.multiSelectActive = false;
+        Editor._suspendMultiCursorSync = false;
         Editor.multiSelectTerm = '';
         const codePreToRehighlight = Editor._multiCursorCodePre;
         Editor._multiCursorScope = null;

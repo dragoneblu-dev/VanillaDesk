@@ -9,6 +9,7 @@
  * lasciando la normale formattazione inline quando è attiva una selezione di testo parziale dentro una cella.
  * Preservazione della selezione attiva all'inserimento di codice tramite shortcut inline (''' e ```).
  * Estensione automatica sulla parola sotto cursore (Word-Snap) con collasso intelligente del caret in Editor.exec.
+ * FEAT MULTI-CURSORE: Riuso del ramo multi-container in Editor.exec per formattare tutti i <mark class="adv-multi-cursor">.
  */
 
 Object.assign(Editor, {
@@ -270,9 +271,10 @@ Object.assign(Editor, {
     },
 
     exec: (cmd, val = null) => {
-        // GESTIONE FORMATTAZIONE MULTICELLA TABELLA (B, I, U, S)
+        // GESTIONE FORMATTAZIONE MULTICELLA TABELLA E MULTI-CURSORE (B, I, U, S)
         // Se c'è una selezione di testo parziale all'interno di una cella, hasCellSelection ritorna false
         // per permettere la normale formattazione inline del testo selezionato
+        const multiTargets = (typeof Editor.getMultiCursorTargets === 'function') ? Editor.getMultiCursorTargets() : null;
         const hasSelectedCells = typeof TableManager !== 'undefined' && 
                                  TableManager.Selection && 
                                  (typeof TableManager.Selection.hasCellSelection === 'function' 
@@ -281,55 +283,61 @@ Object.assign(Editor, {
 
         const formattingCommands = ['bold', 'italic', 'underline', 'strikeThrough'];
 
-        if (hasSelectedCells && formattingCommands.includes(cmd)) {
+        if ((hasSelectedCells || multiTargets) && formattingCommands.includes(cmd)) {
             Editor.saveSnapshot();
 
             const targetTag = cmd === 'bold' ? 'b' : (cmd === 'italic' ? 'i' : (cmd === 'underline' ? 'u' : 's'));
             const matchingTags = cmd === 'bold' ? ['b', 'strong'] : (cmd === 'italic' ? ['i', 'em'] : (cmd === 'underline' ? ['u'] : ['s', 'strike', 'del']));
 
-            const cells = TableManager.Selection.selectedCells;
+            const cells = multiTargets || TableManager.Selection.selectedCells;
+            const prevSuspend = multiTargets ? Editor._suspendMultiCursorSync : false;
+            if (multiTargets) Editor._suspendMultiCursorSync = true;
 
-            // 1. Verifica se TUTTE le celle selezionate hanno già questo stile applicato
-            let allHaveTag = true;
-            let cellsWithContentCount = 0;
+            try {
+                // 1. Verifica se TUTTE le celle/occorrenze selezionate hanno già questo stile applicato
+                let allHaveTag = true;
+                let cellsWithContentCount = 0;
 
-            cells.forEach(cell => {
-                const textOnly = cell.textContent.replace(/[\u200B\uFEFF\u00A0\n\r]/g, '').trim();
-                if (!textOnly) return;
-                cellsWithContentCount++;
+                cells.forEach(cell => {
+                    const textOnly = cell.textContent.replace(/[\u200B\uFEFF\u00A0\n\r]/g, '').trim();
+                    if (!textOnly) return;
+                    cellsWithContentCount++;
 
-                const hasTag = matchingTags.some(t => cell.querySelector(t) !== null);
-                if (!hasTag) {
-                    allHaveTag = false;
-                }
-            });
-
-            if (cellsWithContentCount === 0) allHaveTag = false;
-
-            // 2. TOGGLE SEMANTICO SULLE CELLE
-            cells.forEach(cell => {
-                // Rimuove eventuali tag esistenti dello stesso tipo
-                matchingTags.forEach(t => {
-                    cell.querySelectorAll(t).forEach(el => {
-                        const parent = el.parentNode;
-                        while (el.firstChild) parent.insertBefore(el.firstChild, el);
-                        el.remove();
-                    });
+                    const hasTag = matchingTags.some(t => cell.querySelector(t) !== null);
+                    if (!hasTag) {
+                        allHaveTag = false;
+                    }
                 });
 
-                // Se non tutte le celle avevano il tag, lo applichiamo (Toggle ON)
-                if (!allHaveTag) {
-                    const textOnly = cell.textContent.replace(/[\u200B\uFEFF\u00A0\n\r]/g, '').trim();
-                    if (textOnly || cell.querySelector('img, audio, input, svg')) {
-                        const tagEl = document.createElement(targetTag);
-                        while (cell.firstChild) tagEl.appendChild(cell.firstChild);
-                        cell.appendChild(tagEl);
+                if (cellsWithContentCount === 0) allHaveTag = false;
+
+                // 2. TOGGLE SEMANTICO
+                cells.forEach(cell => {
+                    // Rimuove eventuali tag esistenti dello stesso tipo
+                    matchingTags.forEach(t => {
+                        cell.querySelectorAll(t).forEach(el => {
+                            const parent = el.parentNode;
+                            while (el.firstChild) parent.insertBefore(el.firstChild, el);
+                            el.remove();
+                        });
+                    });
+
+                    // Se non tutte le celle avevano il tag, lo applichiamo (Toggle ON)
+                    if (!allHaveTag) {
+                        const textOnly = cell.textContent.replace(/[\u200B\uFEFF\u00A0\n\r]/g, '').trim();
+                        if (textOnly || cell.querySelector('img, audio, input, svg')) {
+                            const tagEl = document.createElement(targetTag);
+                            while (cell.firstChild) tagEl.appendChild(cell.firstChild);
+                            cell.appendChild(tagEl);
+                        }
                     }
-                }
-            });
+                });
+            } finally {
+                if (multiTargets) Editor._suspendMultiCursorSync = prevSuspend;
+            }
 
             Editor.healWidgetWrappers();
-            Store.triggerAutoSave();
+            if (!multiTargets) Store.triggerAutoSave();
             Editor.updateToolbarFormatting();
             return;
         }

@@ -12,26 +12,10 @@
  * Esportazione di Editor.cleanDOMTree per condividere la logica di sanificazione con l'evento di Paste (inclusa rimozione di <svg> privi di primitive grafiche).
  * Sanificazione rigorosa del contenuto delle celle delle tabelle semplici,
  * con srotolamento di tutti gli span parassiti, rimozione di classi non native e supporto alle celle selezionate.
- * Eliminazione integrale di ogni gestione del tag legacy <font> sostituito da standard W3C,
- * garantendo la preservazione delle classi di stile VanillaDesk (ff-*, fs-*, hl-c*, tx-c*).
- * Esclusione categorica di tutti i widget complessi di VanillaDesk dalla gomma formattazioni.
- * Supporto a Maiuscolo/Minuscolo (toggleCase) e Carattere/Dimensione (applyTextFormat)
- * applicati simultaneamente a tutte le celle selezionate in TableManager con snapshot forzato per Undo/Redo immediato.
- * Preservazione della selezione su paragrafi multipli tramite marker temporanei post-execCommand.
- * Rilevamento deterministico di font e dimensione tramite closest() sul punto di selezione.
- * Integrazione coerente di Smart Caret Collapse in Editor.toggleCase.
- * Tutela della selezione parziale di testo all'interno di una singola cella di tabella semplice.
- * Mini-anteprima visiva del carattere e della grandezza accanto a ciascuna voce del menu.
- * Supporto completo per la citazione a blocco di elenchi puntati (UL) e numerati (OL)
- * insieme al testo normale, preservando l'integrità strutturale della lista all'interno del tag blockquote.
- * Conversione di ogni <br> che rappresenta una riga in singoli paragrafi <p><br></p>.
- * Disattivazione automatica dell'indicatore 'B' all'interno delle intestazioni H1..H6
- * a meno che non sia presente un elemento semantico <b> o <strong> esplicito.
- * Adattamento contestuale in-situ del secondo pulsante di titolo della toolbar
- * sui livelli profondi (H3..H6) con toggle-off naturale a paragrafo e zero layout shift orizzontale.
- * Preservazione degli attributi ID con prefisso 'blk_' in cleanDOMTree e riassegnazione automatica in toggleHeader.
+  * Preservazione degli attributi ID con prefisso 'blk_' in cleanDOMTree e riassegnazione automatica in toggleHeader.
  * Conversione in cleanDOMTree di strong/em/del/strike/ins/mark, preservazione 'checked' su input e gestione blocchi HTML5 (figure/figcaption, dl/dt/dd, details/summary).
  * FIX APPLY TEXT FORMAT ANTI-MATRIOSCA & GLOBAL FONT AWARE: Isolamento del canale font/dimensione in tag <font> temporanei prima di execCommand (try-finally) con rimozione di matriosche oscurate, correzione di fs-standard sulla sola selezione, e gestione di .ff-default e del font predefinito globale (evitando <span> ridondanti se coincide col font di base dell'editor).
+ * FEAT MULTI-CURSORE: Riuso dei rami multi-container in toggleCase e applyTextFormat per formattare tutti i <mark class="adv-multi-cursor">.
  */
 
 Object.assign(Editor, {
@@ -801,47 +785,53 @@ Object.assign(Editor, {
     },
 
     toggleCase: () => {
-        // GESTIONE FORMATTAZIONE MULTICELLA TABELLA
+        // GESTIONE FORMATTAZIONE MULTICELLA TABELLA E MULTI-CURSORE
         // Se c'è una selezione di testo parziale dentro una singola cella, hasCellSelection ritorna false
         // per consentire l'inversione di case solo della selezione testuale parziale
+        const multiTargets = (typeof Editor.getMultiCursorTargets === 'function') ? Editor.getMultiCursorTargets() : null;
         const hasSelectedCells = typeof TableManager !== 'undefined' && 
                                  TableManager.Selection && 
                                  (typeof TableManager.Selection.hasCellSelection === 'function' 
                                      ? TableManager.Selection.hasCellSelection() 
                                      : TableManager.Selection.selectedCells && TableManager.Selection.selectedCells.length > 0);
 
-        // GESTIONE MULTICELLA TABELLA (Preserva la struttura HTML interna mutando solo i nodi testuali con snapshot forzato)
-        if (hasSelectedCells) {
+        if (hasSelectedCells || multiTargets) {
             Editor.saveSnapshot(true);
-            const cells = TableManager.Selection.selectedCells;
+            const cells = multiTargets || TableManager.Selection.selectedCells;
+            const prevSuspend = multiTargets ? Editor._suspendMultiCursorSync : false;
+            if (multiTargets) Editor._suspendMultiCursorSync = true;
 
-            // 1. Verifica se tutto il testo presente nelle celle è già in maiuscolo
-            let allText = '';
-            cells.forEach(cell => {
-                const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT, null, false);
-                let tNode;
-                while ((tNode = walker.nextNode())) {
-                    allText += tNode.nodeValue || '';
-                }
-            });
-
-            if (!allText.trim()) return;
-
-            const isAllUpper = allText === allText.toUpperCase();
-            const shouldBeUpper = !isAllUpper;
-
-            // 2. Converte esclusivamente i nodi di testo senza alterare tag, classi o stili
-            cells.forEach(cell => {
-                const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT, null, false);
-                let tNode;
-                while ((tNode = walker.nextNode())) {
-                    if (tNode.nodeValue) {
-                        tNode.nodeValue = shouldBeUpper ? tNode.nodeValue.toUpperCase() : tNode.nodeValue.toLowerCase();
+            try {
+                // 1. Verifica se tutto il testo presente è già in maiuscolo
+                let allText = '';
+                cells.forEach(cell => {
+                    const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT, null, false);
+                    let tNode;
+                    while ((tNode = walker.nextNode())) {
+                        allText += tNode.nodeValue || '';
                     }
-                }
-            });
+                });
 
-            if (AppState.currentNoteId) {
+                if (!allText.trim()) return;
+
+                const isAllUpper = allText === allText.toUpperCase();
+                const shouldBeUpper = !isAllUpper;
+
+                // 2. Converte esclusivamente i nodi di testo senza alterare tag, classi o stili
+                cells.forEach(cell => {
+                    const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT, null, false);
+                    let tNode;
+                    while ((tNode = walker.nextNode())) {
+                        if (tNode.nodeValue) {
+                            tNode.nodeValue = shouldBeUpper ? tNode.nodeValue.toUpperCase() : tNode.nodeValue.toLowerCase();
+                        }
+                    }
+                });
+            } finally {
+                if (multiTargets) Editor._suspendMultiCursorSync = prevSuspend;
+            }
+
+            if (!multiTargets && AppState.currentNoteId) {
                 const note = Store.getNote(AppState.currentNoteId);
                 if (note) {
                     note.content = Editor.getCleanHTML();
@@ -850,7 +840,7 @@ Object.assign(Editor, {
                 }
             }
 
-            Store.triggerAutoSave();
+            if (!multiTargets) Store.triggerAutoSave();
             Editor.updateUndoRedoUI();
             return;
         }
@@ -896,78 +886,85 @@ Object.assign(Editor, {
             return null;
         };
 
-        // GESTIONE FORMATTAZIONE MULTICELLA TABELLA (Font Family & Font Size con snapshot forzato)
+        // GESTIONE FORMATTAZIONE MULTICELLA TABELLA E MULTI-CURSORE (Font Family & Font Size con snapshot forzato)
+        const multiTargets = (typeof Editor.getMultiCursorTargets === 'function') ? Editor.getMultiCursorTargets() : null;
         const hasSelectedCells = typeof TableManager !== 'undefined' && 
                                  TableManager.Selection && 
                                  (typeof TableManager.Selection.hasCellSelection === 'function' 
                                      ? TableManager.Selection.hasCellSelection() 
                                      : TableManager.Selection.selectedCells && TableManager.Selection.selectedCells.length > 0);
 
-        if (hasSelectedCells) {
+        if (hasSelectedCells || multiTargets) {
             Editor.saveSnapshot(true);
-            const cells = TableManager.Selection.selectedCells;
+            const cells = multiTargets || TableManager.Selection.selectedCells;
             const mainEd = document.getElementById('noteContent');
             const baseFont = getContainerBaseFont(mainEd) || 'ff-default';
+            const prevSuspend = multiTargets ? Editor._suspendMultiCursorSync : false;
+            if (multiTargets) Editor._suspendMultiCursorSync = true;
 
-            cells.forEach(cell => {
-                if (prefix === 'ff') {
-                    // Rimuove qualsiasi classe di font-family precedente
-                    cell.querySelectorAll('[class*="ff-"]').forEach(el => {
-                        Array.from(el.classList).filter(c => c.startsWith('ff-')).forEach(c => el.classList.remove(c));
-                    });
+            try {
+                cells.forEach(cell => {
+                    if (prefix === 'ff') {
+                        // Rimuove qualsiasi classe di font-family precedente
+                        cell.querySelectorAll('[class*="ff-"]').forEach(el => {
+                            Array.from(el.classList).filter(c => c.startsWith('ff-')).forEach(c => el.classList.remove(c));
+                        });
 
-                    // Se non coincide con il font predefinito globale del contenitore, applica la classe specifica
-                    if (className && className !== baseFont) {
-                        const textOnly = cell.textContent.replace(/[\u200B\uFEFF\u00A0\n\r]/g, '').trim();
-                        if (textOnly || cell.querySelector('img, audio, input, svg')) {
-                            const span = document.createElement('span');
-                            span.className = className;
-                            while (cell.firstChild) span.appendChild(cell.firstChild);
-                            cell.appendChild(span);
-                        }
-                    }
-                } else if (prefix === 'fs') {
-                    // Rimuove qualsiasi classe di font-size precedente
-                    cell.querySelectorAll('[class*="fs-"]').forEach(el => {
-                        Array.from(el.classList).filter(c => c.startsWith('fs-')).forEach(c => el.classList.remove(c));
-                    });
-
-                    // Se è small o large, applica la classe corrispondente
-                    if (className === 'fs-small' || className === 'fs-large') {
-                        const textOnly = cell.textContent.replace(/[\u200B\uFEFF\u00A0\n\r]/g, '').trim();
-                        if (textOnly || cell.querySelector('img, audio, input, svg')) {
-                            const span = document.createElement('span');
-                            span.className = className;
-                            while (cell.firstChild) span.appendChild(cell.firstChild);
-                            cell.appendChild(span);
-                        }
-                    }
-                }
-
-                // Srotolamento ricorsivo di tutti gli span rimasti privi di classi o attributi
-                let cleanChanged = true;
-                while (cleanChanged) {
-                    cleanChanged = false;
-                    cell.querySelectorAll('span').forEach(sp => {
-                        if (sp.getAttribute('class') === '') sp.removeAttribute('class');
-                        if (sp.getAttribute('style') === '') sp.removeAttribute('style');
-                        const hasNoClass = !sp.hasAttribute('class') || sp.getAttribute('class').trim() === '';
-                        const hasNoStyle = !sp.hasAttribute('style') || sp.getAttribute('style').trim() === '';
-                        if (sp.attributes.length === 0 || (hasNoClass && hasNoStyle)) {
-                            const parent = sp.parentNode;
-                            if (parent) {
-                                while (sp.firstChild) parent.insertBefore(sp.firstChild, sp);
-                                sp.remove();
-                                cleanChanged = true;
+                        // Se non coincide con il font predefinito globale del contenitore, applica la classe specifica
+                        if (className && className !== baseFont) {
+                            const textOnly = cell.textContent.replace(/[\u200B\uFEFF\u00A0\n\r]/g, '').trim();
+                            if (textOnly || cell.querySelector('img, audio, input, svg')) {
+                                const span = document.createElement('span');
+                                span.className = className;
+                                while (cell.firstChild) span.appendChild(cell.firstChild);
+                                cell.appendChild(span);
                             }
                         }
-                    });
-                }
-            });
+                    } else if (prefix === 'fs') {
+                        // Rimuove qualsiasi classe di font-size precedente
+                        cell.querySelectorAll('[class*="fs-"]').forEach(el => {
+                            Array.from(el.classList).filter(c => c.startsWith('fs-')).forEach(c => el.classList.remove(c));
+                        });
+
+                        // Se è small o large, applica la classe corrispondente
+                        if (className === 'fs-small' || className === 'fs-large') {
+                            const textOnly = cell.textContent.replace(/[\u200B\uFEFF\u00A0\n\r]/g, '').trim();
+                            if (textOnly || cell.querySelector('img, audio, input, svg')) {
+                                const span = document.createElement('span');
+                                span.className = className;
+                                while (cell.firstChild) span.appendChild(cell.firstChild);
+                                cell.appendChild(span);
+                            }
+                        }
+                    }
+
+                    // Srotolamento ricorsivo di tutti gli span rimasti privi di classi o attributi
+                    let cleanChanged = true;
+                    while (cleanChanged) {
+                        cleanChanged = false;
+                        cell.querySelectorAll('span').forEach(sp => {
+                            if (sp.getAttribute('class') === '') sp.removeAttribute('class');
+                            if (sp.getAttribute('style') === '') sp.removeAttribute('style');
+                            const hasNoClass = !sp.hasAttribute('class') || sp.getAttribute('class').trim() === '';
+                            const hasNoStyle = !sp.hasAttribute('style') || sp.getAttribute('style').trim() === '';
+                            if (sp.attributes.length === 0 || (hasNoClass && hasNoStyle)) {
+                                const parent = sp.parentNode;
+                                if (parent) {
+                                    while (sp.firstChild) parent.insertBefore(sp.firstChild, sp);
+                                    sp.remove();
+                                    cleanChanged = true;
+                                }
+                            }
+                        });
+                    }
+                });
+            } finally {
+                if (multiTargets) Editor._suspendMultiCursorSync = prevSuspend;
+            }
 
             Editor.healWidgetWrappers();
 
-            if (AppState.currentNoteId) {
+            if (!multiTargets && AppState.currentNoteId) {
                 const note = Store.getNote(AppState.currentNoteId);
                 if (note) {
                     note.content = Editor.getCleanHTML();
@@ -976,7 +973,7 @@ Object.assign(Editor, {
                 }
             }
 
-            Store.triggerAutoSave();
+            if (!multiTargets) Store.triggerAutoSave();
             if (typeof UI !== 'undefined' && UI.Menu) UI.Menu.closeAll(true);
             Editor.updateToolbarFormatting();
             Editor.updateUndoRedoUI();
@@ -1630,7 +1627,7 @@ Object.assign(Editor, {
                         child.remove();
                         if (currentP.childNodes.length === 0) currentP.innerHTML = '<br>';
                         frag.appendChild(currentP);
-                        currentP = document.createElement('p');
+                        currentP = doc.createElement('p');
                         if (block.className) currentP.className = block.className;
                     } else {
                         currentP.appendChild(child);

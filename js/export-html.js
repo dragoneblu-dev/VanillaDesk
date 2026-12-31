@@ -6,6 +6,7 @@
  * - Esegue l'idratazione ricorsiva delle citazioni (_hydrateCitationsForExport) con protezione anti-loop.
  * - Risolve gli asset multimediali via cache/on-demand (blob: nella finestra di stampa stessa origin) con fallback su download .html se i popup sono bloccati.
  * - Escape HTML coerente su titoli, TOC, nomi colonna, etichette bottoni, pillole e valori testuali (A13).
+ * - Rende visibili ed escapate le didascalie delle immagini (data-tooltip) nel documento esportato (A29).
  * - Converte i widget complessi (Database, Tabelle Pivot, Diari, Codice, Bottoni Macro) in markup tabellare statico pulito.
  * CLEAN I18N CALLS: Chiamate dirette a I18n.t() senza controlli ternari o stringhe di fallback duplicate.
  */
@@ -112,6 +113,7 @@ Object.assign(ExportManager, {
                 
                 .note-content { margin-bottom: 20px; text-align: justify; }
                 .note-content img { max-width: 100%; height: auto; display: block; margin: 10px auto; }
+                .img-caption-export { font-size: 0.85em; color: #555; font-style: italic; text-align: center; margin-top: -6px; margin-bottom: 10px; }
                 .note-content table { width: 100%; border-collapse: collapse; margin: 10px 0; }
                 .note-content th, .note-content td { border: 1px solid #000; padding: 5px 8px; font-size: 0.9em; background: transparent; }
                 .note-content blockquote { border-left: 3px solid #ccc; padding-left: 10px; margin-left: 10px; font-style: italic; }
@@ -215,6 +217,20 @@ Object.assign(ExportManager, {
                 const resolvedUrl = printWindow ? await resolveAssetForPrint(ref, 'aud') : null;
                 aud.setAttribute('src', resolvedUrl || ('assets/' + ref));
             }
+
+            // Rendering didascalia visibile ed escapata sotto ogni immagine con data-tooltip (A29)
+            tempDiv.querySelectorAll('img[data-tooltip]').forEach(img => {
+                if (img.getAttribute('data-broken') === 'true') return;
+                const rawDesc = (typeof ImageManager !== 'undefined' && typeof ImageManager._getImageDescriptionText === 'function')
+                    ? ImageManager._getImageDescriptionText(img)
+                    : (img.getAttribute('data-tooltip') || '');
+                const safeDescHtml = rawDesc ? esc(rawDesc).replace(/\r?\n/g, '<br>') : '';
+                if (!safeDescHtml) return;
+                const caption = document.createElement('div');
+                caption.className = 'img-caption-export';
+                caption.innerHTML = safeDescHtml;
+                if (img.parentNode) img.parentNode.insertBefore(caption, img.nextSibling);
+            });
 
             tempDiv.querySelectorAll('.adv-copy-snippet').forEach(snippet => {
                 const textNode = snippet.querySelector('.snippet-text');

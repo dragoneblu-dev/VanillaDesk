@@ -24,6 +24,7 @@
  * Se l'utente seleziona solo una porzione di testo dentro una cella di tabella semplice,
  * la formattazione viene applicata esclusivamente alla porzione selezionata preservando lo sfondo della cella.
  * Srotolamento ricorsivo di qualsiasi span rimasto privo di classi (anche con attributi vuoti come class="").
+ * FEAT MULTI-CURSORE: Riuso del ramo multi-container in applyColor/applyLast/_isSelectionAlreadyColored per colorare tutti i <mark class="adv-multi-cursor">.
  */
 
 const ColorManager = {
@@ -425,16 +426,17 @@ const ColorManager = {
 
     // Identifica se la selezione possiede già una colorazione attiva del tipo richiesto per gestire il Toggle
     _isSelectionAlreadyColored: (type, targetClass) => {
+        const multiTargets = (typeof Editor !== 'undefined' && typeof Editor.getMultiCursorTargets === 'function') ? Editor.getMultiCursorTargets() : null;
         const hasSelectedCells = typeof TableManager !== 'undefined' && 
                                  TableManager.Selection && 
                                  (typeof TableManager.Selection.hasCellSelection === 'function' 
                                      ? TableManager.Selection.hasCellSelection() 
                                      : TableManager.Selection.selectedCells && TableManager.Selection.selectedCells.length > 0);
 
-        if (hasSelectedCells) {
-            const cells = TableManager.Selection.selectedCells;
-            // Nel contesto di intere celle di tabella, il toggle scatta ESCLUSIVAMENTE se il testo interno alla cella
-            // è già formattato con quel prefisso (non controlliamo mai cell.classList del tag TD/TH, che definisce lo sfondo della cella)
+        if (hasSelectedCells || multiTargets) {
+            const cells = multiTargets || TableManager.Selection.selectedCells;
+            // Nel contesto di intere celle o occorrenze multi-cursore, il toggle scatta ESCLUSIVAMENTE se il contenuto interno
+            // è già formattato con quel prefisso (non controlliamo mai classList del contenitore stesso)
             return cells.every(cell => {
                 if (targetClass) {
                     return !!cell.querySelector(`.${targetClass}`);
@@ -528,6 +530,7 @@ const ColorManager = {
     },
 
     applyLast: (type) => {
+        const multiTargets = (typeof Editor !== 'undefined' && typeof Editor.getMultiCursorTargets === 'function') ? Editor.getMultiCursorTargets() : null;
         const hasSelectedCells = typeof TableManager !== 'undefined' && 
                                  TableManager.Selection && 
                                  (typeof TableManager.Selection.hasCellSelection === 'function' 
@@ -538,13 +541,13 @@ const ColorManager = {
         const sel = window.getSelection();
         let wasAutoExpanded = false;
 
-        // Auto-espansione della parola ESCLUSIVAMENTE se non ci sono celle selezionate nella tabella
-        if (!hasSelectedCells && sel && sel.rangeCount > 0 && sel.isCollapsed && editor && editor.contains(sel.anchorNode)) {
+        // Auto-espansione della parola ESCLUSIVAMENTE se non ci sono celle selezionate o multi-cursore attivo
+        if (!hasSelectedCells && !multiTargets && sel && sel.rangeCount > 0 && sel.isCollapsed && editor && editor.contains(sel.anchorNode)) {
             wasAutoExpanded = ColorManager.expandSelectionToWord(sel);
         }
 
         // SMART ESCAPE SU SPAZI: se non tocca alcuna parola ed è collassato, verifica se siamo in uscita da uno span con testo
-        if (!hasSelectedCells && !wasAutoExpanded && sel && sel.rangeCount > 0 && sel.isCollapsed && editor && editor.contains(sel.anchorNode)) {
+        if (!hasSelectedCells && !multiTargets && !wasAutoExpanded && sel && sel.rangeCount > 0 && sel.isCollapsed && editor && editor.contains(sel.anchorNode)) {
             const escaped = ColorManager.escapeFormattingSpan(type, sel, editor);
             if (escaped) {
                 Store.triggerAutoSave();
@@ -641,67 +644,74 @@ const ColorManager = {
     },
 
     applyColor: (type, colorClass, forceAutoExpanded = false) => {
-        // GESTIONE FORMATTAZIONE MULTICELLA TABELLA (Colore Testo ed Evidenziatore)
+        // GESTIONE FORMATTAZIONE MULTICELLA TABELLA E MULTI-CURSORE (Colore Testo ed Evidenziatore)
+        const multiTargets = (typeof Editor !== 'undefined' && typeof Editor.getMultiCursorTargets === 'function') ? Editor.getMultiCursorTargets() : null;
         const hasSelectedCells = typeof TableManager !== 'undefined' && 
                                  TableManager.Selection && 
                                  (typeof TableManager.Selection.hasCellSelection === 'function'
                                      ? TableManager.Selection.hasCellSelection()
                                      : TableManager.Selection.selectedCells && TableManager.Selection.selectedCells.length > 0);
 
-        if (hasSelectedCells) {
+        if (hasSelectedCells || multiTargets) {
             Editor.saveSnapshot(true);
-            const cells = TableManager.Selection.selectedCells;
+            const cells = multiTargets || TableManager.Selection.selectedCells;
+            const prevSuspend = multiTargets ? Editor._suspendMultiCursorSync : false;
+            if (multiTargets) Editor._suspendMultiCursorSync = true;
 
-            cells.forEach(cell => {
-                if (type === 'text') {
-                    cell.querySelectorAll('[class*="tx-c"]').forEach(el => {
-                        Array.from(el.classList).filter(c => c.startsWith('tx-c')).forEach(c => el.classList.remove(c));
-                        el.style.color = '';
-                    });
-                } else {
-                    cell.querySelectorAll('[class*="hl-c"], [class*="hl-u-c"]').forEach(el => {
-                        Array.from(el.classList).filter(c => c.startsWith('hl-c') || c.startsWith('hl-u-c')).forEach(c => el.classList.remove(c));
-                        el.style.backgroundColor = '';
-                    });
-                }
-
-                if (colorClass) {
-                    const textOnly = cell.textContent.replace(/[\u200B\uFEFF\u00A0\n\r]/g, '').trim();
-                    const span = document.createElement('span');
-                    span.className = colorClass;
-
-                    if (textOnly || cell.querySelector('img, audio, input, svg')) {
-                        while (cell.firstChild) span.appendChild(cell.firstChild);
+            try {
+                cells.forEach(cell => {
+                    if (type === 'text') {
+                        cell.querySelectorAll('[class*="tx-c"]').forEach(el => {
+                            Array.from(el.classList).filter(c => c.startsWith('tx-c')).forEach(c => el.classList.remove(c));
+                            el.style.color = '';
+                        });
                     } else {
-                        span.innerHTML = '<br>';
-                        cell.innerHTML = '';
+                        cell.querySelectorAll('[class*="hl-c"], [class*="hl-u-c"]').forEach(el => {
+                            Array.from(el.classList).filter(c => c.startsWith('hl-c') || c.startsWith('hl-u-c')).forEach(c => el.classList.remove(c));
+                            el.style.backgroundColor = '';
+                        });
                     }
-                    cell.appendChild(span);
-                }
 
-                let cleanChanged = true;
-                while (cleanChanged) {
-                    cleanChanged = false;
-                    cell.querySelectorAll('span, font').forEach(sp => {
-                        if (sp.getAttribute('class') === '') sp.removeAttribute('class');
-                        if (sp.getAttribute('style') === '') sp.removeAttribute('style');
-                        const hasNoClass = !sp.hasAttribute('class') || sp.getAttribute('class').trim() === '';
-                        const hasNoStyle = !sp.hasAttribute('style') || sp.getAttribute('style').trim() === '';
-                        if (sp.attributes.length === 0 || (hasNoClass && hasNoStyle)) {
-                            const parent = sp.parentNode;
-                            if (parent) {
-                                while (sp.firstChild) parent.insertBefore(sp.firstChild, sp);
-                                sp.remove();
-                                cleanChanged = true;
-                            }
+                    if (colorClass) {
+                        const textOnly = cell.textContent.replace(/[\u200B\uFEFF\u00A0\n\r]/g, '').trim();
+                        const span = document.createElement('span');
+                        span.className = colorClass;
+
+                        if (textOnly || cell.querySelector('img, audio, input, svg')) {
+                            while (cell.firstChild) span.appendChild(cell.firstChild);
+                        } else {
+                            span.innerHTML = '<br>';
+                            cell.innerHTML = '';
                         }
-                    });
-                }
-            });
+                        cell.appendChild(span);
+                    }
+
+                    let cleanChanged = true;
+                    while (cleanChanged) {
+                        cleanChanged = false;
+                        cell.querySelectorAll('span, font').forEach(sp => {
+                            if (sp.getAttribute('class') === '') sp.removeAttribute('class');
+                            if (sp.getAttribute('style') === '') sp.removeAttribute('style');
+                            const hasNoClass = !sp.hasAttribute('class') || sp.getAttribute('class').trim() === '';
+                            const hasNoStyle = !sp.hasAttribute('style') || sp.getAttribute('style').trim() === '';
+                            if (sp.attributes.length === 0 || (hasNoClass && hasNoStyle)) {
+                                const parent = sp.parentNode;
+                                if (parent) {
+                                    while (sp.firstChild) parent.insertBefore(sp.firstChild, sp);
+                                    sp.remove();
+                                    cleanChanged = true;
+                                }
+                            }
+                        });
+                    }
+                });
+            } finally {
+                if (multiTargets) Editor._suspendMultiCursorSync = prevSuspend;
+            }
 
             Editor.healWidgetWrappers();
 
-            if (AppState.currentNoteId) {
+            if (!multiTargets && AppState.currentNoteId) {
                 const note = Store.getNote(AppState.currentNoteId);
                 if (note) {
                     note.content = Editor.getCleanHTML();
@@ -710,7 +720,7 @@ const ColorManager = {
                 }
             }
 
-            Store.triggerAutoSave();
+            if (!multiTargets) Store.triggerAutoSave();
             Editor.updateToolbarFormatting();
             Editor.updateUndoRedoUI();
             return;

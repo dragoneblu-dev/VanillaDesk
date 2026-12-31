@@ -29,38 +29,92 @@
  * FEAT BUTTON COMMENT: Tooltip custom unificato con commento utente e azione tra parentesi quadre.
  * FIX TOOLTIP CONTRAST: Utilizzo di var(--tooltip-text-secondary) nel tooltip dei commenti colonna.
  * FEAT ADAPTIVE DATE RANGE: Range date/datetime in wrapper .adv-date-range-wrap (1 riga con ➔ se c'è spazio, 2 righe da:/a: se stretto) sia in modifica che in sola lettura, preservando stile compatto su .modern-input.
+ * FIX TEXTAREA HEIGHT & INSTANT MULTILINE PROMOTION: Conservazione delle altezze manuali delle textarea fino alla
+ * chiusura del drawer (_recordTextareaHeights) e promozione immediata in-place da <input> a <textarea> su
+ * overflow orizzontale, >50 caratteri o \n (_recordPromotedTextKeys).
  */
 
 Object.assign(AdvancedTable, {
     activeRecordId: null,
     activeTableId: null,
+    _recordTextareaHeights: {},
+    _recordPromotedTextKeys: new Set(),
+
+    _promoteRecordInputToTextarea: (inputEl, tableId, rowId, colId, overrideVal = null, caretStart = null, caretEnd = null) => {
+        if (!inputEl || !inputEl.parentNode) return null;
+
+        const val = overrideVal !== null ? overrideVal : (inputEl.value || '');
+        const start = caretStart !== null ? caretStart : (inputEl.selectionStart !== null ? inputEl.selectionStart : val.length);
+        const end = caretEnd !== null ? caretEnd : (inputEl.selectionEnd !== null ? inputEl.selectionEnd : start);
+
+        const taKey = `${tableId}_${rowId}_${colId}`;
+        const taId = `rec_ta_${taKey}`;
+        const isVeryLong = val.length > 250 || (val.match(/\n/g) || []).length > 4;
+        const targetHeight = isVeryLong ? '160px' : '90px';
+        const savedHeight = AdvancedTable._recordTextareaHeights && AdvancedTable._recordTextareaHeights[taKey];
+
+        // Disinnesca onblur dell'input per evitare salvataggi doppi o sovrascritture durante la sostituzione DOM
+        inputEl._skipBlur = true;
+        if (AdvancedTable._recordPromotedTextKeys) {
+            AdvancedTable._recordPromotedTextKeys.add(taKey);
+        }
+
+        const ta = document.createElement('textarea');
+        ta.className = 'modern-input';
+        ta.id = taId;
+        ta.style.margin = '0';
+        ta.style.width = '100%';
+        ta.style.boxSizing = 'border-box';
+        ta.style.textAlign = 'left';
+        ta.style.resize = 'vertical';
+        if (savedHeight) {
+            ta.style.height = savedHeight;
+            ta.style.minHeight = '60px';
+        } else {
+            ta.style.minHeight = targetHeight;
+        }
+        ta.value = val;
+        ta.onblur = function() {
+            if (!this._skipBlur) {
+                AdvancedTable.updateData(tableId, rowId, colId, this.value);
+            }
+        };
+
+        const rowLayout = inputEl.closest('.adv-cell-layout');
+        if (rowLayout) {
+            rowLayout.classList.add('adv-cell-layout-long');
+        }
+
+        inputEl.parentNode.replaceChild(ta, inputEl);
+        ta.focus();
+        try {
+            ta.setSelectionRange(start, end);
+        } catch (_) {}
+        return ta;
+    },
+
+    handleRecordTextInputPromote: (inputEl, tableId, rowId, colId) => {
+        if (!inputEl || inputEl._skipBlur) return;
+        const val = inputEl.value || '';
+        const shouldPromote = val.length > 50 || val.includes('\n') || (inputEl.clientWidth > 0 && inputEl.scrollWidth > inputEl.clientWidth + 2);
+        if (shouldPromote) {
+            AdvancedTable._promoteRecordInputToTextarea(inputEl, tableId, rowId, colId);
+        }
+    },
 
     handleRecordTextInputKeydown: async (e, tableId, rowId, colId, inputEl, relationCtx = null) => {
-        // SHIFT + INVIO: Converte da campo monoriga a textarea multilinea
+        // SHIFT + INVIO: Converte istantaneamente da campo monoriga a textarea multilinea inserendo \n
         if (e.shiftKey && e.key === 'Enter') {
             e.preventDefault();
             e.stopPropagation();
 
-            // Disinnesca onblur per evitare che il vecchio valore monoriga sovrascriva il nuovo testo
-            inputEl._skipBlur = true;
-
             const start = inputEl.selectionStart !== null ? inputEl.selectionStart : inputEl.value.length;
             const end = inputEl.selectionEnd !== null ? inputEl.selectionEnd : start;
             const curVal = inputEl.value || '';
-
             const newText = curVal.substring(0, start) + '\n' + curVal.substring(end);
+            const newPos = start + 1;
 
-            await AdvancedTable.updateData(tableId, rowId, colId, newText);
-            AdvancedTable.openRecordView(tableId, rowId, relationCtx);
-
-            setTimeout(() => {
-                const ta = document.getElementById(`rec_ta_${tableId}_${rowId}_${colId}`);
-                if (ta) {
-                    ta.focus();
-                    const newPos = start + 1;
-                    ta.setSelectionRange(newPos, newPos);
-                }
-            }, 60);
+            AdvancedTable._promoteRecordInputToTextarea(inputEl, tableId, rowId, colId, newText, newPos, newPos);
             return;
         }
 
@@ -124,6 +178,24 @@ Object.assign(AdvancedTable, {
         if (!row) {
             console.error(`[DEBUG] Il record ${rowId} non esiste all'interno del database ${tableId}.`);
             return;
+        }
+
+        // Conservazione delle altezze manuali delle textarea finché il drawer resta aperto; reset alla riapertura
+        const drawerEl = document.getElementById('advGlobalDrawer');
+        const isDrawerOpen = !!(drawerEl && drawerEl.classList.contains('open'));
+        if (!isDrawerOpen) {
+            AdvancedTable._recordTextareaHeights = {};
+            AdvancedTable._recordPromotedTextKeys = new Set();
+        } else {
+            const drawerBodyEl = document.getElementById('advDrawerBody');
+            if (drawerBodyEl) {
+                drawerBodyEl.querySelectorAll('textarea[id^="rec_ta_"]').forEach(ta => {
+                    if (ta.style && ta.style.height) {
+                        const key = ta.id.slice('rec_ta_'.length);
+                        AdvancedTable._recordTextareaHeights[key] = ta.style.height;
+                    }
+                });
+            }
         }
 
         // Memoria dello stato dell'accordion prima del ridisegno
@@ -197,6 +269,8 @@ Object.assign(AdvancedTable, {
             let displayVal = '';
 
             const isCellEdit = isEdit && !isBacklink && !isSysNoteLink && !isAutoincrement;
+            const taKey = `${tableId}_${rowId}_${col.id}`;
+            const isPromotedText = col.type === 'text' && AdvancedTable._recordPromotedTextKeys && AdvancedTable._recordPromotedTextKeys.has(taKey);
 
             // GESTIONE CAMPO ID AUTO-INCREMENTALE
             if (isAutoincrement) {
@@ -394,17 +468,21 @@ Object.assign(AdvancedTable, {
                     displayVal = `<input type="text" value="${safeVal}" class="modern-input" style="margin:0; text-align:right;" onkeydown="if(event.key==='Enter' && !event.ctrlKey && !event.metaKey){event.preventDefault(); this.blur();}" onblur="AdvancedTable.updateData('${tableId}', '${rowId}', '${col.id}', this.value)">`;
                 }
                 else if (col.type === 'text') {
-                    const isMultiline = val && (val.length > 50 || val.includes('\n'));
+                    const isMultiline = (val && (val.length > 50 || val.includes('\n'))) || isPromotedText;
                     
                     if (isMultiline) {
-                        const isVeryLong = val.length > 250 || (val.match(/\n/g) || []).length > 4;
+                        const isVeryLong = val && (val.length > 250 || (val.match(/\n/g) || []).length > 4);
                         const targetHeight = isVeryLong ? '160px' : '90px';
+                        const savedHeight = AdvancedTable._recordTextareaHeights && AdvancedTable._recordTextareaHeights[taKey];
+                        const heightStyle = savedHeight
+                            ? `height:${savedHeight}; min-height:60px;`
+                            : `min-height:${targetHeight};`;
                         const safeVal = (val || '').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-                        const taId = `rec_ta_${tableId}_${rowId}_${col.id}`;
+                        const taId = `rec_ta_${taKey}`;
 
                         displayVal = `
                             <textarea class="modern-input" id="${taId}" 
-                                      style="margin:0; width:100%; box-sizing:border-box; min-height:${targetHeight}; text-align:left; resize:vertical;" 
+                                      style="margin:0; width:100%; box-sizing:border-box; ${heightStyle} text-align:left; resize:vertical;" 
                                       onblur="if(!this._skipBlur) { AdvancedTable.updateData('${tableId}', '${rowId}', '${col.id}', this.value); }">${safeVal}</textarea>
                         `;
                     } else {
@@ -413,6 +491,7 @@ Object.assign(AdvancedTable, {
 
                         displayVal = `
                             <input type="text" value="${safeVal}" class="modern-input" style="margin:0; text-align:right;" 
+                                   oninput="AdvancedTable.handleRecordTextInputPromote(this, '${tableId}', '${rowId}', '${col.id}')"
                                    onkeydown="AdvancedTable.handleRecordTextInputKeydown(event, '${tableId}', '${rowId}', '${col.id}', this, ${ctxParam})" 
                                    onblur="if(!this._skipBlur) { AdvancedTable.updateData('${tableId}', '${rowId}', '${col.id}', this.value); }">
                         `;
@@ -585,7 +664,7 @@ Object.assign(AdvancedTable, {
                 }
             }
 
-            const isLongText = (col.type === 'text' && val && (val.length > 50 || val.includes('\n'))) || (col.type === 'relation_backlink' && col.backlinkDisplay === 'property');
+            const isLongText = (col.type === 'text' && ((val && (val.length > 50 || val.includes('\n'))) || isPromotedText)) || (col.type === 'relation_backlink' && col.backlinkDisplay === 'property');
 
             // GESTIONE ICONA COMMENTO COLONNA CON TOOLTIP DEDICATO
             let commentIcon = '';

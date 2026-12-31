@@ -614,6 +614,7 @@ trash: {
     note_in_trash_banner_desc: "Questa nota si trova nel Cestino (Sola Lettura). I database al suo interno continuano a funzionare per i collegamenti esterni."
 },
 security: {
+    lock_session_btn: "Blocca Sessione",
     password_requirements: "Minimo 8 caratteri, con almeno una minuscola, una maiuscola, un numero e un carattere speciale.",
     error_weak_password: "La password non soddisfa i requisiti minimi di sicurezza:\n- almeno 8 caratteri\n- almeno una lettera minuscola\n- almeno una lettera maiuscola\n- almeno un numero\n- almeno un carattere speciale",
     drawer_title: "Sicurezza Workspace",
@@ -802,6 +803,7 @@ adv_search: {
     clear: "Azzera ricerca"
 },
 adv_col_menu: {
+    warn_duplicate_col_name: "Esiste già una colonna chiamata \"{name}\". Scegli un nome univoco.",
     number_unit_format: "Simbolo / Unità",
     unit_none: "Nessuno",
     unit_percent: "Percentuale (%)",
@@ -1093,6 +1095,8 @@ table_ui: {
     col_delete: "Elimina Colonna"
 },
 adv_actions: {
+    quick_peek_side_effects_notice: "Modifiche locali annullate. Eventuali azioni automatiche già eseguite (es. modifiche su altri DB o note create) non vengono annullate automaticamente.",
+    quick_create_discard_side_effects_notice: "Record creato rimosso. Eventuali azioni automatiche già eseguite su altri DB o note potrebbero richiedere verifica manuale.",
     btn_comment_label: "Commento / Tooltip (Opzionale):",
     btn_comment_placeholder: "Descrizione che apparirà passando il mouse sul pulsante...",
     rel_no_secondary_detail: "-- Nessun Dettaglio --",
@@ -2730,6 +2734,7 @@ trash: {
     note_in_trash_banner_desc: "This note is in the Trash (Read-Only). Embedded databases continue to work for external links."
 },
 security: {
+    lock_session_btn: "Lock Session",
     password_requirements: "Minimum 8 characters, including at least one lowercase letter, one uppercase letter, one number, and one special character.",
     error_weak_password: "The password does not meet the minimum security requirements:\n- at least 8 characters\n- at least one lowercase letter\n- at least one uppercase letter\n- at least one number\n- at least one special character",
     drawer_title: "Workspace Security",
@@ -2918,6 +2923,7 @@ adv_search: {
     clear: "Clear search"
 },
 adv_col_menu: {
+    warn_duplicate_col_name: "A column named \"{name}\" already exists. Please choose a unique name.",
     number_unit_format: "Symbol / Unit",
     unit_none: "None",
     unit_percent: "Percentage (%)",
@@ -3209,6 +3215,8 @@ table_ui: {
     col_delete: "Delete Column"
 },
 adv_actions: {
+    quick_peek_side_effects_notice: "Local changes reverted. Any automations already executed (e.g. changes in other DBs or created notes) are not rolled back automatically.",
+    quick_create_discard_side_effects_notice: "Created record removed. Any automations already executed on other DBs or notes may need manual review.",
     btn_comment_label: "Comment / Tooltip (Optional):",
     btn_comment_placeholder: "Description that will appear when hovering over the button...",
     rel_no_secondary_detail: "-- No Detail --",
@@ -4844,6 +4852,7 @@ trash: {
     note_in_trash_banner_desc: "Esta nota se encuentra en la Papelera (Solo Lectura). Las bases de datos en su interior continúan funcionando para enlaces externos."
 },
 security: {
+    lock_session_btn: "Bloquear Sesión",
     password_requirements: "Mínimo 8 caracteres, con al menos una letra minúscula, una mayúscula, un número y un carácter especial.",
     error_weak_password: "La contraseña no cumple los requisitos mínimos de seguridad:\n- al menos 8 caracteres\n- al menos una letra minúscula\n- al menos una letra mayúscula\n- al menos un número\n- al menos un carácter especial",
     drawer_title: "Seguridad del Espacio",
@@ -5032,6 +5041,7 @@ adv_search: {
     clear: "Borrar búsqueda"
 },
 adv_col_menu: {
+    warn_duplicate_col_name: "Ya existe una columna llamada \"{name}\". Elige un nombre único.",
     number_unit_format: "Símbolo / Unidad",
     unit_none: "Ninguno",
     unit_percent: "Porcentaje (%)",
@@ -5323,6 +5333,8 @@ table_ui: {
     col_delete: "Eliminar Columna"
 },
 adv_actions: {
+    quick_peek_side_effects_notice: "Cambios locales revertidos. Las automatizaciones ya ejecutadas (p. ej. cambios en otras BD o notas creadas) no se revierten automáticamente.",
+    quick_create_discard_side_effects_notice: "Registro creado eliminado. Las automatizaciones ya ejecutadas en otras BD o notas pueden requerir revisión manual.",
     btn_comment_label: "Comentario / Tooltip (Opcional):",
     btn_comment_placeholder: "Descripción que aparecerá al pasar el ratón sobre el botón...",
     rel_no_secondary_detail: "-- Sin Detalle --",
@@ -6958,6 +6970,7 @@ trash: {
     note_in_trash_banner_desc: "Diese Notiz befindet sich im Papierkorb (Schreibgeschützt). Eingebettete Datenbanken funktionieren weiterhin für externe Links."
 },
 security: {
+    lock_session_btn: "Sitzung sperren",
     password_requirements: "Mindestens 8 Zeichen, mit mindestens einem Kleinbuchstaben, einem Großbuchstaben, einer Zahl und einem Sonderzeichen.",
     error_weak_password: "Das Passwort erfüllt nicht die Mindestanforderungen an die Sicherheit:\n- mindestens 8 Zeichen\n- mindestens ein Kleinbuchstabe\n- mindestens ein Großbuchstabe\n- mindestens eine Zahl\n- mindestens ein Sonderzeichen",
     drawer_title: "Arbeitsbereich-Sicherheit",
@@ -7146,6 +7159,7 @@ adv_search: {
     clear: "Suche zurücksetzen"
 },
 adv_col_menu: {
+    warn_duplicate_col_name: "Eine Spalte mit dem Namen \"{name}\" existiert bereits. Bitte wähle einen eindeutigen Namen.",
     number_unit_format: "Symbol / Einheit",
     unit_none: "Keine",
     unit_percent: "Prozent (%)",
@@ -7437,6 +7451,8 @@ table_ui: {
     col_delete: "Spalte löschen"
 },
 adv_actions: {
+    quick_peek_side_effects_notice: "Lokale Änderungen verworfen. Bereits ausgeführte Automatisierungen (z. B. Änderungen in anderen DBs oder erstellte Notizen) werden nicht automatisch rückgängig gemacht.",
+    quick_create_discard_side_effects_notice: "Erstellter Datensatz entfernt. Bereits ausgeführte Automatisierungen in anderen DBs oder Notizen müssen ggf. manuell geprüft werden.",
     btn_comment_label: "Kommentar / Tooltip (Optional):",
     btn_comment_placeholder: "Beschreibung, die beim Überfahren der Schaltfläche mit der Maus erscheint...",
     rel_no_secondary_detail: "-- Kein Detail --",

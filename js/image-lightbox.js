@@ -2,7 +2,7 @@
  * image-lightbox.js
  * Sottomodulo di ImageManager.
  * Gestisce il Lightbox modale interno a schermo intero per la visualizzazione delle immagini con Zoom,
- * visualizzazione didascalia, copia negli appunti, download e passaggio rapido all'Editor Canvas (tramite pulsante o doppio click sull'immagine).
+ * visualizzazione didascalia (escapata contro XSS - A29), copia negli appunti, download e passaggio rapido all'Editor Canvas (tramite pulsante o doppio click sull'immagine).
  */
 
 Object.assign(ImageManager, {
@@ -32,8 +32,12 @@ Object.assign(ImageManager, {
             ? `<button id="lbCopyBtn" class="btn" style="padding:4px 10px;" title="${I18n.t('image_manager.copy_image')}">${Icons.clipboard}</button>`
             : '';
 
-        const captionHtml = (isNotBroken && img.getAttribute('data-tooltip'))
-            ? `<div style="margin-top:12px; max-width:80vw; padding:8px 14px; border-radius:6px; background:var(--sidebar-bg); border:1px solid var(--border-color); color:var(--text-primary); font-size:0.85rem; line-height:1.45; text-align:center;">${img.getAttribute('data-tooltip')}</div>`
+        const rawDesc = isNotBroken
+            ? (typeof ImageManager._getImageDescriptionText === 'function' ? ImageManager._getImageDescriptionText(img) : (img.getAttribute('data-tooltip') || ''))
+            : '';
+        const safeDescHtml = rawDesc ? UI.escapeHTML(rawDesc).replace(/\r?\n/g, '<br>') : '';
+        const captionHtml = safeDescHtml
+            ? `<div style="margin-top:12px; max-width:80vw; padding:8px 14px; border-radius:6px; background:var(--sidebar-bg); border:1px solid var(--border-color); color:var(--text-primary); font-size:0.85rem; line-height:1.45; text-align:center;">${safeDescHtml}</div>`
             : '';
 
         const lb = document.createElement('div');

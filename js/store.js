@@ -19,7 +19,9 @@
  * Ottimizzazione O(1) di hasUnsavedChanges per prevenire blocchi computazionali su collezioni con 1000+ note.
  * Azzeramento completo dello storico multi-nota (Editor.clearAllHistory) al ripristino sessione e al caricamento backup JSON.
  * REFACTOR: La logica specifica per IndexedDB è delegata a js/store-idb.js.
- * FIX ORPHAN SCAN & DATA SAFETY (#2, #4, #5): scanActiveEntities ignora #noteContent se la nota corrente non esiste e scansiona solo activeDbIds; downloadSnapshot(includeAssets = true) usa showSaveFilePicker / Blob URL (no data: URI), segnala asset mancanti/non leggibili e aggiorna lastBackupAt solo a salvataggio confermato; loadSnapshot valida/decifra in isolamento con rollback prima di toccare workspaceHandle/Undo/hash e usa markNeedsPhysicalGC per sovrascrittura IDB atomica.
+ * FIX ORPHAN SCAN & DATA SAFETY (#2, #4, #5, A20, A21, A25, A26): validazione formato backup in loadSnapshot (V1/V2 via CryptoUtils.isEncrypted) prima della conferma di sovrascrittura;
+ * saveLocalBackup await-safe con inclusione di _lastImportedAssets in sola sessione RAM e preservazione dello snapshot dopo restoreRecoveredSession;
+ * downloadSnapshot usa showSaveFilePicker / Blob URL con report asset mancanti e aggiornamento lastBackupAt solo a salvataggio confermato.
  */
 
 const Store = {
@@ -505,16 +507,17 @@ const Store = {
     saveLocalBackup: async () => {
         // REGOLA AUREA: Se è attivo un Workspace su Hard Disk o nel Browser, NON toccare MAI IndexedDB!
         if (AppState.workspaceHandle || AppState.storageMode === 'idb') {
-            return;
+            return false;
         }
 
         try {
             const db = await Store.initDB();
             const storeName = Store.STORE_BACKUP || 'backupStore';
-            const tx = db.transaction(storeName, 'readwrite');
-            const store = tx.objectStore(storeName);
             
             const payloadObj = Store.prepareForSave();
+            if (Store._lastImportedAssets && Object.keys(Store._lastImportedAssets).length > 0) {
+                payloadObj.assets = Store._lastImportedAssets;
+            }
             let dataToStore = payloadObj;
 
             if (AppState.documentPassword) {
@@ -534,9 +537,19 @@ const Store = {
                 dataToStore._hasWorkspace = false;
                 dataToStore._savedAt = Date.now();
             }
-            
-            store.put(dataToStore, 'crash_recovery');
-        } catch (e) {}
+
+            await new Promise((resolve, reject) => {
+                const tx = db.transaction(storeName, 'readwrite');
+                tx.objectStore(storeName).put(dataToStore, 'crash_recovery');
+                tx.oncomplete = () => resolve(true);
+                tx.onerror = () => reject(tx.error || new Error('Errore scrittura crash_recovery'));
+                tx.onabort = () => reject(tx.error || new Error('Transazione crash_recovery abortita'));
+            });
+            return true;
+        } catch (e) {
+            console.warn('[STORE] Impossibile salvare snapshot crash_recovery:', e);
+            return false;
+        }
     },
 
     // Elimina fisicamente lo snapshot di crash recovery
@@ -626,11 +639,11 @@ const Store = {
             Store.isDirty = true;
             UI.showStatus("unsaved");
 
-            // Spegne il pulsante discreto dopo il ripristino e consuma il backup per non duplicarlo
+            // Spegne il pulsante discreto ma mantiene lo snapshot di recovery finché la sessione resta in RAM (A26)
             const btn = document.getElementById('btnRecoverSession');
             if (btn) btn.style.display = 'none';
 
-            Store.clearLocalBackup();
+            await Store.saveLocalBackup();
             Store._pendingRecoveryData = null;
 
             UI.showToast(I18n.t('store.toast_previous_session_loaded'), "info");
@@ -809,6 +822,21 @@ const Store = {
 
             if (!text) return;
 
+            // Validazione preventiva per file non cifrati prima di chiedere conferma di sovrascrittura (A21)
+            if (!CryptoUtils.isEncrypted(text)) {
+                let previewParsed;
+                try {
+                    previewParsed = JSON.parse(text);
+                } catch (_) {
+                    alert(I18n.t('store_workspace.alert_invalid_file_format'));
+                    return;
+                }
+                if (typeof Store._isValidBackupPayload === 'function' && !Store._isValidBackupPayload(previewParsed)) {
+                    alert(I18n.t('store_workspace.alert_invalid_file_format'));
+                    return;
+                }
+            }
+
             // Decisione preventiva esplicita dell'utente sul tipo di caricamento
             let isOverwritingCurrentIdbWs = false;
             let targetWsId = null;
@@ -955,7 +983,7 @@ const Store = {
                 AppState.notes.forEach(n => { n._isDirty = true; });
                 Store.isDirty = true;
                 Store._diskHashes = { notes: {}, databases: {}, index: "" };
-                Store.saveLocalBackup();
+                await Store.saveLocalBackup();
                 UI.showStatus("unsaved");
                 UI.showToast(I18n.t('store.toast_json_backup_loaded_ram'), "success");
             }

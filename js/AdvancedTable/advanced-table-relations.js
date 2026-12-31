@@ -19,12 +19,61 @@
  * - FIX POPUP BUBBLING: Stop completo alla propagazione del click per impedire la chiusura accidentale del Drawer sottostante.
  * - FIX SEARCH AUTOFILL BLOCK: Disinnescato l'autocompletamento nativo degli indirizzi del browser e dei password manager sul campo cerca.
  * - REFACTOR I18N: Rimozione integrale delle stringhe italiane hardcoded tramite chiavi I18n.t().
+ * - FIX QUICK-CREATE & PEEK SAFETY: Lock idempotente contro doppio invio/click, abilitazione Quick-Create solo su target
+ *   text/number validi, pulizia record_note/riferimenti/_activeRelationPeek su annullamento e avviso su effetti collaterali automazioni.
  */
 
 Object.assign(AdvancedTable, {
 
     _relSearchTimer: null,
     _activeRelationPeek: null,
+    _isQuickCreating: false,
+
+    _parseStrictRelationNumber: (rawStr) => {
+        if (!rawStr) return null;
+        let s = String(rawStr).replace(/[\s\u00A0]/g, '');
+        if (!s) return null;
+        const hasComma = s.includes(',');
+        const hasDot = s.includes('.');
+        if (hasComma && hasDot) {
+            s = s.lastIndexOf(',') > s.lastIndexOf('.') ? s.replace(/\./g, '').replace(',', '.') : s.replace(/,/g, '');
+        } else if (hasComma) {
+            s = (s.match(/,/g) || []).length > 1 ? s.replace(/,/g, '') : s.replace(',', '.');
+        } else if (hasDot && (s.match(/\./g) || []).length > 1) {
+            s = s.replace(/\./g, '');
+        }
+        if (!/^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/.test(s)) return null;
+        const n = Number(s);
+        return Number.isFinite(n) ? n : null;
+    },
+
+    _canQuickCreateForTargetCol: (targetCol, cleanText) => {
+        if (!targetCol || !cleanText) return false;
+        if (targetCol.type === 'text') return true;
+        if (targetCol.type === 'number') {
+            return AdvancedTable._parseStrictRelationNumber(cleanText) !== null;
+        }
+        return false;
+    },
+
+    _hasActiveAutomationsForDb: (dbId) => {
+        if (!dbId || !AppState.databases) return false;
+        const realId = AdvancedTable._resolveSourceId(dbId);
+        const state = AppState.databases[realId];
+        if (state && Array.isArray(state.automations) && state.automations.some(a => a && a.active && a.isValid)) {
+            return true;
+        }
+        if (typeof AppState.getRelationalDatabaseIds === 'function') {
+            return AppState.getRelationalDatabaseIds().some(otherId => {
+                if (otherId === realId) return false;
+                const s = AppState.databases[otherId];
+                return s && Array.isArray(s.automations) && s.automations.some(a =>
+                    a && a.active && a.isValid && Array.isArray(a.triggers) && a.triggers.some(t => t.colId === 'SYS_CROSS_DB' && t.value === realId)
+                );
+            });
+        }
+        return false;
+    },
 
     unlinkRelation: (srcTableId, srcRowId, srcColId, targetIdToUnlink, isBacklink) => {
         const realSrcTable = AdvancedTable._resolveSourceId(srcTableId);
@@ -615,6 +664,7 @@ Object.assign(AdvancedTable, {
     // Subito dopo, apre il Quick Peek Modal isolato con il flag isNewlyCreated = true!
     // =========================================================================
     quickCreateRelationRecord: async (rawTitle) => {
+        if (AdvancedTable._isQuickCreating) return;
         const pending = AdvancedTable._pendingRelSelect;
         if (!pending) return;
 
@@ -629,68 +679,76 @@ Object.assign(AdvancedTable, {
             return;
         }
 
-        const now = Date.now();
-        const newRowId = 'r' + Store.generateId();
-        const newRow = { id: newRowId, createdAt: now, updatedAt: now, cells: {}, virtualCells: {} };
-
-        targetState.columns.forEach(c => {
-            if (c.type === 'checkbox') newRow.cells[c.id] = false;
-            else if (['multi-select', 'relation'].includes(c.type)) newRow.cells[c.id] = [];
-            else if (['date', 'datetime'].includes(c.type)) newRow.cells[c.id] = c.hasEndDate ? { start: '', end: '' } : '';
-            else newRow.cells[c.id] = '';
-        });
-
-        // PRECOMPILAZIONE SELETTIVA: Solo sul campo puntato dalla relazione e SOLO se text o number
         const targetCol = targetState.columns.find(c => c.id === pending.targetColId);
-        if (targetCol) {
+        if (!AdvancedTable._canQuickCreateForTargetCol(targetCol, cleanTitle)) {
+            return;
+        }
+
+        AdvancedTable._isQuickCreating = true;
+        try {
+            const now = Date.now();
+            const newRowId = 'r' + Store.generateId();
+            const newRow = { id: newRowId, createdAt: now, updatedAt: now, cells: {}, virtualCells: {} };
+
+            targetState.columns.forEach(c => {
+                if (c.type === 'checkbox') newRow.cells[c.id] = false;
+                else if (['multi-select', 'relation'].includes(c.type)) newRow.cells[c.id] = [];
+                else if (['date', 'datetime'].includes(c.type)) newRow.cells[c.id] = c.hasEndDate ? { start: '', end: '' } : '';
+                else newRow.cells[c.id] = '';
+            });
+
+            // PRECOMPILAZIONE SELETTIVA: Solo sul campo puntato dalla relazione e SOLO se text o number valido
             if (targetCol.type === 'text') {
                 newRow.cells[pending.targetColId] = cleanTitle;
             } else if (targetCol.type === 'number') {
-                const num = parseFloat(cleanTitle.replace(',', '.'));
-                if (!isNaN(num)) {
+                const num = AdvancedTable._parseStrictRelationNumber(cleanTitle);
+                if (num !== null) {
                     newRow.cells[pending.targetColId] = num;
                 }
             }
-            // Negli altri casi (date, select, checkbox, formula, ecc.) non precompilare nulla!
+
+            targetState.rows.push(newRow);
+
+            if (AdvancedTable._rowIndices && AdvancedTable._rowIndices.has(pending.targetDbId)) {
+                AdvancedTable._rowIndices.get(pending.targetDbId).set(newRowId, newRow);
+            }
+
+            // Calcolo virtuale della nuova riga creata
+            const freshVRow = AdvancedTable.buildVirtualRow(pending.targetDbId, newRow, targetState);
+            newRow.virtualCells = freshVRow.virtualCells;
+
+            AdvancedTable.setState(pending.targetDbId, targetState);
+
+            const hadAutomationSideEffects = AdvancedTable._hasActiveAutomationsForDb(pending.targetDbId);
+
+            // Se presente il modulo di automazioni, innesca la valutazione per nuova riga
+            if (typeof AdvancedAutomations !== 'undefined') {
+                await AdvancedAutomations.evaluate(pending.targetDbId, newRow.id, true);
+                await AdvancedAutomations.triggerCrossDB(pending.targetDbId);
+            }
+
+            Store.triggerAutoSave();
+            AdvancedTable.updateDependentViews(pending.targetDbId);
+
+            // Associa istantaneamente il nuovo record alla riga corrente
+            AdvancedTable.toggleRelationValue(newRowId);
+
+            // Azzera la barra di ricerca e rinfresca la lista
+            const searchInput = document.getElementById('relSelectSearch');
+            if (searchInput) {
+                searchInput.value = '';
+            }
+
+            const toastMsg = I18n.t('adv_actions.quick_create_success', { title: cleanTitle });
+            if (typeof UI !== 'undefined' && UI.showToast) {
+                UI.showToast(toastMsg, "success");
+            }
+
+            // Apre immediatamente il Quick Peek Modal sul record appena creato con il flag isNewlyCreated = true!
+            AdvancedTable.openRelationQuickPeek(pending.targetDbId, newRowId, true, hadAutomationSideEffects);
+        } finally {
+            AdvancedTable._isQuickCreating = false;
         }
-
-        targetState.rows.push(newRow);
-
-        if (AdvancedTable._rowIndices && AdvancedTable._rowIndices.has(pending.targetDbId)) {
-            AdvancedTable._rowIndices.get(pending.targetDbId).set(newRowId, newRow);
-        }
-
-        // Calcolo virtuale della nuova riga creata
-        const freshVRow = AdvancedTable.buildVirtualRow(pending.targetDbId, newRow, targetState);
-        newRow.virtualCells = freshVRow.virtualCells;
-
-        AdvancedTable.setState(pending.targetDbId, targetState);
-
-        // Se presente il modulo di automazioni, innesca la valutazione per nuova riga
-        if (typeof AdvancedAutomations !== 'undefined') {
-            await AdvancedAutomations.evaluate(pending.targetDbId, newRow.id, true);
-            await AdvancedAutomations.triggerCrossDB(pending.targetDbId);
-        }
-
-        Store.triggerAutoSave();
-        AdvancedTable.updateDependentViews(pending.targetDbId);
-
-        // Associa istantaneamente il nuovo record alla riga corrente
-        AdvancedTable.toggleRelationValue(newRowId);
-
-        // Azzera la barra di ricerca e rinfresca la lista
-        const searchInput = document.getElementById('relSelectSearch');
-        if (searchInput) {
-            searchInput.value = '';
-        }
-
-        const toastMsg = I18n.t('adv_actions.quick_create_success', { title: cleanTitle });
-        if (typeof UI !== 'undefined' && UI.showToast) {
-            UI.showToast(toastMsg, "success");
-        }
-
-        // Apre immediatamente il Quick Peek Modal sul record appena creato con il flag isNewlyCreated = true!
-        AdvancedTable.openRelationQuickPeek(pending.targetDbId, newRowId, true);
     },
 
     // =========================================================================
@@ -702,6 +760,12 @@ Object.assign(AdvancedTable, {
             if (typeof e.stopPropagation === 'function') e.stopPropagation();
         }
 
+        const hadSideEffects = !!(
+            AdvancedTable._activeRelationPeek &&
+            AdvancedTable._activeRelationPeek.targetRowId === createdRowId &&
+            AdvancedTable._activeRelationPeek.hasAutomationSideEffects
+        );
+
         const pending = AdvancedTable._pendingRelSelect;
         if (pending) {
             // 1. Rimuove il collegamento dalla selezione della riga di partenza
@@ -709,25 +773,50 @@ Object.assign(AdvancedTable, {
             AdvancedTable.updateData(pending.tableId, pending.rowId, pending.colId, pending.currentVals);
         }
 
-        // 2. Rimuove fisicamente il record dal database bersaglio
-        const targetState = AdvancedTable.getState(targetDbId);
+        // 2. Rimuove fisicamente il record dal database bersaglio (soft-delete note collegate e pulizia riferimenti orfani)
+        const realTargetDbId = AdvancedTable._resolveSourceId(targetDbId);
+        const targetState = AdvancedTable.getState(realTargetDbId);
         if (targetState && Array.isArray(targetState.rows)) {
-            targetState.rows = targetState.rows.filter(r => r.id !== createdRowId);
-            if (AdvancedTable._rowIndices && AdvancedTable._rowIndices.has(targetDbId)) {
-                AdvancedTable._rowIndices.get(targetDbId).delete(createdRowId);
+            const discardedRow = targetState.rows.find(r => r.id === createdRowId);
+            if (discardedRow && Array.isArray(targetState.columns)) {
+                const nowTime = Date.now();
+                targetState.columns.filter(c => c.type === 'record_note').forEach(c => {
+                    const noteId = discardedRow.cells && discardedRow.cells[c.id];
+                    if (noteId && typeof Store !== 'undefined') {
+                        const linkedNote = Store.getNote(noteId);
+                        if (linkedNote) {
+                            linkedNote.deletedAt = nowTime;
+                            linkedNote._isDirty = true;
+                        }
+                    }
+                });
             }
-            AdvancedTable.setState(targetDbId, targetState);
-            AdvancedTable.updateDependentViews(targetDbId);
+
+            targetState.rows = targetState.rows.filter(r => r.id !== createdRowId);
+            if (Array.isArray(targetState.selectedRows)) {
+                targetState.selectedRows = targetState.selectedRows.filter(id => id !== createdRowId);
+            }
+            if (AdvancedTable._rowIndices && AdvancedTable._rowIndices.has(realTargetDbId)) {
+                AdvancedTable._rowIndices.get(realTargetDbId).delete(createdRowId);
+            }
+            if (typeof AdvancedTable._cascadeDeleteRecordReferences === 'function') {
+                AdvancedTable._cascadeDeleteRecordReferences(realTargetDbId, new Set([createdRowId]));
+            }
+            AdvancedTable.setState(realTargetDbId, targetState);
+            AdvancedTable.updateDependentViews(realTargetDbId);
         }
 
+        AdvancedTable._activeRelationPeek = null;
         Store.triggerAutoSave();
 
         // 3. Chiude il pop-up modale
         AdvancedTable.closeRelationQuickPeek(e);
 
-        const toastMsg = I18n.t('adv_actions.quick_create_canceled_toast');
+        const toastMsg = hadSideEffects
+            ? I18n.t('adv_actions.quick_create_discard_side_effects_notice')
+            : I18n.t('adv_actions.quick_create_canceled_toast');
         if (typeof UI !== 'undefined' && UI.showToast) {
-            UI.showToast(toastMsg, "info");
+            UI.showToast(toastMsg, hadSideEffects ? "warning" : "info");
         }
     },
 
@@ -779,7 +868,7 @@ Object.assign(AdvancedTable, {
     },
 
     // QUICK PEEK MODAL: Finestra Modale Galleggiante con Layout Standardizzato
-    openRelationQuickPeek: (targetDbId, targetRowId, isNewlyCreated = false) => {
+    openRelationQuickPeek: (targetDbId, targetRowId, isNewlyCreated = false, hadAutomationSideEffects = false) => {
         // Chiude e risolve in sicurezza qualsiasi sessione peek già aperta
         if (AdvancedTable._activeRelationPeek) {
             AdvancedTable.cancelRelationQuickPeek();
@@ -799,6 +888,7 @@ Object.assign(AdvancedTable, {
             targetDbId: targetDbId,
             targetRowId: targetRowId,
             isNewlyCreated: isNewlyCreated,
+            hasAutomationSideEffects: Boolean(hadAutomationSideEffects || AdvancedTable._hasActiveAutomationsForDb(targetDbId)),
             originalCells: JSON.parse(JSON.stringify(row.cells || {})),
             originalUpdatedAt: row.updatedAt,
             isDirty: false
@@ -945,7 +1035,6 @@ Object.assign(AdvancedTable, {
         if (peek) {
             if (peek.isNewlyCreated) {
                 AdvancedTable.abortAndDiscardCreatedRecord(e, peek.targetDbId, peek.targetRowId);
-                AdvancedTable._activeRelationPeek = null;
                 return;
             }
 
@@ -964,7 +1053,10 @@ Object.assign(AdvancedTable, {
                     }
                 }
                 if (typeof UI !== 'undefined' && UI.showToast) {
-                    UI.showToast(I18n.t('adv_actions.quick_peek_cancel_toast'), "info");
+                    const msg = peek.hasAutomationSideEffects
+                        ? I18n.t('adv_actions.quick_peek_side_effects_notice')
+                        : I18n.t('adv_actions.quick_peek_cancel_toast');
+                    UI.showToast(msg, peek.hasAutomationSideEffects ? "warning" : "info");
                 }
             }
             AdvancedTable._activeRelationPeek = null;
@@ -1142,9 +1234,10 @@ Object.assign(AdvancedTable, {
 
         let html = '';
 
-        // PATTERN QUICK-CREATE: Voce speciale in cima se non esiste match esatto per il testo cercato
+        // PATTERN QUICK-CREATE: Voce speciale in cima se non esiste match esatto per il testo cercato e il campo target è compatibile (text o number valido)
         const isProtectedTarget = typeof AdvancedTable.isSystemDatabaseProtected === 'function' && AdvancedTable.isSystemDatabaseProtected(targetDbId, false);
-        if (cleanFilter && !hasExactMatch && AppState.isEditMode && !isProtectedTarget) {
+        const canQuickCreate = AdvancedTable._canQuickCreateForTargetCol(targetColDef, cleanFilter);
+        if (cleanFilter && !hasExactMatch && AppState.isEditMode && !isProtectedTarget && canQuickCreate) {
             const safeFilter = UI.escapeHTML(cleanFilter);
             const escapedFilter = cleanFilter.replace(/'/g, "\\'");
             const safeTabName = UI.escapeHTML(targetTabName);

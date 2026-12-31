@@ -1,12 +1,66 @@
 /**
  * image-editor.js
  * Sottomodulo di ImageManager.
- * Gestisce l'Editor Canvas per Ritaglio e Annotazioni (Riquadro, Freccia, Testo drag & drop, Evidenziatore, Blur/Oscura),
+ * Gestisce l'Editor Canvas per Ritaglio e Annotazioni (Riquadro, Freccia, Testo drag & drop, Evidenziatore, Oscura opaco),
  * la persistenza delle preferenze di strumento/colore/dimensione e la compressione WebP su disco/IndexedDB.
+ * FIX A27/A28: Salvataggio copy-on-write quando l'asset è condiviso o cambia formato/estensione (es. WebP, GIF/SVG/BMP),
+ * mantenendo sempre coerenti estensione e MIME; oscuramento irreversibile opaco in applyPixelateBlur.
  */
 
 Object.assign(ImageManager, {
     _annotatorPrefs: { tool: 'rect', color: '#ef4444', size: 'md' },
+
+    _isAssetShared: (imgId, activeImgEl = null) => {
+        if (!imgId) return false;
+        const editorEl = document.getElementById('noteContent');
+        if (editorEl) {
+            const matches = editorEl.querySelectorAll(`img[data-image-ref="${imgId}"]`);
+            if (matches.length > 1) return true;
+        }
+        if (typeof AppState !== 'undefined' && Array.isArray(AppState.notes)) {
+            for (const n of AppState.notes) {
+                if (!n || n.id === AppState.currentNoteId) continue;
+                if (n.content && n.content.includes(imgId)) return true;
+            }
+        }
+        if (typeof AppState !== 'undefined' && Array.isArray(AppState.templates)) {
+            for (const t of AppState.templates) {
+                if (t && t.content && t.content.includes(imgId)) return true;
+            }
+        }
+        return false;
+    },
+
+    _writeEditedImageBlob: async (imgEl, oldImgId, blob, mimeType, targetExt) => {
+        if (!blob || !imgEl || !oldImgId) return oldImgId;
+        const oldExt = oldImgId.includes('.') ? oldImgId.split('.').pop().toLowerCase() : '';
+        const needsNewFile = (targetExt && oldExt !== targetExt.toLowerCase()) || ImageManager._isAssetShared(oldImgId, imgEl);
+        const finalImgId = needsNewFile ? `img_${Store.generateId()}.${targetExt}` : oldImgId;
+
+        if (typeof Editor !== 'undefined') Editor.saveSnapshot();
+
+        if (AppState.storageMode === 'idb' && AppState.workspaceId) {
+            await Store.idbSaveAsset(AppState.workspaceId, finalImgId, blob, mimeType);
+        } else if (AppState.assetsHandle) {
+            const fileHandle = await AppState.assetsHandle.getFileHandle(finalImgId, { create: true });
+            const writable = await fileHandle.createWritable();
+            await writable.write(blob);
+            await writable.close();
+        }
+
+        if (!needsNewFile && Editor.imageCache[oldImgId]) {
+            URL.revokeObjectURL(Editor.imageCache[oldImgId]);
+        }
+        const newBlobUrl = URL.createObjectURL(blob);
+        Editor.imageCache[finalImgId] = newBlobUrl;
+        if (needsNewFile) {
+            imgEl.setAttribute('data-image-ref', finalImgId);
+        }
+        imgEl.src = newBlobUrl;
+
+        if (typeof Store !== 'undefined') Store.triggerAutoSave();
+        return finalImgId;
+    },
 
     _loadAnnotatorPrefs: () => {
         try {
@@ -563,6 +617,7 @@ Object.assign(ImageManager, {
             ctx.restore();
         };
 
+        // Oscuramento solido opaco irreversibile (A28) per dati sensibili
         const applyPixelateBlur = (ctx, x, y, w, h) => {
             const rx = Math.max(0, Math.floor(Math.min(x, x + w)));
             const ry = Math.max(0, Math.floor(Math.min(y, y + h)));
@@ -570,19 +625,9 @@ Object.assign(ImageManager, {
             const rh = Math.min(workCanvas.height - ry, Math.ceil(Math.abs(h)));
             if (rw < 4 || rh < 4) return;
 
-            const blockSize = Math.max(8, Math.round(Math.min(workCanvas.width, workCanvas.height) / 55));
-            const tinyW = Math.max(1, Math.floor(rw / blockSize));
-            const tinyH = Math.max(1, Math.floor(rh / blockSize));
-
-            const tinyCanvas = document.createElement('canvas');
-            tinyCanvas.width = tinyW;
-            tinyCanvas.height = tinyH;
-            const tCtx = tinyCanvas.getContext('2d');
-            tCtx.drawImage(workCanvas, rx, ry, rw, rh, 0, 0, tinyW, tinyH);
-
             ctx.save();
-            ctx.imageSmoothingEnabled = false;
-            ctx.drawImage(tinyCanvas, 0, 0, tinyW, tinyH, rx, ry, rw, rh);
+            ctx.fillStyle = '#111827';
+            ctx.fillRect(rx, ry, rw, rh);
             ctx.restore();
         };
 
@@ -608,7 +653,7 @@ Object.assign(ImageManager, {
                 displayCtx.restore();
             } else if (activeTool === 'blur') {
                 displayCtx.save();
-                displayCtx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+                displayCtx.fillStyle = '#111827';
                 displayCtx.strokeStyle = '#38bdf8';
                 displayCtx.lineWidth = Math.max(2, strokeW * 0.7);
                 displayCtx.setLineDash([6, 4]);
@@ -836,30 +881,17 @@ Object.assign(ImageManager, {
         modal.querySelector('#imgEditSave').onclick = () => {
             closeDropdownMenu();
             commitPendingText();
-            const isPng = imgId.toLowerCase().endsWith('.png');
-            const isJpg = imgId.toLowerCase().endsWith('.jpg') || imgId.toLowerCase().endsWith('.jpeg');
+            const lowerId = imgId.toLowerCase();
+            const isPng = lowerId.endsWith('.png');
+            const isJpg = lowerId.endsWith('.jpg') || lowerId.endsWith('.jpeg');
+            const targetExt = isPng ? 'png' : (isJpg ? 'jpg' : 'webp');
             const mimeType = isPng ? 'image/png' : (isJpg ? 'image/jpeg' : 'image/webp');
             const quality = isPng ? undefined : 0.9;
 
             workCanvas.toBlob(async (blob) => {
                 if (!blob) return;
 
-                if (AppState.storageMode === 'idb' && AppState.workspaceId) {
-                    await Store.idbSaveAsset(AppState.workspaceId, imgId, blob, mimeType);
-                } else if (AppState.assetsHandle) {
-                    const fileHandle = await AppState.assetsHandle.getFileHandle(imgId, { create: true });
-                    const writable = await fileHandle.createWritable();
-                    await writable.write(blob);
-                    await writable.close();
-                }
-
-                if (Editor.imageCache[imgId]) URL.revokeObjectURL(Editor.imageCache[imgId]);
-                const newBlobUrl = URL.createObjectURL(blob);
-                Editor.imageCache[imgId] = newBlobUrl;
-                img.src = newBlobUrl;
-
-                if (typeof Editor !== 'undefined') Editor.saveSnapshot();
-                if (typeof Store !== 'undefined') Store.triggerAutoSave();
+                await ImageManager._writeEditedImageBlob(img, imgId, blob, mimeType, targetExt);
                 if (typeof UI !== 'undefined' && UI.showToast) UI.showToast(I18n.t('image_manager.saved_toast'), "success");
 
                 cleanupListeners();
@@ -880,7 +912,6 @@ Object.assign(ImageManager, {
 
         if (!confirm(I18n.t('image_manager.compress_confirm'))) return;
 
-        if (typeof Editor !== 'undefined') Editor.saveSnapshot();
         ImageManager.hideFloatingMenu();
         ImageManager.hideResizerOverlay();
 
@@ -916,25 +947,7 @@ Object.assign(ImageManager, {
                 canvas.toBlob(async (blob) => {
                     if (!blob) return;
 
-                    // 1. CASO MEMORIA BROWSER (IndexedDB)
-                    if (AppState.storageMode === 'idb' && AppState.workspaceId) {
-                        await Store.idbSaveAsset(AppState.workspaceId, imgId, blob, 'image/webp');
-                    }
-                    // 2. CASO CARTELLA SU DISCO (File System Access API)
-                    else if (AppState.assetsHandle) {
-                        const fileHandle = await AppState.assetsHandle.getFileHandle(imgId);
-                        const writable = await fileHandle.createWritable();
-                        await writable.write(blob);
-                        await writable.close();
-                    }
-
-                    // Sostituzione dei puntatori in RAM per aggiornamento in diretta senza F5
-                    if (Editor.imageCache[imgId]) URL.revokeObjectURL(Editor.imageCache[imgId]);
-                    const newBlobUrl = URL.createObjectURL(blob);
-                    Editor.imageCache[imgId] = newBlobUrl;
-                    imgEl.src = newBlobUrl;
-
-                    if (typeof Store !== 'undefined') Store.triggerAutoSave();
+                    await ImageManager._writeEditedImageBlob(imgEl, imgId, blob, 'image/webp', 'webp');
                     if (typeof UI !== 'undefined') UI.showToast(I18n.t('image_manager.compress_success'), "success");
                     if (typeof onSuccessCallback === 'function') onSuccessCallback();
 

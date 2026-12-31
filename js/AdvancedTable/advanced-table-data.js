@@ -1,32 +1,10 @@
 /**
  * AdvancedTableData.js
  * Isolamento delle operazioni CRUD (Create, Read, Update, Delete) per i Database.
- * FIX SEARCH CONTENT: Il filtro text/contains ora cerca anche all'interno del corpo (content) 
- * delle note dedicate (record_note) e non solo nel titolo.
- * Integrazione colonna 'note_link' (Collegamento a Nota).
- * FIX CHECKBOX EXACT MATCH: Supporto a match esatti booleani (= Sì / = No / = true / = false)
- * evitando fallimenti causati da parole chiave descrittive composite.
- * PERF & DOM SHIELD: Uscita immediata (early-exit) in updateData se il valore non è cambiato,
- * prevenendo la distruzione accidentale del DOM e consentendo il click singolo sui campi interattivi.
- * PERF & DOM SHIELD UPDATE DATE RANGE: Estesa l'uscita immediata (early-exit) a updateDateRange per
- * campi data con intervallo (hasEndDate), prevenendo ricalcoli, autosave e re-render inutili al semplice blur.
- * MOTORE FILTRI POLIMORFO: Gli operatori (=, !=, <, >, <=, >=) operano in modo intelligente su tutti i tipi.
- * LIVE REFRESH DA DISCO: forceRecalculate ricarica i dati freschi dal file system (evitando sovrascritture concorrenti).
- * FEAT CLEAR SELECTION: Aggiunta funzione clearSelectedRows per azzerare tutte le righe selezionate.
- * FEAT SELECT ALL VISIBLE: Aggiunta funzione selectAllVisibleRows per selezionare tutti i record visibili nella schermata.
- * FEAT INTERVAL ALGEBRA: Supporto completo e unificato per filtri su intervalli temporali e range con delimitatore ➔.
- * FEAT PAGINAZIONE: Opzioni scala bilanciata [10, 25, 50, 100, 200], default a 25 e clamp massimo a 200.
- * FEAT SYS_PROPERTIES PROPAGATION: Invocazione automatica di triggerFromPropertyChange quando viene mutato SYS_PROPERTIES_DB.
- * FEAT CASCADE CLEANUP RELAZIONI: Eliminazione chirurgica dei puntatori orfani (Dangling Foreign Keys)
- * in tutti i database collegati quando un record viene cancellato (deleteRecord o deleteSelectedRows).
- * FIX SOFT-DELETE RECORD NOTE (UNDO-SAFE): deleteRecord e deleteSelectedRows eseguono Soft-Delete (deletedAt)
- * sulle note collegate invece di Hard-Delete immediato, consentendo all'Undo (Ctrl+Z) di ripristinare la pagina senza orfani.
- * FIX ATOMIC VIRTUALCELLS SYNC: updateData assegna esplicitamente row.virtualCells dal valore restituito da buildVirtualRow.
  * REFACTOR TYPE GUARDS: Sfrutta AppState.getRelationalDatabaseIds() per la pulizia delle relazioni orfane.
  * FEAT DUPLICATE RECORD UX: Clonazione fedele al 100% (senza suffissi arbitrari 'Copia') con transizione
  * immediata del Drawer sulla nuova riga duplicata e visualizzazione del banner informativo.
  * PERF INVERTED INDEX O(1): Mantenimento atomico di AdvancedTable._rowIndices e getRow() nei metodi CRUD.
- * FIX RIGHE ORFANE ADDCOLUMN: Rimozione del refuso di assegnazione non dichiarata (newRowCellsEmpty).
  * FEAT CENTRALIZED SHADOW DB SHIELD: Metodo isSystemDatabaseProtected per bloccare l'inserimento,
  * la duplicazione e l'eliminazione di righe su SYS_PROPERTIES_DB da qualsiasi vista con alert esplicito.
  * FEAT PEEK TRACKING: Aggiornamento tracciamento stato dirty in AdvancedTable._activeRelationPeek con refresh reattivo del footer.
@@ -38,6 +16,7 @@
  * REFACTOR I18N: Tutte le stringhe utente, alert, menu paginazione e tipi di dato sono tradotte con I18n.
  * FIX PAGINATION ANCHOR: changePage compensa lo scroll verticale su #editorScrollContent per mantenere
  * fermo il footer di paginazione senza alterare l'altezza del widget con minHeight artificiali.
+ * FIX UNIQUE COLUMN NAMES: addColumn disambigua automaticamente i nomi duplicati con suffisso numerico progressivo.
  */
 
 Object.assign(AdvancedTable, {
@@ -855,7 +834,15 @@ Object.assign(AdvancedTable, {
             'note_link': I18n.t('adv_col_menu.type_note_link'),
             'button': I18n.t('adv_col_menu.type_button')
         };
-        const colName = typeNames[type] || I18n.t('adv_data.default_new_column');
+        let colName = typeNames[type] || I18n.t('adv_data.default_new_column');
+        const existingNames = new Set((state.columns || []).map(c => String(c.name || '').trim().toLowerCase()));
+        if (existingNames.has(colName.trim().toLowerCase())) {
+            let suffix = 2;
+            while (existingNames.has(`${colName} ${suffix}`.trim().toLowerCase())) {
+                suffix++;
+            }
+            colName = `${colName} ${suffix}`;
+        }
 
         const newCol = { id: newColId, name: colName, type: type, width: 150 };
         
