@@ -5,8 +5,10 @@
  * Aggiornamento Real-time del contenuto/titolo e Cancellazione sicura nel Cestino.
  * Sincronizzazione atomica del titolo nell'header superiore su due righe (Workspace + Nota attiva).
  * Quando selectNote viene chiamata per la nota già aperta (es. tasto Apri su citazione
- * o link interno in-page), non distrugge il DOM ma esegue direttamente lo scroll verso l'elemento target
- * garantendo la dis-espansione degli antenati collassati.
+ * o link interno in-page, oppure selezione dalla scheda Segnalibri o click su risultato ricerca), non distrugge il DOM ma esegue direttamente lo scroll verso l'elemento target
+ * garantendo la dis-espansione degli antenati collassati; all'apertura di un'altra nota verso refId o anchorText posiziona invece la vista istantaneamente senza scroll animato dalla cima.
+ * Centramento affidabile della prima occorrenza di ricerca all'apertura nota (anche dopo reflow UI e caricamento asincrono immagini), reset scroll in caso di match sul solo titolo, guardia post-await su cambi nota rapidi e tutela di _lastScroll durante isSwitchingNote.
+ * Supporto a _pendingGoToBookmarkNoteId per aprire una nota posizionandola subito sul segnalibro dal menu contestuale della sidebar.
  * Controllo mirato tramite regex all'apertura nota (ZWS duplicati o intrappolati tra lettere)
  * per avviare la bonifica dei cuscinetti solo in presenza di reali anomalie.
  * Calcolo esatto delle sotto-note e dei soli database primari reali (escluse viste/pivot e citazioni) su eliminazione ramo.
@@ -15,11 +17,67 @@
  * Memorizzazione e innesco dell'evidenziazione temporanea sulla riga quando si torna indietro da una record note.
  * Normalizzazione degli spazi multipli nel titolo differita su blur per evitare salti del cursore durante la digitazione.
  * Parametrizzazione di UI.deleteNote(noteId) per supportare l'eliminazione diretta dalla sidebar senza cambiare la nota aperta.
+ * Transizione storico multi-nota LRU tramite Editor.switchNoteHistory in addNote/selectNote e invalidazione su aggiornamento esterno da disco.
+ * FIX SEARCH CLEAR BUTTON: addNote() nasconde #searchControls anziché #searchClearBtn per non far sparire permanentemente il tasto X.
+ * FIX SEARCH SCOPE PILL SYNC: Aggiornamento delle pillole di ambito ricerca (renderPills) in selectNote() al cambio nota.
+ * Aggiornamento colori inline dell'icona nodo in updateCurrentNote() tramite variabili --shell-*, mantenendo opacità piena sulle icone con colore caratteristico, ed escape HTML di note.title.
+ * FIX SCROLL RESTORE ASYNC IMAGES & HISTORY PRIORITY: Riallineamento di _lastScroll su requestAnimationFrame e su evento load delle immagini, con priorità al ripristino della posizione salvata durante la navigazione sullo storico anche in presenza di una ricerca o filtro segnalibri attivo.
+ * FIX RECORD NOTE RESTORE (#8): deleteNote memorizza note.linkedColId prima di svuotare row.cells[c.id] per consentire il ricollegamento automatico al ripristino dal Cestino.
+ * FIX FALSE POSITIVE BOOKMARK CHECK: updateCurrentNote() usa Editor.hasBookmarkInHTML() al posto di includes('adv-bookmark-marker') per evitare false icone arancioni sul testo puro.
  */
 
 Object.assign(UI, {
     updateCurrentNoteTimer: null,
     _lastHighlightedWidget: null,
+    _pendingGoToBookmarkNoteId: null,
+
+    _findFirstSpecialSearchTarget: (note) => {
+        if (!note || !AppState.searchFilter || typeof UI._extractSearchPreviewLines !== 'function') return null;
+        const rawTerms = typeof AppState.parseSearchTerms === 'function'
+            ? AppState.parseSearchTerms(AppState.searchFilter.toLowerCase())
+            : [AppState.searchFilter.toLowerCase()];
+        const lowerTerms = rawTerms.map(t => t.toLowerCase()).filter(Boolean);
+        if (lowerTerms.length === 0) return null;
+
+        const lines = UI._extractSearchPreviewLines(note);
+        const isMulti = lowerTerms.length > 1;
+        const scope = isMulti ? (AppState.multiSearchScope || 'paragraph') : 'note';
+        const firstSpecial = lines.find(l => {
+            if (!l || !l.kind || l.kind === 'text' || l.kind === 'table') return false;
+            const low = l.text.toLowerCase();
+            return (isMulti && scope === 'paragraph')
+                ? lowerTerms.every(t => low.includes(t))
+                : lowerTerms.some(t => low.includes(t));
+        });
+        if (!firstSpecial) return null;
+        return {
+            noteId: note.id,
+            kind: firstSpecial.kind,
+            targetIndex: firstSpecial.targetIndex,
+            targetId: firstSpecial.targetId
+        };
+    },
+
+    _scrollToNoteBookmark: (contentEl, animateIcon = true) => {
+        if (!contentEl) return;
+        const bookmark = Array.from(contentEl.querySelectorAll('.adv-bookmark-marker'))
+            .find(b => !b.closest('.block-citation')) || contentEl.querySelector('.adv-bookmark-marker');
+        if (!bookmark) return;
+
+        bookmark.scrollIntoView({ behavior: 'instant', block: 'center' });
+        if (!animateIcon) return;
+
+        const icon = bookmark.querySelector('.bookmark-icon');
+        if (icon) {
+            icon.style.transition = 'transform 0.6s, color 0.6s';
+            icon.style.transform = 'scale(1.8)';
+            icon.style.color = 'var(--danger-color)';
+            setTimeout(() => {
+                icon.style.transform = 'none';
+                icon.style.color = '';
+            }, 800);
+        }
+    },
 
     // Sanitizzazione preventiva del titolo: max 255 caratteri, rimozione tag HTML e caratteri invisibili
     sanitizeNoteTitle: (rawTitle, trimConsecutiveSpaces = true) => {
@@ -35,6 +93,7 @@ Object.assign(UI, {
     },
 
     addNote: (parentId = null) => {
+        const wasSwitchingNote = AppState.isSwitchingNote;
         AppState.isSwitchingNote = true;
 
         if (AppState.currentNoteId) {
@@ -43,19 +102,12 @@ Object.assign(UI, {
             const currentNote = Store.getNote(AppState.currentNoteId);
             
             if (currentNote) {
-                if (scrollArea) currentNote._lastScroll = scrollArea.scrollTop;
+                if (scrollArea && !wasSwitchingNote) currentNote._lastScroll = scrollArea.scrollTop;
                 
-                const editorEl = document.getElementById('noteContent');
-                if (editorEl && typeof Editor !== 'undefined' && AppState.isEditMode) {
-                    const cleanHtml = Editor.minifyHTMLForStorage(editorEl.innerHTML);
-                    if (cleanHtml && cleanHtml !== currentNote.content) {
-                        currentNote.content = cleanHtml;
-                        currentNote._isDirty = true;
-                        currentNote.updatedAt = new Date().toISOString();
-                    }
+                if (typeof Editor !== 'undefined' && AppState.isEditMode && typeof Editor.syncCurrentNoteFromDOM === 'function') {
+                    Editor.syncCurrentNoteFromDOM();
                 }
             }
-            if (typeof Editor !== 'undefined') Editor.clearHistory();
             if (typeof Store !== 'undefined' && currentNote && (currentNote._isDirty || Store.isDirty)) {
                 Store.triggerAutoSave(false);
             }
@@ -64,9 +116,11 @@ Object.assign(UI, {
         if (AppState.searchFilter) {
             AppState.searchFilter = "";
             const searchInput = document.getElementById('searchInput');
-            const searchClear = document.getElementById('searchClearBtn');
+            const searchControls = document.getElementById('searchControls');
             if (searchInput) searchInput.value = "";
-            if (searchClear) searchClear.classList.add('hidden');
+            if (searchControls && (!AppState.activePropertyFilters || AppState.activePropertyFilters.length === 0)) {
+                searchControls.classList.add('hidden');
+            }
         }
 
         const sb = document.getElementById('sidebar');
@@ -127,42 +181,32 @@ Object.assign(UI, {
             AppState.isSwitchingNote = false;
             UI.closeDrawer();
             if (typeof UI.Menu !== 'undefined') UI.Menu.closeAll(true);
+            if (isHistoryNavigation && typeof UI.updateNavHistoryUI === 'function') {
+                UI.updateNavHistoryUI();
+            }
 
             // Sincronizza lo stato in RAM prima di spostare la vista (solo se non è una bozza vergine)
-            if (AppState.isEditMode && typeof Editor !== 'undefined') {
+            if (AppState.isEditMode && typeof Editor !== 'undefined' && typeof Editor.syncCurrentNoteFromDOM === 'function') {
                 const curNote = Store.getNote(id);
-                const editorEl = document.getElementById('noteContent');
-                if (curNote && editorEl && !curNote._isDraft) {
-                    const cleanHtml = Editor.minifyHTMLForStorage(editorEl.innerHTML);
-                    if (cleanHtml && cleanHtml !== curNote.content) {
-                        curNote.content = cleanHtml;
-                        curNote._isDirty = true;
-                    }
+                if (curNote && !curNote._isDraft) {
+                    Editor.syncCurrentNoteFromDOM({ noteId: id, updateTimestamp: false });
                 }
             }
 
             if (refId) {
                 const targetEl = document.getElementById(refId) || document.querySelector(`[id^="${refId}_cited_"]`);
-                if (targetEl) {
-                    // Dis-espande eventuali contenitori collassati per rendere visibile l'elemento
-                    let curr = targetEl.parentElement;
-                    while (curr && curr.id !== 'noteContent') {
-                        if (curr.classList && curr.classList.contains('collapsed')) {
-                            curr.classList.remove('collapsed');
-                        }
-                        curr = curr.parentElement;
-                    }
-
-                    targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                    targetEl.style.transition = 'box-shadow 0.6s ease';
-                    targetEl.style.boxShadow = '0 0 0 4px var(--marked-border), 0 0 30px var(--marked-border)';
-                    setTimeout(() => {
-                        targetEl.style.boxShadow = '';
-                        setTimeout(() => targetEl.style.transition = '', 600);
-                    }, 800);
+                if (targetEl && typeof UI.focusAndPulseElement === 'function') {
+                    UI.focusAndPulseElement(targetEl);
                 }
                 return;
             } else if (anchorText) {
+                if (UI._navHistoryIndex >= 0 && UI._navHistoryIndex < UI._navHistory.length) {
+                    const curEntry = UI._navHistory[UI._navHistoryIndex];
+                    if (typeof UI._getNavHistoryId === 'function' && UI._getNavHistoryId(curEntry) === id) {
+                        if (typeof curEntry === 'object' && curEntry !== null) curEntry.chapter = anchorText;
+                        else UI._navHistory[UI._navHistoryIndex] = { id, chapter: anchorText };
+                    }
+                }
                 if (typeof UI.scrollToHeader !== 'undefined') {
                     UI.scrollToHeader(anchorText);
                 }
@@ -171,23 +215,50 @@ Object.assign(UI, {
                 const scrollArea = document.querySelector('.editor-scroll-content');
                 if (scrollArea) scrollArea.scrollTop = 0;
                 return;
+            } else if ((AppState.showBookmarksInTree && !isHistoryNavigation) || UI._pendingGoToBookmarkNoteId === id) {
+                UI._pendingGoToBookmarkNoteId = null;
+                UI._scrollToNoteBookmark(document.getElementById('noteContent'), true);
+                return;
+            } else if (AppState.searchFilter && AppState.searchFilter.length > 0 && !isHistoryNavigation) {
+                if (AppState._totalHighlights > 0 && typeof AppState._focusHighlight === 'function') {
+                    const idx = (AppState._currentHighlightIndex >= 0 && AppState._currentHighlightIndex < AppState._totalHighlights)
+                        ? AppState._currentHighlightIndex
+                        : 0;
+                    AppState._currentHighlightIndex = idx;
+                    AppState._focusHighlight(idx, true);
+                } else {
+                    if (!(UI._pendingSearchTarget && UI._pendingSearchTarget.noteId === id)) {
+                        UI._pendingSearchTarget = UI._findFirstSpecialSearchTarget(Store.getNote(id));
+                    }
+                    if (UI._pendingSearchTarget && UI._pendingSearchTarget.noteId === id && typeof UI._focusPendingSearchTarget === 'function') {
+                        UI._focusPendingSearchTarget();
+                    }
+                }
+                return;
             }
             return;
         }
 
+        if (!isHistoryNavigation && typeof UI._captureCurrentHistoryChapter === 'function') {
+            UI._captureCurrentHistoryChapter();
+        }
+
+        const wasSwitchingNote = AppState.isSwitchingNote;
         AppState.isSwitchingNote = true;
         
         // Pulizia immediata di qualsiasi evidenziazione drag residua sul pannello laterale
         const tc = document.getElementById('treeContainer');
         if (tc) tc.classList.remove('drag-over-root');
 
-        if (AppState.currentNoteId && AppState.currentNoteId !== id) {
+        const prevNoteId = AppState.currentNoteId;
+
+        if (prevNoteId && prevNoteId !== id) {
             clearTimeout(UI.updateCurrentNoteTimer);
             const scrollArea = document.querySelector('.editor-scroll-content');
-            const currentNote = Store.getNote(AppState.currentNoteId);
+            const currentNote = Store.getNote(prevNoteId);
             
             if (currentNote) {
-                if (scrollArea) currentNote._lastScroll = scrollArea.scrollTop;
+                if (scrollArea && !wasSwitchingNote) currentNote._lastScroll = scrollArea.scrollTop;
 
                 // TRACCIAMENTO RITORNO RECORD NOTE: se lasciamo una record-note, salviamo il riferimento
                 if (currentNote.isRecordNote && currentNote.linkedTableId && currentNote.linkedRowId) {
@@ -200,21 +271,14 @@ Object.assign(UI, {
                 }
                 
                 // Salva il contenuto della nota precedente SOLO se siamo in modalità modifica e vi è stata reale mutazione
-                const editorEl = document.getElementById('noteContent');
-                if (editorEl && typeof Editor !== 'undefined' && AppState.isEditMode) {
-                    const cleanHtml = Editor.minifyHTMLForStorage(editorEl.innerHTML);
-                    if (cleanHtml && cleanHtml !== currentNote.content) {
-                        currentNote.content = cleanHtml;
-                        currentNote._isDirty = true;
-                        currentNote.updatedAt = new Date().toISOString();
-                    }
+                if (typeof Editor !== 'undefined' && AppState.isEditMode && typeof Editor.syncCurrentNoteFromDOM === 'function') {
+                    Editor.syncCurrentNoteFromDOM();
                 }
             } else {
                 UI._lastLeavingRecord = null;
             }
             
             // Salvataggio della nota precedente SOLO SE vi sono modifiche reali in sospeso
-            if (typeof Editor !== 'undefined') Editor.clearHistory();
             if (typeof Store !== 'undefined' && currentNote && (currentNote._isDirty || Store.isDirty)) {
                 Store.triggerAutoSave(false);
             }
@@ -239,7 +303,11 @@ Object.assign(UI, {
         if (contextBtn) contextBtn.style.display = 'none';
 
         if (typeof Editor !== 'undefined') {
-            Editor.clearHistory();
+            if (typeof Editor.switchNoteHistory === 'function') {
+                Editor.switchNoteHistory(prevNoteId, id);
+            } else {
+                Editor.clearHistory();
+            }
         }
 
         let note = Store.getNote(id);
@@ -258,8 +326,11 @@ Object.assign(UI, {
                 UI._navHistory = UI._navHistory.slice(0, UI._navHistoryIndex + 1);
             }
             // Evita duplicati consecutivi della stessa nota
-            if (UI._navHistory.length === 0 || UI._navHistory[UI._navHistory.length - 1] !== id) {
-                UI._navHistory.push(id);
+            const lastId = UI._navHistory.length > 0 && typeof UI._getNavHistoryId === 'function'
+                ? UI._getNavHistoryId(UI._navHistory[UI._navHistory.length - 1])
+                : (UI._navHistory.length > 0 ? UI._navHistory[UI._navHistory.length - 1] : undefined);
+            if (UI._navHistory.length === 0 || lastId !== id) {
+                UI._navHistory.push({ id, chapter: anchorText || null });
                 // Limite massimo di sicurezza per la cronologia in memoria
                 if (UI._navHistory.length > 80) UI._navHistory.shift();
                 UI._navHistoryIndex = UI._navHistory.length - 1;
@@ -275,7 +346,11 @@ Object.assign(UI, {
         // 1. VERIFICA JIT DELLA NOTA SU DISCO O INDEXEDDB
         if ((AppState.workspaceHandle !== null || AppState.storageMode === 'idb') && !note._isDraft) {
             const syncRes = await Store.syncNoteFromDisk(id);
+            if (AppState.currentNoteId !== id) return;
             if (syncRes.status === 'deleted') {
+                if (typeof Editor !== 'undefined' && typeof Editor.invalidateNoteHistory === 'function') {
+                    Editor.invalidateNoteHistory(id);
+                }
                 const idx = AppState.notes.findIndex(n => n.id === id);
                 if (idx > -1) AppState.notes.splice(idx, 1);
                 if (typeof AdvancedTable !== 'undefined' && AdvancedTable.deleteSystemPropertiesRow) {
@@ -292,6 +367,11 @@ Object.assign(UI, {
                 return;
             } else if (syncRes.status === 'success' && syncRes.note) {
                 if (!note._isDirty) {
+                    if (syncRes.note.revId && note.revId && syncRes.note.revId !== note.revId) {
+                        if (typeof Editor !== 'undefined' && typeof Editor.invalidateNoteHistory === 'function') {
+                            Editor.invalidateNoteHistory(id);
+                        }
+                    }
                     const currentExpanded = note.expanded;
                     const currentTocCollapsed = note._tocCollapsed;
                     const currentLastScroll = note._lastScroll;
@@ -307,6 +387,7 @@ Object.assign(UI, {
             // 2. JIT COMPONENT RECONCILIATION
             if (typeof Store.syncWidgetsForNote === 'function' && note.content && note.content.includes('adv_')) {
                 await Store.syncWidgetsForNote(note.content);
+                if (AppState.currentNoteId !== id) return;
             }
         }
 
@@ -351,6 +432,9 @@ Object.assign(UI, {
         note._oldContent = note.content;
 
         if (typeof UI.renderTree !== 'undefined') UI.renderTree();
+        if (typeof SidebarManager !== 'undefined' && SidebarManager.SearchAutocomplete && typeof SidebarManager.SearchAutocomplete.renderPills === 'function') {
+            SidebarManager.SearchAutocomplete.renderPills();
+        }
         UI.showEditor(true);
 
         const titleInput = document.getElementById('noteTitle');
@@ -457,6 +541,21 @@ Object.assign(UI, {
         if (contentEl) {
             contentEl.innerHTML = note.content || "<p><br></p>";
 
+            // AUTO-GUARIGIONE UNIFICATA RESIDUI TRANSITORI (highlight ricerca e box-shadow navigazione salvati da chiusure improvvise)
+            const hasStaleSearch = note.content && note.content.includes('search-highlight');
+            const hasStaleShadow = note.content && note.content.includes('--marked-border');
+            if ((hasStaleSearch || hasStaleShadow) && typeof Editor !== 'undefined' && typeof Editor.stripTransientArtifacts === 'function') {
+                const cleaned = Editor.stripTransientArtifacts(contentEl, {
+                    removeSearchHighlights: hasStaleSearch,
+                    removeMarkedShadows: hasStaleShadow
+                });
+                if (cleaned) {
+                    note.content = Editor.minifyHTMLForStorage(contentEl.innerHTML);
+                    note._isDirty = true;
+                    if (typeof Store !== 'undefined') Store.triggerAutoSave();
+                }
+            }
+
             // AUTO-GUARIGIONE SELETTIVA DEI CUSCINETTI ALL'APERTURA DELLA NOTA
             const rawMarkup = contentEl.innerHTML;
             if (rawMarkup && rawMarkup.includes('\u200B')) {
@@ -502,35 +601,57 @@ Object.assign(UI, {
         if (typeof UI.highlightTreeNode !== 'undefined') UI.highlightTreeNode(id);
 
         if (refId) {
-            setTimeout(() => {
+            const scrollInstantToRef = () => {
+                if (AppState.currentNoteId !== id) return;
                 const targetEl = document.getElementById(refId) || document.querySelector(`[id^="${refId}_cited_"]`);
-                if (targetEl) {
-                    let curr = targetEl.parentElement;
-                    while (curr && curr.id !== 'noteContent') {
-                        if (curr.classList && curr.classList.contains('collapsed')) {
-                            curr.classList.remove('collapsed');
-                        }
-                        curr = curr.parentElement;
-                    }
-
-                    targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                    targetEl.style.transition = 'box-shadow 0.6s ease';
-                    targetEl.style.boxShadow = '0 0 0 4px var(--marked-border), 0 0 30px var(--marked-border)';
-                    setTimeout(() => {
-                        targetEl.style.boxShadow = '';
-                        setTimeout(() => targetEl.style.transition = '', 600);
-                    }, 800);
+                if (targetEl && typeof UI.focusAndPulseElement === 'function') {
+                    UI.focusAndPulseElement(targetEl, { behavior: 'instant' });
                 }
+            };
+            scrollInstantToRef();
+            setTimeout(() => {
+                scrollInstantToRef();
                 setTimeout(() => { AppState.isSwitchingNote = false; UI.updateTOCScrollSpy(); }, 150);
             }, 150);
         } else if (anchorText) {
+            if (typeof UI.scrollToHeader !== 'undefined') UI.scrollToHeader(anchorText, 'instant');
             setTimeout(() => {
-                if (typeof UI.scrollToHeader !== 'undefined') UI.scrollToHeader(anchorText);
+                if (AppState.currentNoteId === id && typeof UI.scrollToHeader !== 'undefined') {
+                    UI.scrollToHeader(anchorText, 'instant');
+                }
                 setTimeout(() => { AppState.isSwitchingNote = false; UI.updateTOCScrollSpy(); }, 100);
             }, 150);
-        } else if (AppState.searchFilter && AppState.searchFilter.length > 0) {
+        } else if (UI._pendingGoToBookmarkNoteId === id) {
+            UI._pendingGoToBookmarkNoteId = null;
+            UI._scrollToNoteBookmark(contentEl, true);
+            setTimeout(() => {
+                if (AppState.currentNoteId === id) {
+                    UI._scrollToNoteBookmark(contentEl, false);
+                }
+                AppState.isSwitchingNote = false;
+                UI.updateTOCScrollSpy();
+            }, 80);
+        } else if (AppState.searchFilter && AppState.searchFilter.length > 0 && !isHistoryNavigation) {
+            const searchOpenedAt = Date.now();
+            const hasUserScrolledSinceOpen = () => typeof EventsGlobal !== 'undefined' && EventsGlobal._lastUserScrollInput > searchOpenedAt;
+
             AppState._totalHighlights = contentEl.querySelectorAll('mark.search-highlight').length;
+            AppState._highlightSyncBetween = false;
             const searchCounter = document.getElementById('searchCounter');
+            let targetMark = null;
+            let specialTargetEl = null;
+
+            const attachMediaRecenter = (recenterFn) => {
+                if (!contentEl) return;
+                contentEl.querySelectorAll('img').forEach(img => {
+                    if (!img.complete || !img.getAttribute('src')) {
+                        img.addEventListener('load', () => {
+                            if (AppState.currentNoteId !== id || hasUserScrolledSinceOpen()) return;
+                            recenterFn();
+                        }, { once: true });
+                    }
+                });
+            };
             
             if (searchCounter) {
                 if (AppState._totalHighlights > 0) {
@@ -540,51 +661,92 @@ Object.assign(UI, {
                     searchCounter.innerText = `${AppState._currentHighlightIndex + 1}/${AppState._totalHighlights}`;
                     
                     const marks = contentEl.querySelectorAll('mark.search-highlight');
-                    const targetMark = marks[AppState._currentHighlightIndex];
-                    if (targetMark) {
+                    targetMark = marks[AppState._currentHighlightIndex];
+                    if (targetMark && !(UI._pendingSearchTarget && UI._pendingSearchTarget.noteId === id)) {
                         targetMark.classList.add('active-highlight');
-                        targetMark.style.backgroundColor = 'var(--marked-border)';
+                        targetMark.style.backgroundColor = '';
                         
                         let curr = targetMark;
                         while (curr && curr.id !== 'noteContent') {
                             if (curr.classList && curr.classList.contains('collapsed')) curr.classList.remove('collapsed');
                             curr = curr.parentNode;
                         }
-                        setTimeout(() => targetMark.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50);
+
+                        const ensureMarkCentered = () => {
+                            if (AppState.currentNoteId !== id || !document.body.contains(targetMark)) return;
+                            if (hasUserScrolledSinceOpen()) return;
+                            AppState.beginAutoScrollHighlight();
+                            targetMark.scrollIntoView({ behavior: 'auto', block: 'center' });
+                        };
+
+                        ensureMarkCentered();
+                        setTimeout(ensureMarkCentered, 60);
+                        setTimeout(ensureMarkCentered, 200);
+                        attachMediaRecenter(ensureMarkCentered);
                     }
                 } else {
                     searchCounter.innerText = "0/0";
-                }
-            }
-            setTimeout(() => { AppState.isSwitchingNote = false; UI.updateTOCScrollSpy(); }, 300);
-        } else if (AppState.showBookmarksInTree) {
-            setTimeout(() => {
-                const bookmark = contentEl.querySelector('.adv-bookmark-marker');
-                if (bookmark) {
-                    bookmark.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                    const icon = bookmark.querySelector('.bookmark-icon');
-                    if (icon) {
-                        icon.style.transition = 'transform 0.6s, color 0.6s';
-                        icon.style.transform = 'scale(1.8)';
-                        icon.style.color = 'var(--danger-color)';
-                        setTimeout(() => { 
-                           icon.style.transform = 'none'; 
-                           icon.style.color = ''; 
-                        }, 800);
+
+                    // Fallback automatico: se non ci sono <mark> visibili nel testo (es. match in codice, diario, link, immagine, bookmark, inline-note),
+                    // individua il primo blocco speciale corrispondente e lo porta subito al centro dello schermo
+                    if (!(UI._pendingSearchTarget && UI._pendingSearchTarget.noteId === id)) {
+                        UI._pendingSearchTarget = UI._findFirstSpecialSearchTarget(note);
+                    }
+                    if (!(UI._pendingSearchTarget && UI._pendingSearchTarget.noteId === id)) {
+                        const scrollArea = document.querySelector('.editor-scroll-content');
+                        if (scrollArea) scrollArea.scrollTop = 0;
                     }
                 }
-                setTimeout(() => { AppState.isSwitchingNote = false; UI.updateTOCScrollSpy(); }, 100);
-            }, 150);
-        } else {
+            }
+            if (UI._pendingSearchTarget && UI._pendingSearchTarget.noteId === id && typeof UI._focusPendingSearchTarget === 'function') {
+                setTimeout(() => {
+                    if (AppState.currentNoteId !== id) return;
+                    specialTargetEl = UI._focusPendingSearchTarget();
+                    attachMediaRecenter(() => {
+                        if (specialTargetEl && document.body.contains(specialTargetEl)) {
+                            specialTargetEl.scrollIntoView({ behavior: 'auto', block: 'center' });
+                        }
+                    });
+                }, 80);
+            }
+            setTimeout(() => { AppState.isSwitchingNote = false; UI.updateTOCScrollSpy(); }, 300);
+        } else if (AppState.showBookmarksInTree && !isHistoryNavigation) {
+            UI._scrollToNoteBookmark(contentEl, true);
             setTimeout(() => {
+                if (AppState.currentNoteId === id) {
+                    UI._scrollToNoteBookmark(contentEl, false);
+                }
+                AppState.isSwitchingNote = false;
+                UI.updateTOCScrollSpy();
+            }, 80);
+        } else {
+            if (AppState.searchFilter && AppState.searchFilter.length > 0) {
+                AppState._totalHighlights = contentEl ? contentEl.querySelectorAll('mark.search-highlight').length : 0;
+                AppState._highlightSyncBetween = false;
+                const searchCounter = document.getElementById('searchCounter');
+                if (searchCounter) {
+                    searchCounter.innerText = AppState._totalHighlights > 0 ? `1/${AppState._totalHighlights}` : '0/0';
+                }
+            }
+            const openStartedAt = Date.now();
+            const hasUserScrolledSinceOpen = () => typeof EventsGlobal !== 'undefined' && EventsGlobal._lastUserScrollInput > openStartedAt;
+            const restoreLastScroll = () => {
+                if (AppState.currentNoteId !== id) return;
                 const scrollArea = document.querySelector('.editor-scroll-content');
                 if (scrollArea) {
-                    if (!scrollToTop && note._lastScroll !== undefined) 
-                        scrollArea.scrollTop = note._lastScroll;
-                    else 
-                        scrollArea.scrollTop = 0;
+                    scrollArea.scrollTop = (!scrollToTop && note._lastScroll !== undefined) ? note._lastScroll : 0;
                 }
-                setTimeout(() => { AppState.isSwitchingNote = false; UI.updateTOCScrollSpy(); }, 100);
+            };
+            restoreLastScroll();
+            setTimeout(() => {
+                if (!hasUserScrolledSinceOpen()) restoreLastScroll();
+                setTimeout(() => {
+                    AppState.isSwitchingNote = false;
+                    UI.updateTOCScrollSpy();
+                    if (AppState.searchFilter && AppState._totalHighlights > 0 && typeof AppState.syncHighlightToPosition === 'function') {
+                        AppState.syncHighlightToPosition(false);
+                    }
+                }, 100);
             }, 150);
         }
 
@@ -636,9 +798,12 @@ Object.assign(UI, {
 
         const treeTitleContainer = document.querySelector(`.node-wrapper[data-id="${AppState.currentNoteId}"] > .node-content .node-title`);
         if (treeTitleContainer) {
-            let customIcon = Icons.file;
+            const isNoteEmpty = typeof UI.isNoteContentEmpty === 'function' ? UI.isNoteContentEmpty(note.content) : false;
+            let customIcon = isNoteEmpty ? Icons.folder : Icons.file;
             let iconColorStyle = "";
-            const hasBookmark = note.content && note.content.includes('adv-bookmark-marker');
+            const hasBookmark = (typeof Editor !== 'undefined' && typeof Editor.hasBookmarkInHTML === 'function')
+                ? Editor.hasBookmarkInHTML(note.content)
+                : !!(note.content && /<span\b[^>]*\bclass=["'](?:[^"']*\s)?adv-bookmark-marker(?:\s[^"']*)?["']/i.test(note.content));
 
             // Verifica se la nota appartiene al ramo di un record di database (diretto o tramite antenati)
             const isDbDescendant = Boolean(note.isRecordNote || (() => {
@@ -652,20 +817,21 @@ Object.assign(UI, {
 
             if (isDbDescendant) {
                 customIcon = note.isMarked ? Icons.starFilled : Icons.recordPage;
-                iconColorStyle = 'color:var(--record-color);';
+                iconColorStyle = 'color:var(--shell-record-color, var(--record-color));';
             } else {
                 if (note.isMarked && hasBookmark) {
                     customIcon = Icons.starFilled;
-                    iconColorStyle = 'color:var(--tx-c4);'; 
+                    iconColorStyle = 'color:var(--shell-bookmark-color, var(--tx-c3));'; 
                 } else if (note.isMarked) {
                     customIcon = Icons.starFilled;
-                    iconColorStyle = 'color:var(--marked-border);'; 
+                    iconColorStyle = 'color:var(--shell-marked-color, var(--marked-border));'; 
                 } else if (hasBookmark) {
-                    iconColorStyle = 'color:var(--tx-c4);'; 
+                    iconColorStyle = 'color:var(--shell-bookmark-color, var(--tx-c3));'; 
                 }
             }
 
-            treeTitleContainer.innerHTML = `<span style="opacity:0.8; ${iconColorStyle}">${customIcon}</span> <span>${note.title || I18n.t('editor.untitled')}</span>`;
+            const iconSpanStyle = iconColorStyle ? iconColorStyle : 'opacity:0.8;';
+            treeTitleContainer.innerHTML = `<span style="${iconSpanStyle}">${customIcon}</span> <span>${UI.escapeHTML(note.title || I18n.t('editor.untitled'))}</span>`;
         }
 
         UI.updateBreadcrumb(note);
@@ -803,7 +969,10 @@ Object.assign(UI, {
                 const row = dbState.rows.find(r => r.id === note.linkedRowId);
                 if (row) {
                     dbState.columns.filter(c => c.type === 'record_note').forEach(c => {
-                        if (row.cells[c.id] === note.id) row.cells[c.id] = '';
+                        if (row.cells[c.id] === note.id) {
+                            note.linkedColId = c.id;
+                            row.cells[c.id] = '';
+                        }
                     });
                     AdvancedTable.setState(note.linkedTableId, dbState);
                 }
