@@ -20,6 +20,7 @@
  * FIX DATA SAFETY (#1, #3, #6, A21, A22, A25): openWorkspace esegue rollback completo se cartella/password non valide prima di azzerare stato e crash_recovery;
  * _decryptAndProcess valida la struttura del backup (_isValidBackupPayload) rifiutando JSON estranei ({}, Schema, Modpack);
  * riconoscimento cifratura V1/V2 tramite CryptoUtils.isEncrypted(); createWorkspace copia in assets/ eventuali asset ripristinati in RAM da Store._lastImportedAssets.
+ * FIX A21 & A07b: _isValidBackupPayload rifiuta array vuoto []; saveToFile restituisce esito booleano (true/false) per propagare eventuali errori di scrittura ai chiamanti.
  */
 
 Object.assign(Store, {
@@ -611,19 +612,19 @@ Object.assign(Store, {
     saveToFile: async (onProgress = null) => {
         // Se siamo in modalità IndexedDB Browser, dirotta la persistenza sullo store nativo IDB
         if (AppState.storageMode === 'idb') {
-            await Store.saveToIndexedDB(onProgress);
-            return;
+            const res = await Store.saveToIndexedDB(onProgress);
+            return res !== false;
         }
 
         // Se un salvataggio è già in corso o se stiamo aspettando la scelta sul pop-up di conflitto, non procedere
         if (Store._isSavingFile || Store._isConflictResolving) { 
             Store._saveQueuePending = true; 
-            return; 
+            return false; 
         }
         if (!AppState.workspaceHandle) { 
-            Store.saveLocalBackup(); 
+            const backupOk = await Store.saveLocalBackup(); 
             UI.showStatus("unsaved"); 
-            return; 
+            return backupOk; 
         }
 
         Store._isSavingFile = true;
@@ -851,6 +852,7 @@ Object.assign(Store, {
             if (hasWriteErrors) {
                 Store.isDirty = true;
                 UI.showStatus("error");
+                return false;
                 //console.error("[STORE] Salvataggio completato con errori di I/O.");
             } else {
                 if (Store._needsPhysicalGC) {
@@ -873,12 +875,14 @@ Object.assign(Store, {
                         message: I18n.t('progress.completed')
                     });
                 }
+                return true;
             }
 
         } catch (err) {
             Store.isDirty = true; 
             UI.showStatus("error");
             console.error("I/O Write Error:", err);
+            return false;
         } finally {
             Store._isSavingFile = false;
             if (Store._saveQueuePending && !Store._isConflictResolving) { 
@@ -1331,7 +1335,7 @@ Object.assign(Store, {
     _isValidBackupPayload: (parsedData) => {
         if (!parsedData) return false;
         if (Array.isArray(parsedData)) {
-            return parsedData.every(n => n && typeof n === 'object' && ('id' in n || 'title' in n || 'content' in n));
+            return parsedData.length > 0 && parsedData.every(n => n && typeof n === 'object' && ('id' in n || 'title' in n || 'content' in n));
         }
         if (typeof parsedData !== 'object') return false;
         if (parsedData.format === 'vanilladesk_db_schema_v1') return false;

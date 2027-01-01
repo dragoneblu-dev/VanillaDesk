@@ -9,6 +9,7 @@
  * FIX A14/A15: Supporto separatori multi-carattere in parseFullCSV; escapeCSV preserva testo letterale
  * e spazi (parsing HTML solo con isHtml = true) e neutralizza formula injection (=, +, -, @, tab, CR)
  * escludendo i soli numeri reali (neutralizeFormulas = true per export/Excel, false per edit interno).
+ * FIX A14 SPAZI CSV: Rimossi .trim() distruttivi in escapeCSV, updateCurrentTableFromCSV, _generateHTMLFromCSV e _updateTablePreservingFormatting per preservare spazi significativi.
  */
 
 Object.assign(TableManager.CSV, {
@@ -142,7 +143,7 @@ Object.assign(TableManager.CSV, {
                     cellEl.style.cssText = oldCell.style.cssText;
                 }
 
-                let cellContent = cellText.replace(/\n/g, '<br>').trim();
+                let cellContent = cellText.replace(/\n/g, '<br>');
                 if (!cellContent) cellContent = "<br>";
                 cellEl.innerHTML = cellContent;
 
@@ -174,8 +175,8 @@ Object.assign(TableManager.CSV, {
 
         const sepVal = document.getElementById('tblCsvSeparator').value;
         const keepFormatting = document.getElementById('tblCsvKeepFormatting') ? document.getElementById('tblCsvKeepFormatting').checked : false;
-        const csvText = document.getElementById('tblCsvInput').value.trim();
-        if (!csvText) return;
+        const csvText = document.getElementById('tblCsvInput').value;
+        if (!csvText.trim()) return;
 
         let separatorChar = ';';
         if (sepVal === 'TAB') separatorChar = '\t';
@@ -201,8 +202,8 @@ Object.assign(TableManager.CSV, {
     },
 
     _generateHTMLFromCSV: (separatorChar = ';', includeWrapper = true) => {
-        const csvText = document.getElementById('tblCsvInput').value.trim();
-        if (!csvText) return null;
+        const csvText = document.getElementById('tblCsvInput').value;
+        if (!csvText.trim()) return null;
 
         const rows = TableManager.CSV.parseFullCSV(csvText, separatorChar);
         if (rows.length < 1) return null;
@@ -216,7 +217,7 @@ Object.assign(TableManager.CSV, {
 
             html += '<tr>';
             cells.forEach(cell => {
-                let cellContent = cell.replace(/\n/g, '<br>').trim();
+                let cellContent = cell.replace(/\n/g, '<br>');
                 if (!cellContent) cellContent = "<br>";
 
                 if (index === 0) html += `<th contenteditable="true">${cellContent}</th>`;
@@ -275,7 +276,7 @@ Object.assign(TableManager.CSV, {
 
         if (isHtml) {
             let tempDiv = document.createElement('div');
-            tempDiv.innerHTML = cleanText.trim();
+            tempDiv.innerHTML = cleanText;
             cleanText = tempDiv.innerText || tempDiv.textContent || '';
         }
 

@@ -11,6 +11,7 @@
  * FIX CONSOLE LOG NOISE: Soppressione dei falsi allarmi console.error durante i test controllati di formule errate.
  * FIX NUMERIC SAFETY: Helper _NUM in SOMMA/MEDIA per decimali italiani/US, gestione esplicita di Infinity/-Infinity/NaN
  * come ERROR e lookup interno protetto di righe rispetto a ReferenceError su DB inesistenti.
+ * FIX B8 DATA_DIFF: Calcolo calendario accurato per mesi e anni (considerando giorno e mese) ed errore esplicito su unità non riconosciuta.
  */
 
 Object.assign(AdvancedTable, {
@@ -118,14 +119,32 @@ Object.assign(AdvancedTable, {
                 const utc2 = Date.UTC(d2.getFullYear(), d2.getMonth(), d2.getDate());
                 return Math.floor((utc2 - utc1) / 86400000);
             }
-            if(u.startsWith('mes')) return (d2.getFullYear()-d1.getFullYear())*12 + d2.getMonth()-d1.getMonth();
-            if(u.startsWith('ann')) return d2.getFullYear()-d1.getFullYear();
+            if(u.startsWith('mes')) {
+                if (d2 >= d1) {
+                    let months = (d2.getFullYear() - d1.getFullYear()) * 12 + (d2.getMonth() - d1.getMonth());
+                    if (d2.getDate() < d1.getDate()) months--;
+                    return months;
+                }
+                let months = (d1.getFullYear() - d2.getFullYear()) * 12 + (d1.getMonth() - d2.getMonth());
+                if (d1.getDate() < d2.getDate()) months--;
+                return months === 0 ? 0 : -months;
+            }
+            if(u.startsWith('ann')) {
+                if (d2 >= d1) {
+                    let years = d2.getFullYear() - d1.getFullYear();
+                    if (d2.getMonth() < d1.getMonth() || (d2.getMonth() === d1.getMonth() && d2.getDate() < d1.getDate())) years--;
+                    return years;
+                }
+                let years = d1.getFullYear() - d2.getFullYear();
+                if (d1.getMonth() < d2.getMonth() || (d1.getMonth() === d2.getMonth() && d1.getDate() < d2.getDate())) years--;
+                return years === 0 ? 0 : -years;
+            }
             
             const ms = d2.getTime() - d1.getTime();
             if(u.startsWith('sec')) return Math.floor(ms/1000); 
             if(u.startsWith('min')) return Math.floor(ms/60000);
             if(u.startsWith('or')) return Math.floor(ms/3600000); 
-            return 0;
+            throw new Error('Unità DATA_DIFF non riconosciuta: ' + unita);
         };
         
         const DATA_AGGIUNGI = (data, qta, unita="giorni") => {

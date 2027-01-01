@@ -10,6 +10,7 @@
  * Preservazione della selezione attiva all'inserimento di codice tramite shortcut inline (''' e ```).
  * Estensione automatica sulla parola sotto cursore (Word-Snap) con collasso intelligente del caret in Editor.exec.
  * FEAT MULTI-CURSORE: Riuso del ramo multi-container in Editor.exec per formattare tutti i <mark class="adv-multi-cursor">.
+ * FIX C1b PRESERVAZIONE SELEZIONE SNIPPET: insertCopySnippet collassa la selezione invece di cancellarla con deleteContents().
  */
 
 Object.assign(Editor, {
@@ -167,11 +168,13 @@ Object.assign(Editor, {
         wrapper.appendChild(btnSpan);
         wrapper.appendChild(document.createTextNode('\u200B'));
 
+        if (!range.collapsed) {
+            range.collapse(false);
+        }
+
         // Controllo strutturale del blocco per prevenire il Nesting
         let targetBlock = range.startContainer.nodeType === 3 ? range.startContainer.parentNode.closest('p, div, li, h1, h2, h3, h4, h5, h6') : range.startContainer.closest('p, div, li, h1, h2, h3, h4, h5, h6');
         const isEmptyBlock = Editor.isEmptyBlock(targetBlock);
-
-        range.deleteContents();
 
         if (isEmptyBlock) {
             targetBlock.innerHTML = '';

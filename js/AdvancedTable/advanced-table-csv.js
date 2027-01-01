@@ -11,6 +11,7 @@
  * - FIX A15/A16/A17: Parsing numeri europei/US (_parseImportedNumber), serializzazione sicura valori multipli
  *   con virgola (' | '), matching Schema JSON per nome colonna, ripristino configurazione rollup, conferma esplicita
  *   prima di cestinare record_note in modalità Sostituisci e report finale per relazioni/note_link ambigui o irrisolti.
+ * - FIX A14 SPAZI IMPORT DB: Preservati spazi iniziali/finali significativi nei campi text durante _executeImport.
  */
 
 Object.assign(AdvancedTable, {
@@ -1445,9 +1446,10 @@ Object.assign(AdvancedTable, {
 
             resolvedBindings.forEach(b => {
                 const col = b.col;
-                const rawVal = (rowArr[b.csvIndex] !== undefined && rowArr[b.csvIndex] !== null)
-                    ? String(rowArr[b.csvIndex]).trim()
+                const rawTextVal = (rowArr[b.csvIndex] !== undefined && rowArr[b.csvIndex] !== null)
+                    ? String(rowArr[b.csvIndex])
                     : '';
+                const rawVal = rawTextVal.trim();
 
                 if (['formula', 'rollup', 'relation_backlink', 'button', 'record_note'].includes(col.type)) {
                     return;
@@ -1566,7 +1568,7 @@ Object.assign(AdvancedTable, {
                         newRow.cells[col.id] = null;
                     }
                 } else {
-                    newRow.cells[col.id] = rawVal;
+                    newRow.cells[col.id] = rawTextVal;
                 }
             });
 

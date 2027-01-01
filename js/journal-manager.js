@@ -14,6 +14,7 @@
  * FIX ESCAPE TITOLO: state.title escapato con UI.escapeHTML() nel template iniziale di wrapper.innerHTML.
  * FIX CSV FORMULA INJECTION (A14): Neutralizzazione con apostrofo per valori che iniziano con =, +, -, @, tab o CR in exportJournalCSV e quoting completo di \r.
  * FIX VANISHING, COLLAPSE & READ-MODE TOGGLE: isVanishing mantenuto solo in RAM con bonifica orfani in render(); addEntry espande il gruppo di destinazione; toggleDate verifica lo stato ed evita mutazioni/salvataggi in Lettura o citazioni.
+ * FIX A14 SPAZI & NUMERI NEGATIVI CSV: Rimosso .trim() distruttivo e aggiunta esclusione isPlainNumber in exportJournalCSV.
  */
 
 const JournalManager = {
@@ -396,9 +397,10 @@ const JournalManager = {
             sorted.forEach((entry) => {
                 let tempDiv = document.createElement('div');
                 tempDiv.innerHTML = entry.content.replace(/<br\s*[\/]?>/gi, '\n');
-                let cleanText = (tempDiv.innerText || tempDiv.textContent).trim();
+                let cleanText = (tempDiv.innerText || tempDiv.textContent || '');
 
-                if (/^\s*[=+\-@\t\r]/.test(cleanText)) {
+                const isPlainNumber = /^\s*-?\d+(?:[.,]\d+)?\s*$/.test(cleanText);
+                if (!isPlainNumber && /^\s*[=+\-@\t\r]/.test(cleanText)) {
                     cleanText = "'" + cleanText;
                 }
 

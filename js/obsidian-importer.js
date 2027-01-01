@@ -16,6 +16,7 @@
  * - Normalizzazione canonica preventiva dei contenuti HTML con Editor.minifyHTMLForStorage e inizializzazione expanded: true.
  * - FIX A02/A03/A04/A06/A07/A09: Risoluzione asset e note anti-collisione, aggancio diretto data-image-ref/data-audio-ref
  *   senza onerror inline né src relativo morto, elenco embed non supportati, rollback atomico su errore in RAM/DB/asset.
+ * - FIX A07b: Verifica esplicita dell'esito di Store.saveToFile per attivare il rollback in caso di errori di scrittura su disco.
  * CLEAN I18N CALLS: Chiamate dirette a I18n.t() senza stringhe di fallback duplicate o testi hardcoded.
  */
 
@@ -467,7 +468,7 @@ const ObsidianImporter = {
             }
 
             Store.isDirty = true;
-            await Store.saveToFile((p) => {
+            const saveOk = await Store.saveToFile((p) => {
                 let savePct = 60;
                 if (p.phase === 'databases') {
                     savePct = 60 + Math.round((p.current / (p.total || 1)) * 15);
@@ -478,6 +479,10 @@ const ObsidianImporter = {
                 }
                 updateProgress(p.message, savePct, 100);
             });
+
+            if (saveOk === false) {
+                throw new Error(I18n.t('common.error'));
+            }
 
             UI.closeDrawer();
 

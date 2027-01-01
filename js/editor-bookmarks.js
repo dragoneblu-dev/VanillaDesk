@@ -15,6 +15,7 @@
  * CLEAN I18N CALLS: Chiamate dirette a I18n.t() senza controlli ternari o stringhe di fallback duplicate.
  * FIX TREE SYNC ON INSERT: Sincronizzazione immediata di note.content prima di UI.renderTree() in insertBookmark() per aggiornare subito icona nota e simbolo "#" del capitolo.
  * FIX SNOOZE RETURN & CRON CLONES: snoozeBookmark restituisce esito booleano; initBookmarkCron limita il controllo DOM a #noteContent escludendo .block-citation.
+ * FIX C2 PRESERVAZIONE SELEZIONE: _commitInsertBookmark collassa la selezione invece di cancellarla con deleteContents().
  */
 
 Object.assign(Editor, {
@@ -200,7 +201,9 @@ Object.assign(Editor, {
 
         if (sel && sel.rangeCount > 0) {
             const range = sel.getRangeAt(0);
-            range.deleteContents();
+            if (!range.collapsed) {
+                range.collapse(true);
+            }
             
             // Cuscinetti simmetrici conformi prima e dopo l'inline shell
             const zwsBefore = document.createTextNode('\u200B');

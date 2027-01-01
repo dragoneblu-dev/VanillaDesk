@@ -27,6 +27,7 @@
  * - PERF TREE RENDERING & SORTING: Pre-ordinamento globale unico O(N log N) al posto di sort ricorsivi per nodo,
  *   limite incrementale per singolo genitore espanso (50 figli) e cap globale DOM (250 righe) su espansioni massive.
  * - FIX CYCLE GUARD IN FILTER: Interruzione risalita antenati in modalità filtrata su nodi già presenti in visibleInTreeSet.
+ * - FIX B1 CICLI WBS: Promozione automatica a radice dei nodi coinvolti in cicli puri (irraggiungibili dalle radici standard) con indicatore visivo di avviso.
  */
 
 const AdvancedTree = {
@@ -414,11 +415,35 @@ const AdvancedTree = {
             });
         });
 
-        // 6. Rilevamento Nodi Radice (Level 0)
+        // 6. Rilevamento Nodi Radice (Level 0) e Promozione Sicura dei Nodi in Cicli Puri
         let rootRowIds = [];
+        const reachableFromRoots = new Set();
+        const markReachable = (startId) => {
+            const stack = [startId];
+            while (stack.length > 0) {
+                const currId = stack.pop();
+                if (reachableFromRoots.has(currId)) continue;
+                reachableFromRoots.add(currId);
+                const ch = childrenMap.get(currId) || [];
+                for (let i = 0; i < ch.length; i++) {
+                    if (!reachableFromRoots.has(ch[i])) stack.push(ch[i]);
+                }
+            }
+        };
+
         state.rows.forEach(r => {
             if (!parentMap.has(r.id)) {
                 rootRowIds.push(r.id);
+                markReachable(r.id);
+            }
+        });
+
+        const cycleRootIds = new Set();
+        state.rows.forEach(r => {
+            if (!reachableFromRoots.has(r.id)) {
+                rootRowIds.push(r.id);
+                cycleRootIds.add(r.id);
+                markReachable(r.id);
             }
         });
 
@@ -749,6 +774,10 @@ const AdvancedTree = {
                             toggleHtml = `<span class="adv-tree-leaf-bullet ${levelColorClass}">•</span>`;
                         }
 
+                        const cycleWarnHtml = (item.level === 0 && cycleRootIds.has(row.id))
+                            ? `<span style="color:#d97706; display:inline-flex; align-items:center; flex-shrink:0;" title="${I18n.t('adv_context.circular_ref_warning')}">${typeof Icons !== 'undefined' && Icons.alertTriangle ? Icons.alertTriangle : '⚠️'}</span>`
+                            : '';
+
                         const quickAddSubtaskBtn = isEdit ? `
                             <button class="adv-tree-quick-add" onclick="event.stopPropagation(); AdvancedTree.addSubtask('${tableId}', '${row.id}')" title="${I18n.t('tree_view.add_subtask_tooltip')}">+</button>
                         ` : '';
@@ -759,6 +788,7 @@ const AdvancedTree = {
                             <td class="${cellColorClass}" style="width: ${col.width || 150}px; max-width: ${col.width || 150}px; padding-left: 0 !important; ${cellInlineBg}" data-col-name="${safeColName}">
                                 <div class="adv-tree-cell-wrapper" style="padding-left: ${indentPx}px;">
                                     ${toggleHtml}
+                                    ${cycleWarnHtml}
                                     <div class="adv-tree-content-inner" style="flex: 1; min-width: 0;">
                                         ${cellRendererHtml}
                                     </div>
