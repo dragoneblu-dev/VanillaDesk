@@ -1,10 +1,32 @@
 /**
  * AdvancedTableData.js
  * Isolamento delle operazioni CRUD (Create, Read, Update, Delete) per i Database.
+ * FIX SEARCH CONTENT: Il filtro text/contains ora cerca anche all'interno del corpo (content) 
+ * delle note dedicate (record_note) e non solo nel titolo.
+ * Integrazione colonna 'note_link' (Collegamento a Nota).
+ * FIX CHECKBOX EXACT MATCH: Supporto a match esatti booleani (= Sì / = No / = true / = false)
+ * evitando fallimenti causati da parole chiave descrittive composite.
+ * PERF & DOM SHIELD: Uscita immediata (early-exit) in updateData se il valore non è cambiato,
+ * prevenendo la distruzione accidentale del DOM e consentendo il click singolo sui campi interattivi.
+ * PERF & DOM SHIELD UPDATE DATE RANGE: Estesa l'uscita immediata (early-exit) a updateDateRange per
+ * campi data con intervallo (hasEndDate), prevenendo ricalcoli, autosave e re-render inutili al semplice blur.
+ * MOTORE FILTRI POLIMORFO: Gli operatori (=, !=, <, >, <=, >=) operano in modo intelligente su tutti i tipi.
+ * LIVE REFRESH DA DISCO: forceRecalculate ricarica i dati freschi dal file system (evitando sovrascritture concorrenti).
+ * FEAT CLEAR SELECTION: Aggiunta funzione clearSelectedRows per azzerare tutte le righe selezionate.
+ * FEAT SELECT ALL VISIBLE: Aggiunta funzione selectAllVisibleRows per selezionare tutti i record visibili nella schermata.
+ * FEAT INTERVAL ALGEBRA: Supporto completo e unificato per filtri su intervalli temporali e range con delimitatore ➔.
+ * FEAT PAGINAZIONE: Opzioni scala bilanciata [10, 25, 50, 100, 200], default a 25 e clamp massimo a 200.
+ * FEAT SYS_PROPERTIES PROPAGATION: Invocazione automatica di triggerFromPropertyChange quando viene mutato SYS_PROPERTIES_DB.
+ * FEAT CASCADE CLEANUP RELAZIONI: Eliminazione chirurgica dei puntatori orfani (Dangling Foreign Keys)
+ * in tutti i database collegati quando un record viene cancellato (deleteRecord o deleteSelectedRows).
+ * FIX SOFT-DELETE RECORD NOTE (UNDO-SAFE): deleteRecord e deleteSelectedRows eseguono Soft-Delete (deletedAt)
+ * sulle note collegate invece di Hard-Delete immediato, consentendo all'Undo (Ctrl+Z) di ripristinare la pagina senza orfani.
+ * FIX ATOMIC VIRTUALCELLS SYNC: updateData assegna esplicitamente row.virtualCells dal valore restituito da buildVirtualRow.
  * REFACTOR TYPE GUARDS: Sfrutta AppState.getRelationalDatabaseIds() per la pulizia delle relazioni orfane.
  * FEAT DUPLICATE RECORD UX: Clonazione fedele al 100% (senza suffissi arbitrari 'Copia') con transizione
  * immediata del Drawer sulla nuova riga duplicata e visualizzazione del banner informativo.
  * PERF INVERTED INDEX O(1): Mantenimento atomico di AdvancedTable._rowIndices e getRow() nei metodi CRUD.
+ * FIX RIGHE ORFANE ADDCOLUMN: Rimozione del refuso di assegnazione non dichiarata (newRowCellsEmpty).
  * FEAT CENTRALIZED SHADOW DB SHIELD: Metodo isSystemDatabaseProtected per bloccare l'inserimento,
  * la duplicazione e l'eliminazione di righe su SYS_PROPERTIES_DB da qualsiasi vista con alert esplicito.
  * FEAT PEEK TRACKING: Aggiornamento tracciamento stato dirty in AdvancedTable._activeRelationPeek con refresh reattivo del footer.
@@ -17,6 +39,8 @@
  * FIX PAGINATION ANCHOR: changePage compensa lo scroll verticale su #editorScrollContent per mantenere
  * fermo il footer di paginazione senza alterare l'altezza del widget con minHeight artificiali.
  * FIX UNIQUE COLUMN NAMES: addColumn disambigua automaticamente i nomi duplicati con suffisso numerico progressivo.
+ * FIX DATA SAFETY: Rimosso fallback distruttivo in selectAllVisibleRows; filtrati gli ID stale in deleteSelectedRows;
+ * protette le record_note condivise in deleteRecord/deleteSelectedRows; rigenerazione ID interni e parsing DOM reale in duplicazione note.
  */
 
 Object.assign(AdvancedTable, {
@@ -55,6 +79,63 @@ Object.assign(AdvancedTable, {
     },
 
     // =========================================================================
+    // VERIFICA RIFERIMENTI RESIDUI A UNA RECORD_NOTE PRIMA DEL SOFT-DELETE
+    // =========================================================================
+    _isRecordNoteReferencedElsewhere: (noteId, excludeDbId, excludeRowIdsSet) => {
+        if (!noteId || !AppState.databases) return false;
+        const relIds = typeof AppState.getRelationalDatabaseIds === 'function'
+            ? AppState.getRelationalDatabaseIds()
+            : Object.keys(AppState.databases);
+        for (const dbId of relIds) {
+            const db = AppState.databases[dbId];
+            if (!db || db.isLinkedView || db.isPivot || !Array.isArray(db.columns) || !Array.isArray(db.rows)) continue;
+            const noteCols = db.columns.filter(c => c.type === 'record_note');
+            if (noteCols.length === 0) continue;
+            for (const r of db.rows) {
+                if (!r || !r.cells) continue;
+                if (dbId === excludeDbId && excludeRowIdsSet.has(r.id)) continue;
+                if (noteCols.some(c => r.cells[c.id] === noteId)) return true;
+            }
+        }
+        return false;
+    },
+
+    // Rigenera gli ID DOM degli elementi stateless (tabelle semplici, segnalibri, citazioni, capitoli, audio/video)
+    // e rimappa eventuali self-link interni verso la nuova nota clonata.
+    _cloneSimpleNoteContent: (rawHtml, oldNoteId, newNoteId) => {
+        if (!rawHtml || typeof rawHtml !== 'string') return '<p><br></p>';
+        const temp = document.createElement('div');
+        temp.innerHTML = rawHtml;
+        const idMap = new Map();
+        const prefixes = ['stbl_', 'bkm_', 'cit_', 'blk_', 'adv_vid_', 'adv_aud_'];
+
+        temp.querySelectorAll('[id]').forEach(el => {
+            if (el.parentElement && el.parentElement.closest('.block-citation')) return;
+            const oldId = el.id;
+            const matchedPrefix = prefixes.find(p => oldId.startsWith(p));
+            if (!matchedPrefix) return;
+            const freshId = matchedPrefix + Store.generateId();
+            idMap.set(oldId, freshId);
+            el.id = freshId;
+        });
+
+        if (idMap.size > 0 || (oldNoteId && newNoteId)) {
+            temp.querySelectorAll('a.internal-link[data-note-id]').forEach(link => {
+                if (link.closest('.block-citation')) return;
+                if (link.getAttribute('data-note-id') === oldNoteId) {
+                    link.setAttribute('data-note-id', newNoteId);
+                    const refId = link.getAttribute('data-ref-id');
+                    if (refId && idMap.has(refId)) {
+                        link.setAttribute('data-ref-id', idMap.get(refId));
+                    }
+                }
+            });
+        }
+
+        return temp.innerHTML;
+    },
+
+    // =========================================================================
     // ISPEZIONE COMPLESSITÀ NOTA PER LA DUPLICAZIONE
     // Identifica se una nota associata possiede sotto-note o widget complessi con stato
     // =========================================================================
@@ -67,24 +148,25 @@ Object.assign(AdvancedTable, {
         const children = Store.getChildren(note.id, false);
         if (children && children.length > 0) return true;
 
-        // 2. Contiene widget complessi dotati di stato registrato in AppState.databases
-        // (database relazionali, viste analitiche, viste collegate, diari, barre bottoni macro, blocchi codice o colonne)
+        // 2. Contiene widget complessi dotati di stato registrato in AppState.databases o tipi sconosciuti
         if (note.content && typeof note.content === 'string') {
-            // Rimuove temporaneamente il contenuto delle citazioni live per non confondere transclusioni con widget nativi
-            const sanitizedContent = note.content.replace(/<blockquote[^>]*class=["'][^"']*block-citation[^"']*["'][\s\S]*?<\/blockquote>/gi, '');
+            const temp = document.createElement('div');
+            temp.innerHTML = note.content;
+            // Rimuove tramite DOM reale le citazioni live (gestisce anche eventuali blockquote annidati)
+            temp.querySelectorAll('.block-citation').forEach(el => el.remove());
 
-            const complexRegex = /\bid=["'](adv_tbl_[^"']+|adv_pivot_[^"']+|adv_link_[^"']+|adv_journal_[^"']+|adv_btnbar_[^"']+|adv_cols_[^"']+|adv_code_[^"']+)["']/gi;
-            let match;
-            while ((match = complexRegex.exec(sanitizedContent)) !== null) {
-                if (!match[1].includes('_cited_')) {
-                    return true;
-                }
-            }
+            const statefulPrefixRegex = /^(adv_tbl_|adv_pivot_|adv_link_|adv_journal_|adv_btnbar_|adv_cols_|adv_code_)/i;
+            const hasStatefulId = Array.from(temp.querySelectorAll('[id]')).some(el =>
+                el.id && !el.id.includes('_cited_') && statefulPrefixRegex.test(el.id)
+            );
+            if (hasStatefulId) return true;
 
-            const complexTypeRegex = /data-widget-type=["'](database|pivot|journal|buttonbar|code|columns)["']/i;
-            if (complexTypeRegex.test(sanitizedContent)) {
-                return true;
-            }
+            const statelessWidgetTypes = new Set(['simple-table', 'citation', 'video', 'audio']);
+            const hasStatefulType = Array.from(temp.querySelectorAll('[data-widget-type]')).some(el => {
+                const wType = (el.getAttribute('data-widget-type') || '').toLowerCase();
+                return wType && !statelessWidgetTypes.has(wType);
+            });
+            if (hasStatefulType) return true;
         }
 
         return false;
@@ -399,14 +481,16 @@ Object.assign(AdvancedTable, {
                 // Per le note complesse approvate dall'utente, il campo viene lasciato vuoto nel nuovo record
                 clonedCells[c.id] = '';
             } else if (oldNoteId && typeof Store !== 'undefined') {
-                // Per le note semplici (testo, checklist, immagini, tabelle semplici, citazioni live): clonazione sicura
+                // Per le note semplici (testo, checklist, immagini, tabelle semplici, citazioni live): clonazione sicura con rigenerazione ID interni
                 const oldNote = Store.getNote(oldNoteId);
                 const freshNoteId = Store.generateId();
                 const nowStr = new Date().toISOString();
                 const initialRevId = Store.generateId();
 
                 const newTitle = oldNote ? (oldNote.title || '') : '';
-                const newContent = oldNote ? oldNote.content : '<p><br></p>';
+                const newContent = oldNote
+                    ? AdvancedTable._cloneSimpleNoteContent(oldNote.content, oldNoteId, freshNoteId)
+                    : '<p><br></p>';
 
                 const clonedNote = {
                     id: freshNoteId,
@@ -540,11 +624,12 @@ Object.assign(AdvancedTable, {
         if(!state) return;
 
         const row = AdvancedTable.getRow(realTableId, rowId) || state.rows.find(r => r.id === rowId);
+        const deletedIdsSet = new Set([rowId]);
         if (row) {
             const nowTime = Date.now();
             state.columns.filter(c => c.type === 'record_note').forEach(c => {
                 const noteId = row.cells[c.id];
-                if (noteId && typeof Store !== 'undefined') {
+                if (noteId && typeof Store !== 'undefined' && !AdvancedTable._isRecordNoteReferencedElsewhere(noteId, realTableId, deletedIdsSet)) {
                     const linkedNote = Store.getNote(noteId);
                     if (linkedNote) {
                         linkedNote.deletedAt = nowTime;
@@ -565,7 +650,7 @@ Object.assign(AdvancedTable, {
         }
 
         // Pulizia referenziale delle relazioni orfane in tutti i database
-        AdvancedTable._cascadeDeleteRecordReferences(realTableId, new Set([rowId]));
+        AdvancedTable._cascadeDeleteRecordReferences(realTableId, deletedIdsSet);
 
         AdvancedTable.setState(realTableId, state);
         AdvancedTable.updateDependentViews(realTableId);
@@ -699,15 +784,11 @@ Object.assign(AdvancedTable, {
         if (!viewState || viewState.isPivot) return;
 
         const tableWrapper = document.getElementById(tableId);
-        let visibleIds = [];
-        if (tableWrapper) {
-            const trs = tableWrapper.querySelectorAll('tbody tr[data-row-id]');
-            visibleIds = Array.from(trs).map(tr => tr.getAttribute('data-row-id')).filter(Boolean);
-        }
+        if (!tableWrapper) return;
 
-        if (visibleIds.length === 0 && Array.isArray(viewState.rows)) {
-            visibleIds = viewState.rows.map(r => r.id);
-        }
+        const trs = tableWrapper.querySelectorAll('tbody tr[data-row-id]');
+        const visibleIds = Array.from(trs).map(tr => tr.getAttribute('data-row-id')).filter(Boolean);
+        if (visibleIds.length === 0) return;
 
         if (!viewState.selectedRows) viewState.selectedRows = [];
         const currentSet = new Set(viewState.selectedRows);
@@ -751,30 +832,43 @@ Object.assign(AdvancedTable, {
         if (!state || !viewState || state.isPivot) return;
         if (!viewState.selectedRows || viewState.selectedRows.length === 0) return;
 
-        const count = viewState.selectedRows.length;
+        // Filtra eventuali ID stale non più presenti in state.rows
+        const existingIdsSet = new Set((state.rows || []).map(r => r.id));
+        const validSelectedIds = viewState.selectedRows.filter(id => existingIdsSet.has(id));
+        if (validSelectedIds.length === 0) {
+            viewState.selectedRows = [];
+            AdvancedTable.setState(tableId, viewState);
+            AdvancedTable.renderTable(tableId);
+            return;
+        }
+
+        const count = validSelectedIds.length;
         const confirmMessage = count === 1
             ? I18n.t('table.delete_confirm_single')
             : I18n.t('table.delete_confirm_plural', { count: count });
 
         if (!force && !confirm(confirmMessage)) return;
 
-        // FIX TRANSAZIONALITÀ: Soft-Delete (Cestino) delle pagine collegate per consentire a Ctrl+Z di ripristinarle
+        const deletedIdsSet = new Set(validSelectedIds);
+
+        // FIX TRANSAZIONALITÀ: Soft-Delete (Cestino) delle pagine collegate solo se non referenziate altrove
         const nowTime = Date.now();
         state.columns.filter(c => c.type === 'record_note').forEach(c => {
-            viewState.selectedRows.forEach(rowId => {
+            validSelectedIds.forEach(rowId => {
                 const row = AdvancedTable.getRow(realTableId, rowId) || state.rows.find(r => r.id === rowId);
                 if (row && row.cells[c.id] && typeof Store !== 'undefined') {
                     const noteId = row.cells[c.id];
-                    const linkedNote = Store.getNote(noteId);
-                    if (linkedNote) {
-                        linkedNote.deletedAt = nowTime;
-                        linkedNote._isDirty = true;
+                    if (!AdvancedTable._isRecordNoteReferencedElsewhere(noteId, realTableId, deletedIdsSet)) {
+                        const linkedNote = Store.getNote(noteId);
+                        if (linkedNote) {
+                            linkedNote.deletedAt = nowTime;
+                            linkedNote._isDirty = true;
+                        }
                     }
                 }
             });
         });
 
-        const deletedIdsSet = new Set(viewState.selectedRows);
         state.rows = state.rows.filter(r => !deletedIdsSet.has(r.id));
         viewState.selectedRows = [];
 

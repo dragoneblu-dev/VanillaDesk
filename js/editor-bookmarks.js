@@ -14,6 +14,7 @@
  * subito dopo il marker per riprendere la scrittura rapida nell'editor.
  * CLEAN I18N CALLS: Chiamate dirette a I18n.t() senza controlli ternari o stringhe di fallback duplicate.
  * FIX TREE SYNC ON INSERT: Sincronizzazione immediata di note.content prima di UI.renderTree() in insertBookmark() per aggiornare subito icona nota e simbolo "#" del capitolo.
+ * FIX SNOOZE RETURN & CRON CLONES: snoozeBookmark restituisce esito booleano; initBookmarkCron limita il controllo DOM a #noteContent escludendo .block-citation.
  */
 
 Object.assign(Editor, {
@@ -34,6 +35,15 @@ Object.assign(Editor, {
         const temp = document.createElement('div');
         temp.innerHTML = raw;
         return temp.textContent.replace(/[\u200B\n\r]/g, '').trim().length > 0;
+    },
+
+    hasBookmarkInHTML: (htmlContent) => {
+        if (!htmlContent || !htmlContent.includes('adv-bookmark-marker')) return false;
+        if (typeof DOMParser !== 'undefined') {
+            const doc = new DOMParser().parseFromString(htmlContent, 'text/html');
+            return !!doc.querySelector('.adv-bookmark-marker');
+        }
+        return /<span\b[^>]*\bclass=["'](?:[^"']*\s)?adv-bookmark-marker(?:\s[^"']*)?["']/i.test(htmlContent);
     },
 
     syncBookmarkIcons: (container = document) => {
@@ -312,7 +322,7 @@ Object.assign(Editor, {
     },
 
     snoozeBookmark: (noteId, bookmarkId, minutes) => {
-        if (!noteId) return;
+        if (!noteId) return false;
         const newExpire = Date.now() + (minutes * 60 * 1000);
         let updated = false;
 
@@ -369,6 +379,8 @@ Object.assign(Editor, {
                 if (UI.showToast) UI.showToast(I18n.t('bookmarks.toast_snoozed', { minutes: minutes }), "info");
             }
         }
+
+        return updated;
     },
 
     updateBookmarkMenuDisplay: (marker) => {
@@ -598,8 +610,11 @@ Object.assign(Editor, {
                 const now = Date.now();
                 let needsSave = false;
 
-                // 1. Controllo nel DOM Visibile (Nota Corrente)
-                const visibleMarkers = document.querySelectorAll('.adv-bookmark-marker[data-timer-expire]');
+                // 1. Controllo nel DOM Visibile (Nota Corrente, esclusi cloni in minimappa/anteprime/citazioni)
+                const editorEl = document.getElementById('noteContent');
+                const visibleMarkers = editorEl
+                    ? Array.from(editorEl.querySelectorAll('.adv-bookmark-marker[data-timer-expire]')).filter(m => !m.closest('.block-citation'))
+                    : [];
                 visibleMarkers.forEach(m => {
                     const exp = parseInt(m.getAttribute('data-timer-expire'));
                     if (now >= exp) {

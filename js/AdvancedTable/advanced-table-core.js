@@ -8,7 +8,8 @@
  * blocchi codice (CodeManager) e button bar (ButtonManager), evitando che vengano ridisegnati come tabelle RDBMS.
  * Inserito commento esplicativo nella colonna Nome sul doppio uso di Invio e Ctrl+Invio.
  * updateDependentViews supporta formule cross-database sia per
- * Titolo (tabella["..."]) che per ID Immutabile (tabella["adv_tbl_..."]) e convergenza ciclica stabilizzata a 2 passaggi.
+ * Titolo (tabella["..."]) che per ID Immutabile (tabella["adv_tbl_..."]), inclusi backtick, trigger SYS_CROSS_DB,
+ * azioni insert_row e pulsanti macro, con convergenza ciclica stabilizzata a 2 passaggi.
  * Motore universale di ricerca full-text integrato nello stato (quickSearch, showQuickSearch).
  * Gestione sincrona del focus/cursore senza timeout intermedi e correzione 'event.key' su Escape.
  * Struttura volatile in memoria _rowIndices e lookup atomico getRow() per relazioni e rollup.
@@ -566,9 +567,13 @@ const AdvancedTable = {
         const targetTitle = targetState ? targetState.title : null;
         const escapeRegExp = (str) => str ? str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : '';
         
-        // Riconoscimento dipendenza sia tramite Titolo human-readable che tramite ID Immutabile
-        const tablePattern = targetTitle ? new RegExp(`tabella\\[\\s*["']${escapeRegExp(targetTitle)}["']\\s*\\]`) : null;
-        const tableIdPattern = new RegExp(`tabella\\[\\s*["']${escapeRegExp(targetTrueId)}["']\\s*\\]`);
+        // Riconoscimento dipendenza sia tramite Titolo human-readable che tramite ID Immutabile (apici doppi, singoli o backtick)
+        const tablePattern = targetTitle ? new RegExp(`tabella\\s*\\[\\s*["'\`]${escapeRegExp(targetTitle)}["'\`]\\s*\\]`) : null;
+        const tableIdPattern = new RegExp(`tabella\\s*\\[\\s*["'\`]${escapeRegExp(targetTrueId)}["'\`]\\s*\\]`);
+        const matchesTableRef = (val) => {
+            if (!val || typeof val !== 'string') return false;
+            return (targetTitle && tablePattern && tablePattern.test(val)) || tableIdPattern.test(val);
+        };
 
         const dependentIds = [];
 
@@ -582,23 +587,30 @@ const AdvancedTable = {
                     (col.type === 'relation' && col.targetTableId === targetTrueId) ||
                     (col.type === 'relation_backlink' && col.linkedTableId === targetTrueId) ||
                     (col.type === 'rollup' && (col.targetTableId === targetTrueId || (col.relationColId && String(col.relationColId).includes(targetTrueId)))) ||
-                    (col.type === 'formula' && col.formula && (
-                        (targetTitle && col.formula.includes(targetTitle) && tablePattern && tablePattern.test(col.formula)) ||
-                        (col.formula.includes(targetTrueId) && tableIdPattern.test(col.formula))
+                    (col.type === 'formula' && matchesTableRef(col.formula)) ||
+                    (col.type === 'button' && (
+                        matchesTableRef(col.buttonLabel) ||
+                        (Array.isArray(col.actionBlocks) && col.actionBlocks.some(blk =>
+                            blk.targetDbId === targetTrueId ||
+                            blk.sourceDbId === targetTrueId ||
+                            (Array.isArray(blk.filters) && blk.filters.some(f => matchesTableRef(f.value))) ||
+                            (Array.isArray(blk.actions) && blk.actions.some(a => matchesTableRef(a.value) || matchesTableRef(a.value2)))
+                        ))
                     ))
                 );
             }
 
             if (!hasDependency && s.automations && Array.isArray(s.automations)) {
                 hasDependency = s.automations.some(a => 
-                    (a.triggers && a.triggers.some(t => t.value && (
-                        (targetTitle && t.value.includes(targetTitle) && tablePattern && tablePattern.test(t.value)) ||
-                        (t.value.includes(targetTrueId) && tableIdPattern.test(t.value))
-                    ))) ||
-                    (a.actions && a.actions.some(act => act.value && (
-                        (targetTitle && act.value.includes(targetTitle) && tablePattern && tablePattern.test(act.value)) ||
-                        (act.value.includes(targetTrueId) && tableIdPattern.test(act.value))
-                    )))
+                    (a.triggers && a.triggers.some(t =>
+                        (t.colId === 'SYS_CROSS_DB' && t.value === targetTrueId) ||
+                        matchesTableRef(t.value)
+                    )) ||
+                    (a.actions && a.actions.some(act =>
+                        (act.colId === 'SYS_ACTION' && act.type === 'insert_row' && act.value === targetTrueId) ||
+                        matchesTableRef(act.value) ||
+                        matchesTableRef(act.value2)
+                    ))
                 );
             }
 

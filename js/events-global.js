@@ -314,8 +314,15 @@ Object.assign(EventsGlobal, {
                 const searchInputEl = document.getElementById('searchInput');
                 const hasModalOpen = !!document.querySelector('.link-modal-overlay:not(.hidden), #advRelationPeekModalOverlay');
                 const isGraphOpen = !!(typeof GraphApp !== 'undefined' && GraphApp.isOpen);
+                const drawer = document.getElementById('advGlobalDrawer');
+                const isDrawerActiveForFind = !!(
+                    drawer &&
+                    drawer.classList.contains('open') &&
+                    !drawer.classList.contains('ghost-mode') &&
+                    (drawer.contains(document.activeElement) || !drawer.classList.contains('dock-right'))
+                );
 
-                if (hasModalOpen || isGraphOpen) {
+                if (hasModalOpen || isGraphOpen || isDrawerActiveForFind) {
                     return;
                 }
 

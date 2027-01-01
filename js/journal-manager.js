@@ -13,6 +13,7 @@
  * FIX FOCUS POST-RENDER: Applicazione sincrona immediata del focus su _focusAfterRender (delegando al setTimeout il solo scroll) e fallback di ripristino cursore su voci con soli <br> in focusBackup.
  * FIX ESCAPE TITOLO: state.title escapato con UI.escapeHTML() nel template iniziale di wrapper.innerHTML.
  * FIX CSV FORMULA INJECTION (A14): Neutralizzazione con apostrofo per valori che iniziano con =, +, -, @, tab o CR in exportJournalCSV e quoting completo di \r.
+ * FIX VANISHING, COLLAPSE & READ-MODE TOGGLE: isVanishing mantenuto solo in RAM con bonifica orfani in render(); addEntry espande il gruppo di destinazione; toggleDate verifica lo stato ed evita mutazioni/salvataggi in Lettura o citazioni.
  */
 
 const JournalManager = {
@@ -537,16 +538,24 @@ const JournalManager = {
 
         const now = new Date();
         const entryId = 'je_' + Store.generateId();
+        const dateStr = JournalManager.formatDate(now);
         
         state.entries.push({
             id: entryId,
             timestamp: now.getTime(),
-            dateStr: JournalManager.formatDate(now),
+            dateStr: dateStr,
             timeStr: JournalManager.formatTime(now),
             content: '',
             endTime: null,
             priority: null
         });
+
+        if (Array.isArray(state.collapsedDates) && state.collapsedDates.length > 0) {
+            const targetGroupKey = (state.sortBy === 'completion')
+                ? (I18n.t('journal.pending_group') || "Da Completare")
+                : dateStr;
+            state.collapsedDates = state.collapsedDates.filter(d => d !== targetGroupKey);
+        }
 
         JournalManager.setState(journalId, state);
         JournalManager._focusAfterRender = entryId;
@@ -600,7 +609,7 @@ const JournalManager = {
 
         if (isCurrentlyCompleted) {
             entry.endTime = null;
-            entry.isVanishing = false;
+            delete entry.isVanishing;
             
             if (JournalManager._pendingDeletions[entryId]) {
                 clearTimeout(JournalManager._pendingDeletions[entryId]);
@@ -632,7 +641,6 @@ const JournalManager = {
 
         if (state.hideCompleted && htmlNodeEl) {
             entry.isVanishing = true;
-            JournalManager.setState(journalId, state);
             
             htmlNodeEl.classList.add('vanishing');
             const label = htmlNodeEl.querySelector('.journal-time-label');
@@ -649,8 +657,7 @@ const JournalManager = {
                 const currentEntry = currentState.entries.find(e => e.id === entryId);
                 
                 if (currentEntry && currentEntry.isVanishing) {
-                    currentEntry.isVanishing = false; 
-                    JournalManager.setState(journalId, currentState);
+                    delete currentEntry.isVanishing;
                     JournalManager.render(journalId); 
                 }
                 delete JournalManager._pendingDeletions[entryId];
@@ -661,8 +668,20 @@ const JournalManager = {
         }
     },
 
-    toggleDate: (journalId, dateStr) => {
+    toggleDate: (journalId, dateStr, headerEl = null) => {
+        const isCited = journalId && journalId.includes('_cited_');
+        const canPersist = typeof AppState !== 'undefined' && AppState.isEditMode && !isCited;
+
+        if (!canPersist) {
+            const node = headerEl && headerEl.closest ? headerEl.closest('.journal-date-node') : null;
+            if (node) {
+                node.classList.toggle('collapsed');
+            }
+            return;
+        }
+
         let state = JournalManager.getState(journalId);
+        if (!state) return;
         if (!state.collapsedDates) state.collapsedDates = [];
 
         const idx = state.collapsedDates.indexOf(dateStr);
@@ -689,8 +708,12 @@ const JournalManager = {
         if (!state || !state.entries) return;
 
         // Bonifica preventiva di eventuali tag search-highlight rimasti salvati nelle voci del diario
+        // e di eventuali flag transitori isVanishing rimasti senza timer attivo (es. dopo reload)
         let healedHighlights = false;
         state.entries.forEach(entry => {
+            if (entry && entry.isVanishing && !JournalManager._pendingDeletions[entry.id]) {
+                delete entry.isVanishing;
+            }
             if (entry && entry.content && entry.content.includes('search-highlight')) {
                 const cleaned = JournalManager._stripSearchHighlights(entry.content);
                 if (cleaned !== entry.content) {
@@ -877,7 +900,7 @@ const JournalManager = {
                 const headerBadge = isPendingGroup ? ` <span style="font-size:0.75rem; color:var(--text-secondary); opacity:0.8; font-weight:normal;">(${entries.length})</span>` : '';
 
                 html += `<li class="journal-date-node ${isCollapsed ? 'collapsed' : ''}" data-date="${dateStr}">`;
-                html += `<div class="journal-date-header" onclick="JournalManager.toggleDate('${journalId}', '${dateStr}')">`;
+                html += `<div class="journal-date-header" onclick="JournalManager.toggleDate('${journalId}', '${dateStr}', this)">`;
                 html += `   <span class="journal-toggle">${Icons.chevronDown}</span>
                             <span class="journal-date-label" style="${headerColor}">${dateStr}${headerBadge}</span>
                          </div>`;

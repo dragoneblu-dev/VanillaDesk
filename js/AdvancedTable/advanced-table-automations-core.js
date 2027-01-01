@@ -19,6 +19,7 @@
  * FIX ASYNC PERSISTENCE: Aggiunto Store.triggerAutoSave() in startCronEngine, triggerOnLoad, triggerFromNoteChange e triggerFromPropertyChange a valle delle mutazioni.
  * FIX CRON CATCH-UP & PRUNING: Check ogni 30s con catch-up sicuro (24h su exact_date/datetime, giornaliero su ricorrenti
  * senza sparo retroattivo su saveAutomation) e pruning automatico delle chiavi obsolete in auto._firedDates.
+ * FIX LOOP, ON-LOAD & STOP_EXECUTION: Blocco cicli insert_row/cross-DB tramite callChain per-catena; guard anti-burst ed esclusione _cited_ in triggerOnLoad; break immediato su stop_execution.
  */
 
 const AdvancedAutomations = {
@@ -26,6 +27,7 @@ const AdvancedAutomations = {
     _toastTimer: null,
     _cronTimer: null,
     _autoToastTimer: null, 
+    _onLoadGuard: new Map(),
 
     _notifyFired: () => {
         clearTimeout(AdvancedAutomations._autoToastTimer);
@@ -256,7 +258,16 @@ const AdvancedAutomations = {
     },
 
     triggerOnLoad: async (tableId) => {
-        let state = AdvancedTable.getState(tableId);
+        if (!tableId || String(tableId).includes('_cited_')) return;
+        const realTableId = (typeof AdvancedTable !== 'undefined' && typeof AdvancedTable._resolveSourceId === 'function')
+            ? AdvancedTable._resolveSourceId(tableId)
+            : tableId;
+        const nowMs = Date.now();
+        const lastRun = AdvancedAutomations._onLoadGuard.get(realTableId) || 0;
+        if ((nowMs - lastRun) < 1500) return;
+        AdvancedAutomations._onLoadGuard.set(realTableId, nowMs);
+
+        let state = AdvancedTable.getState(realTableId);
         if (!state || !state.automations) return;
         
         let hasFired = false;
@@ -266,7 +277,7 @@ const AdvancedAutomations = {
             const hasOnLoad = auto.triggers.some(t => t.colId === 'SYS_ON_LOAD');
             if (hasOnLoad && state.rows) {
                 for (const r of state.rows) {
-                    const changed = await AdvancedAutomations.evaluate(tableId, r.id, false, null, null, false, null, auto.id, true, 0);
+                    const changed = await AdvancedAutomations.evaluate(realTableId, r.id, false, null, null, false, null, auto.id, true, 0);
                     if (changed) hasFired = true;
                 }
             }
@@ -276,13 +287,16 @@ const AdvancedAutomations = {
             if (document.getElementById(tableId)) {
                 AdvancedTable.renderTable(tableId);
             }
+            if (realTableId !== tableId && document.getElementById(realTableId)) {
+                AdvancedTable.renderTable(realTableId);
+            }
             if (typeof Store !== 'undefined' && typeof Store.triggerAutoSave === 'function') {
                 Store.triggerAutoSave();
             }
         }
     },
 
-    triggerCrossDB: async (sourceTableId, recursionDepth = 0) => {
+    triggerCrossDB: async (sourceTableId, recursionDepth = 0, callChain = null) => {
         if (!AppState.databases) return;
         
         for (const tId of AppState.getRelationalDatabaseIds()) {
@@ -293,21 +307,27 @@ const AdvancedAutomations = {
             const crossAutos = state.automations.filter(a => a.active && a.triggers.some(t => t.colId === 'SYS_CROSS_DB' && t.value === sourceTableId));
             
             for (const auto of crossAutos) {
+                const chainKey = `${tId}:${auto.id}`;
+                if (callChain && callChain.has(chainKey)) {
+                    console.warn(`⚠️ CICLO CROSS-DB BLOCCATO su ${chainKey}`);
+                    continue;
+                }
+
                 const hasRowCondition = auto.triggers.some(t => !t.colId.startsWith('SYS_') || t.colId === 'SYS_JS_FORMULA');
                 const hasRowUpdates = auto.actions.some(a => a.colId !== 'SYS_ACTION' || a.type === 'color_row');
                 const hasSystemActions = auto.actions.some(a => a.colId === 'SYS_ACTION' && a.type !== 'color_row');
 
                 if (!hasRowCondition && hasSystemActions) {
                     const mockOrFirstId = (state.rows && state.rows.length > 0) ? state.rows[0].id : 'sys_cross_mock';
-                    await AdvancedAutomations.evaluate(tId, mockOrFirstId, false, null, sourceTableId, false, null, auto.id, false, recursionDepth + 1, true);
+                    await AdvancedAutomations.evaluate(tId, mockOrFirstId, false, null, sourceTableId, false, null, auto.id, false, recursionDepth + 1, true, null, false, callChain);
                     if (hasRowUpdates && state.rows) {
                         for (const r of state.rows) {
-                            await AdvancedAutomations.evaluate(tId, r.id, false, null, sourceTableId, false, null, auto.id, false, recursionDepth + 1, false, null, true);
+                            await AdvancedAutomations.evaluate(tId, r.id, false, null, sourceTableId, false, null, auto.id, false, recursionDepth + 1, false, null, true, callChain);
                         }
                     }
                 } else if (state.rows) {
                     for (const r of state.rows) {
-                        await AdvancedAutomations.evaluate(tId, r.id, false, null, sourceTableId, false, null, auto.id, false, recursionDepth + 1);
+                        await AdvancedAutomations.evaluate(tId, r.id, false, null, sourceTableId, false, null, auto.id, false, recursionDepth + 1, false, null, false, callChain);
                     }
                 }
             }
@@ -611,7 +631,7 @@ const AdvancedAutomations = {
         return new Date(dateStr).getTime();
     },
 
-    evaluate: async (tableId, rowId, isNewRow = false, oldRowContext = null, crossDbTriggerId = null, isTimerEvent = false, noteChangeOverride = null, targetAutoId = null, isOnLoadEvent = false, recursionDepth = 0, isSystemActionOnly = false, executedAutoIds = null, skipGlobalSystemActions = false) => {
+    evaluate: async (tableId, rowId, isNewRow = false, oldRowContext = null, crossDbTriggerId = null, isTimerEvent = false, noteChangeOverride = null, targetAutoId = null, isOnLoadEvent = false, recursionDepth = 0, isSystemActionOnly = false, executedAutoIds = null, skipGlobalSystemActions = false, callChain = null) => {
         
         // Controllo del loop dipendente dalla profondità di ricorsione
         if (recursionDepth > 10) {
@@ -654,8 +674,10 @@ const AdvancedAutomations = {
                 if (!auto.active || !auto.isValid) continue;
                 if (auto.actions.length === 0) continue;
 
-                // Evita di rieseguire la stessa identica regola nella stessa catena di eventi
+                // Evita di rieseguire la stessa identica regola nella stessa catena di eventi o ciclo insert_row/cross-DB
                 if (executedAutoIds.has(auto.id)) continue;
+                const chainKey = `${tableId}:${auto.id}`;
+                if (callChain && callChain.has(chainKey)) continue;
 
                 const isTimerTriggered = auto.triggers.some(t => t.colId === 'SYS_TIMER');
                 const isOnLoadTriggered = auto.triggers.some(t => t.colId === 'SYS_ON_LOAD');
@@ -788,6 +810,7 @@ const AdvancedAutomations = {
                         if (act.colId === 'SYS_ACTION') {
                             if (actType === 'stop_execution') {
                                 stopAllExecution = true;
+                                break;
                             }
                             else if ((actType === 'show_toast' || actType === 'alarm') && !skipGlobalSystemActions) {
                                 let msg = act.value || '';
@@ -807,10 +830,17 @@ const AdvancedAutomations = {
                                 }
                             }
                             else if (actType === 'insert_row' && !skipGlobalSystemActions) {
+                                if (callChain && callChain.has(chainKey)) {
+                                    console.warn(`⚠️ CICLO INSERT_ROW BLOCCATO su ${chainKey}`);
+                                    continue;
+                                }
                                 const targetDbId = act.value;
                                 if (targetDbId) {
                                     const targetState = AdvancedTable.getState(targetDbId);
                                     if (targetState && !targetState.isPivot && targetState.columns.length > 0) {
+                                        const nextChain = new Set(callChain || []);
+                                        nextChain.add(chainKey);
+
                                         let newTitle = act.value2 || I18n.t('adv_auto_core.default_record_title');
                                         if (newTitle.startsWith('=')) {
                                             newTitle = await AdvancedTable.executeAsyncScript(newTitle.substring(1), row, state.columns, tableId, state.title, vRow.virtualCells);
@@ -842,9 +872,9 @@ const AdvancedAutomations = {
                                             Store.triggerAutoSave();
                                         }
 
-                                        // Passaggio della profondità ricorsiva per inibizione Loop
-                                        await AdvancedAutomations.evaluate(targetDbId, nRow.id, true, null, null, false, null, null, false, recursionDepth + 1);
-                                        await AdvancedAutomations.triggerCrossDB(targetDbId, recursionDepth + 1);
+                                        // Passaggio della profondità ricorsiva e callChain per inibizione Loop
+                                        await AdvancedAutomations.evaluate(targetDbId, nRow.id, true, null, null, false, null, null, false, recursionDepth + 1, false, null, false, nextChain);
+                                        await AdvancedAutomations.triggerCrossDB(targetDbId, recursionDepth + 1, nextChain);
                                         
                                         if (!isTimerEvent && !isOnLoadEvent) AdvancedAutomations._notifyFired();
                                     }
@@ -1099,7 +1129,7 @@ const AdvancedAutomations = {
                 if (!isTimerEvent && !isOnLoadEvent && !stopAllExecution) {
                     if (rowChanged) {
                         AdvancedAutomations._notifyFired();
-                        await AdvancedAutomations.evaluate(tableId, rowId, false, preEvalRowContext, null, false, null, null, false, recursionDepth + 1, false, executedAutoIds);
+                        await AdvancedAutomations.evaluate(tableId, rowId, false, preEvalRowContext, null, false, null, null, false, recursionDepth + 1, false, executedAutoIds, false, callChain);
                     }
                 }
             }

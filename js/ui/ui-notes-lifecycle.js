@@ -23,6 +23,7 @@
  * Aggiornamento colori inline dell'icona nodo in updateCurrentNote() tramite variabili --shell-*, mantenendo opacità piena sulle icone con colore caratteristico, ed escape HTML di note.title.
  * FIX SCROLL RESTORE ASYNC IMAGES & HISTORY PRIORITY: Riallineamento di _lastScroll su requestAnimationFrame e su evento load delle immagini, con priorità al ripristino della posizione salvata durante la navigazione sullo storico anche in presenza di una ricerca o filtro segnalibri attivo.
  * FIX RECORD NOTE RESTORE (#8): deleteNote memorizza note.linkedColId prima di svuotare row.cells[c.id] per consentire il ricollegamento automatico al ripristino dal Cestino.
+ * FIX FALSE POSITIVE BOOKMARK CHECK: updateCurrentNote() usa Editor.hasBookmarkInHTML() al posto di includes('adv-bookmark-marker') per evitare false icone arancioni sul testo puro.
  */
 
 Object.assign(UI, {
@@ -800,7 +801,9 @@ Object.assign(UI, {
             const isNoteEmpty = typeof UI.isNoteContentEmpty === 'function' ? UI.isNoteContentEmpty(note.content) : false;
             let customIcon = isNoteEmpty ? Icons.folder : Icons.file;
             let iconColorStyle = "";
-            const hasBookmark = note.content && note.content.includes('adv-bookmark-marker');
+            const hasBookmark = (typeof Editor !== 'undefined' && typeof Editor.hasBookmarkInHTML === 'function')
+                ? Editor.hasBookmarkInHTML(note.content)
+                : !!(note.content && /<span\b[^>]*\bclass=["'](?:[^"']*\s)?adv-bookmark-marker(?:\s[^"']*)?["']/i.test(note.content));
 
             // Verifica se la nota appartiene al ramo di un record di database (diretto o tramite antenati)
             const isDbDescendant = Boolean(note.isRecordNote || (() => {

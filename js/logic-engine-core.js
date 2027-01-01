@@ -10,6 +10,7 @@
  * per verificare la presenza di sottostringhe tra gli elementi dell'array.
  * FIX UNIFIED ACCESSOR (CELLS VS VIRTUALCELLS): Accesso unificato ai dati della riga con risoluzione prioritaria
  * da virtualCells per evitare dati undefined su formule, rollup e timestamp nelle valutazioni condizionali.
+ * FIX CREATED/LAST_EDITED PARSING: Uso prioritario dei timestamp rowContext.createdAt/updatedAt con fallback parser DD/MM/YYYY.
  */
 
 // UTILITY GLOBALE PER XSS (Scudo Iniezioni HTML)
@@ -120,21 +121,42 @@ const LogicEngine = {
         }
 
         if (['date', 'datetime', 'created_time', 'last_edited_time'].includes(colDef.type)) {
+            const parseDateValue = (v) => {
+                if (v === undefined || v === null || v === '') return NaN;
+                if (typeof v === 'number') return v;
+                if (typeof v === 'string') {
+                    const s = v.trim();
+                    const itMatch = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2}))?/);
+                    if (itMatch) {
+                        const iso = `${itMatch[3]}-${itMatch[2].padStart(2, '0')}-${itMatch[1].padStart(2, '0')}` +
+                            (itMatch[4] ? `T${itMatch[4].padStart(2, '0')}:${itMatch[5]}` : '');
+                        return new Date(iso).getTime();
+                    }
+                }
+                return new Date(v).getTime();
+            };
+
             let cellStart = null;
             let cellEnd = null;
 
-            if (colDef.type === 'created_time') cellStart = new Date(resolvedCurrentVal).getTime();
-            else if (colDef.type === 'last_edited_time') cellStart = new Date(resolvedCurrentVal).getTime();
-            else if (typeof resolvedCurrentVal === 'object' && resolvedCurrentVal !== null) {
-                cellStart = resolvedCurrentVal.start ? new Date(resolvedCurrentVal.start).getTime() : NaN;
-                cellEnd = resolvedCurrentVal.end ? new Date(resolvedCurrentVal.end).getTime() : NaN;
+            if (colDef.type === 'created_time') {
+                cellStart = (rowContext && rowContext.createdAt !== undefined && rowContext.createdAt !== null)
+                    ? new Date(rowContext.createdAt).getTime()
+                    : parseDateValue(resolvedCurrentVal);
+            } else if (colDef.type === 'last_edited_time') {
+                cellStart = (rowContext && rowContext.updatedAt !== undefined && rowContext.updatedAt !== null)
+                    ? new Date(rowContext.updatedAt).getTime()
+                    : parseDateValue(resolvedCurrentVal);
+            } else if (typeof resolvedCurrentVal === 'object' && resolvedCurrentVal !== null) {
+                cellStart = resolvedCurrentVal.start ? parseDateValue(resolvedCurrentVal.start) : NaN;
+                cellEnd = resolvedCurrentVal.end ? parseDateValue(resolvedCurrentVal.end) : NaN;
             } else {
-                cellStart = new Date(resolvedCurrentVal).getTime();
+                cellStart = parseDateValue(resolvedCurrentVal);
             }
 
             let oldStart = null;
-            if (typeof oldVal === 'object' && oldVal !== null) oldStart = oldVal.start ? new Date(oldVal.start).getTime() : NaN;
-            else oldStart = new Date(oldVal).getTime();
+            if (typeof oldVal === 'object' && oldVal !== null) oldStart = oldVal.start ? parseDateValue(oldVal.start) : NaN;
+            else oldStart = parseDateValue(oldVal);
 
             if (operator === 'empty') return isNaN(cellStart);
             if (operator === 'not_empty') return !isNaN(cellStart);

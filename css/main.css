@@ -949,6 +949,47 @@ aside.collapsed {
 }
 
 /* --- SOMMARIO DINAMICO TOC NELL'ALBERO LATERALE (H1, H2, H3) --- */
+.dynamic-toc-container {
+    position: relative;
+}
+
+.toc-collapse-guide {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: -4px;
+    width: 16px;
+    cursor: pointer;
+    z-index: 2;
+}
+
+.toc-collapse-guide::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 2px;
+    background: transparent;
+    transition: background-color 0.15s ease;
+}
+
+.toc-collapse-guide:hover::before {
+    background: var(--shell-active-text, var(--accent-color));
+}
+
+.toc-collapsed-row {
+    padding-left: 6px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    gap: 4px;
+    color: var(--shell-text-secondary, var(--text-secondary));
+}
+
+.toc-collapsed-row svg {
+    flex-shrink: 0;
+}
+
 .toc-node {
     display: flex;
     align-items: center;

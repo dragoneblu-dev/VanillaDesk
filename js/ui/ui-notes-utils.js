@@ -8,6 +8,7 @@
  * Voci di menu contestuali per mostrare/nascondere le proprietà in cima alla pagina.
  * Gestione e sincronizzazione del controllo ortografico (spellcheck) attivabile/disattivabile per singola nota.
  * Menu contestuale rapido sul click destro dei nodi nota nella sidebar (openTreeNoteMenu), con voce "Vai al segnalibro corrente" se presente.
+ * FIX FALSE POSITIVE BOOKMARK CHECK: openTreeNoteMenu() usa Editor.hasBookmarkInHTML() al posto di includes('adv-bookmark-marker') sulle note non aperte.
  */
 
 Object.assign(UI, {
@@ -149,7 +150,9 @@ Object.assign(UI, {
         const liveEditor = note.id === AppState.currentNoteId ? document.getElementById('noteContent') : null;
         const hasBookmark = liveEditor
             ? !!liveEditor.querySelector('.adv-bookmark-marker')
-            : !!(note.content && note.content.includes('adv-bookmark-marker'));
+            : ((typeof Editor !== 'undefined' && typeof Editor.hasBookmarkInHTML === 'function')
+                ? Editor.hasBookmarkInHTML(note.content)
+                : !!(note.content && /<span\b[^>]*\bclass=["'](?:[^"']*\s)?adv-bookmark-marker(?:\s[^"']*)?["']/i.test(note.content)));
 
         const chk = ' <span style="color:var(--accent-color); font-weight:bold; float:right;">✓</span>';
         const items = [

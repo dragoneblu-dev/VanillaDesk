@@ -26,6 +26,7 @@
  *   rimozione del tasto ridondante "Apri Record" e ottimizzazione tooltip compatti per display ridotti.
  * - PERF TREE RENDERING & SORTING: Pre-ordinamento globale unico O(N log N) al posto di sort ricorsivi per nodo,
  *   limite incrementale per singolo genitore espanso (50 figli) e cap globale DOM (250 righe) su espansioni massive.
+ * - FIX CYCLE GUARD IN FILTER: Interruzione risalita antenati in modalità filtrata su nodi già presenti in visibleInTreeSet.
  */
 
 const AdvancedTree = {
@@ -435,7 +436,7 @@ const AdvancedTree = {
 
             matchingRowIds.forEach(id => {
                 let curr = id;
-                while (curr) {
+                while (curr && !visibleInTreeSet.has(curr)) {
                     visibleInTreeSet.add(curr);
                     curr = parentMap.get(curr);
                 }

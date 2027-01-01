@@ -20,6 +20,7 @@
  * FEAT BUTTON COMMENT: Rendering di data-tooltip sui pulsanti macro di colonna quando configurato.
  * FEAT ADAPTIVE DATE RANGE: Range date/datetime in wrapper .adv-date-range-wrap (1 riga con ➔ se c'è spazio, 2 righe da:/a: se stretto) sia in modifica che in sola lettura.
  * FEAT CELL OVERFLOW OVERLAY: Le celle di testo troncate usano data-adv-cell-overflow al posto del tooltip globale per mostrare la sovrimpressione in posizione.
+ * FIX URL SECURITY & ESCAPING: Allowlist http/https/file per le celle URL ed escaping completo tramite UI.escapeHTML() e attributi data-*.
  */
 
 Object.assign(AdvancedTable, {
@@ -329,37 +330,52 @@ Object.assign(AdvancedTable, {
             return `<div id="${cellId}" class="adv-relation-container" ${containerStyle} ${clickEventRel} ${readOnlyTip}>${content}</div>`;
             
         } else if (col.type === 'url') {
-            if (isEdit) {
-                const safeVal = (val || '').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-                
-                let targetUrl = val ? val.trim().replace(/^https?:\/\/file:\/\/\//i, 'file:///') : '';
-                const hasProtocol = /^[a-zA-Z0-9+-.]+:/i.test(targetUrl);
-                const isLocalPath = /^([a-zA-Z]:[\\/]|\\\\)/i.test(targetUrl);
-                
-                if (isLocalPath) targetUrl = 'file:///' + targetUrl.replace(/\\/g, '/');
-                else if (!hasProtocol && targetUrl) targetUrl = 'https://' + targetUrl;
+            const rawUrl = String(val || '').trim();
+            const isLocalPath = /^([a-zA-Z]:[\\/]|\\\\)/i.test(rawUrl);
+            let normalizedUrl = rawUrl.replace(/^https?:\/\/file:\/\/\//i, 'file:///');
+            let isSafeUrl = false;
 
-                const openBtnHTML = targetUrl ? `<button class="adv-icon-btn" title="${I18n.t('adv_cell.open_external_link')}" onclick="event.stopPropagation(); window.open('${targetUrl}', '_blank')" style="flex-shrink:0; padding:2px; color:var(--text-secondary); margin-left:4px;">${Icons.globe}</button>` : '';
+            if (isLocalPath) {
+                normalizedUrl = 'file:///' + normalizedUrl.replace(/\\/g, '/');
+                isSafeUrl = true;
+            } else if (normalizedUrl) {
+                const hasProtocol = /^[a-zA-Z0-9+-.]+:/i.test(normalizedUrl);
+                if (!hasProtocol) {
+                    normalizedUrl = 'https://' + normalizedUrl;
+                    isSafeUrl = true;
+                } else {
+                    isSafeUrl = /^(https?|file):\/\//i.test(normalizedUrl);
+                }
+            }
+
+            if (isEdit) {
+                const safeVal = UI.escapeHTML(String(val || ''));
+                const safeUrlAttr = UI.escapeHTML(normalizedUrl);
+                const openBtnHTML = isSafeUrl
+                    ? `<button class="adv-icon-btn" title="${I18n.t('adv_cell.open_external_link')}" data-url="${safeUrlAttr}" onclick="event.stopPropagation(); window.open(this.getAttribute('data-url'), '_blank')" style="flex-shrink:0; padding:2px; color:var(--text-secondary); margin-left:4px;">${Icons.globe}</button>`
+                    : '';
                 
                 return `<div style="display:flex; align-items:center; width:100%;">
                             <div class="adv-cell-text adv-url-edit" style="${clampStyle}" contenteditable="true" data-row="${row.id}" data-col="${col.id}" placeholder="https://... o C:\\...">${safeVal}</div>
                             ${openBtnHTML}
                         </div>`;
             } else {
-                if (val) {
-                    let href = val.trim().replace(/^https?:\/\/file:\/\/\//i, 'file:///');
-                    let isLocal = href.match(/^[a-zA-Z]:[\\/]/) || href.startsWith('\\\\');
-                    if (isLocal) {
-                        href = 'file:///' + href.replace(/\\/g, '/');
+                if (rawUrl) {
+                    const safeDisplayVal = UI.escapeHTML(rawUrl);
+                    const safeHref = UI.escapeHTML(normalizedUrl);
+                    if (!isSafeUrl) {
+                        return `<div class="adv-cell-text adv-cell-readonly" style="${clampStyle}" contenteditable="false">${safeDisplayVal}</div>`;
+                    }
+                    if (isLocalPath) {
+                        const safeCopyToast = UI.escapeHTML(I18n.t('adv_record.copy_path_alert'));
                         return `<div class="adv-url-ro">
                                     <div class="adv-url-ro-text" style="${clampStyle}; ${pointerEvent}">
-                                        <a href="${href}" target="_blank" style="color:var(--accent-color); text-decoration:underline;">${val}</a>
+                                        <a href="${safeHref}" target="_blank" rel="noopener noreferrer" style="color:var(--accent-color); text-decoration:underline;">${safeDisplayVal}</a>
                                     </div>
-                                    <button class="adv-icon-btn" style="${pointerEvent} padding:2px;" onclick="event.stopPropagation(); navigator.clipboard.writeText('${val.replace(/\\/g, '\\\\')}'); if (typeof UI !== 'undefined' && UI.showToast) UI.showToast('${I18n.t('adv_record.copy_path_alert')}', 'success');" title="${I18n.t('adv_cell.copy_local_path')}">${Icons.clipboard}</button>
+                                    <button class="adv-icon-btn" style="${pointerEvent} padding:2px;" data-copy-path="${safeDisplayVal}" data-copy-toast="${safeCopyToast}" onclick="event.stopPropagation(); navigator.clipboard.writeText(this.getAttribute('data-copy-path')); if (typeof UI !== 'undefined' && UI.showToast) UI.showToast(this.getAttribute('data-copy-toast'), 'success');" title="${I18n.t('adv_cell.copy_local_path')}">${Icons.clipboard}</button>
                                 </div>`;
                     } else {
-                        if (!/^[a-zA-Z0-9+-.]+:/i.test(href)) href = 'https://' + href;
-                        return `<div class="adv-url-ro-text" style="${clampStyle}; ${pointerEvent}"><a href="${href}" target="_blank" style="color:var(--accent-color); text-decoration:underline;">${val}</a></div>`;
+                        return `<div class="adv-url-ro-text" style="${clampStyle}; ${pointerEvent}"><a href="${safeHref}" target="_blank" rel="noopener noreferrer" style="color:var(--accent-color); text-decoration:underline;">${safeDisplayVal}</a></div>`;
                     }
                 }
                 return `<span class="adv-select-empty">${I18n.t('common.empty')}</span>`;

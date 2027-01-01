@@ -24,6 +24,8 @@
  *   visualizzando sulla nota corrente sia la pillola con il numero di occorrenze che l'anteprima interattiva.
  * - Supporto alle variabili dedicate --shell-* (con fallback alle variabili standard) per icone e badge nella sidebar, mantenendo opacità piena sulle icone con colore caratteristico.
  * - FIX ESCAPE TITOLO: node.title escapato con UI.escapeHTML() prima dell'inserimento in title.innerHTML.
+ * - FIX FALSE POSITIVE BOOKMARK CHECK: Sostituito includes('adv-bookmark-marker') con Editor.hasBookmarkInHTML() in buildTreeElement() per evitare icone arancioni e filtraggi errati su testo puro.
+ * - FEAT TOC COLLAPSE GUIDE: Linea verticale cliccabile (.toc-collapse-guide) sul blocco capitoli per comprimere il TOC in una singola riga (> Indice (N)) quando esistono sotto-note (ereditando indicatore segnalibro e conteggio match di ricerca), oppure chiudere direttamente il ramo se la nota ha solo capitoli.
  */
 
 Object.assign(UI, {
@@ -711,7 +713,10 @@ Object.assign(UI, {
         }
         
         if (nodeDirectMatch && reqBook) {
-            if (!(node.content && node.content.includes('adv-bookmark-marker'))) nodeDirectMatch = false;
+            const hasBkm = (typeof Editor !== 'undefined' && typeof Editor.hasBookmarkInHTML === 'function')
+                ? Editor.hasBookmarkInHTML(node.content)
+                : !!(node.content && /<span\b[^>]*\bclass=["'](?:[^"']*\s)?adv-bookmark-marker(?:\s[^"']*)?["']/i.test(node.content));
+            if (!hasBkm) nodeDirectMatch = false;
         }
         if (nodeDirectMatch && reqFav) {
             if (!node.isMarked) nodeDirectMatch = false;
@@ -1046,7 +1051,9 @@ Object.assign(UI, {
         const isNoteEmpty = UI.isNoteContentEmpty(node.content);
         let customIcon = isNoteEmpty ? Icons.folder : Icons.file;
         let iconColorStyle = "";
-        const hasBookmark = node.content && node.content.includes('adv-bookmark-marker');
+        const hasBookmark = (typeof Editor !== 'undefined' && typeof Editor.hasBookmarkInHTML === 'function')
+            ? Editor.hasBookmarkInHTML(node.content)
+            : !!(node.content && /<span\b[^>]*\bclass=["'](?:[^"']*\s)?adv-bookmark-marker(?:\s[^"']*)?["']/i.test(node.content));
 
         if (isDbBranchNode) {
             customIcon = node.isMarked ? Icons.starFilled : Icons.recordPage;
@@ -1130,102 +1137,158 @@ Object.assign(UI, {
             blockInner.className = 'children-block-inner';
 
             if (tocHeaders.length > 0) {
-                const tocContainer = document.createElement('div');
-                tocContainer.className = 'dynamic-toc-container';
+                const validTocItems = [];
+                let totalTocMatches = 0;
 
                 tocHeaders.forEach((h, hIndex) => {
                     const hText = UI._getHeaderCleanText(h);
                     if (!hText) return;
-
-                    const tagLower = h.tagName.toLowerCase();
-                    let tocClass = 'toc-h1';
-                    if (tagLower === 'h1') {
-                        tocClass = 'toc-h1';
-                    } else if (tagLower === 'h2') {
-                        tocClass = 'toc-h2';
-                    } else if (tagLower === 'h3') {
-                        tocClass = 'toc-h3';
-                    }
-
                     const matchCount = tocMatchCounts ? tocMatchCounts[hIndex] : 0;
-                    const pillHtml = matchCount > 0
-                        ? `<span class="toc-match-pill" title="${I18n.t('common.occurrences_found', { count: matchCount })}">${matchCount}</span>`
-                        : '';
-                    const hasChapterBookmark = tocBookmarkIndices.has(hIndex);
-                    const tocIconStyle = hasChapterBookmark ? ' style="color:var(--shell-bookmark-color, var(--tx-c3)); opacity:1; font-weight:bold;"' : '';
+                    totalTocMatches += matchCount;
+                    validTocItems.push({ h, hIndex, hText, matchCount });
+                });
 
-                    const tocEl = document.createElement('div');
-                    tocEl.className = `toc-node ${tocClass}`;
-                    tocEl.innerHTML = `<span class="toc-icon"${tocIconStyle}>#</span> <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis; flex:1; min-width:0;">${UI.escapeHTML(hText)}</span>${pillHtml}`;
+                if (validTocItems.length > 0) {
+                    const tocContainer = document.createElement('div');
+                    tocContainer.className = 'dynamic-toc-container';
 
-                    if (matchCount > 0 && tocHasTerms) {
-                        tocEl.onmouseenter = (e) => {
+                    if (hasSubNotes && node._tocCollapsed === true) {
+                        const tocCollapsedRow = document.createElement('div');
+                        tocCollapsedRow.className = 'toc-node toc-collapsed-row';
+                        tocCollapsedRow.setAttribute('data-toc-collapsed-for', node.id);
+                        tocCollapsedRow.title = I18n.t('tree.toc_expand_tooltip', { count: validTocItems.length });
+
+                        const hasAnyTocBookmark = tocBookmarkIndices.size > 0;
+                        const bookmarkIconStyle = hasAnyTocBookmark ? ' style="color:var(--shell-bookmark-color, var(--tx-c3)); opacity:1; font-weight:bold;"' : '';
+                        const summaryPillHtml = (tocHasTerms && totalTocMatches > 0)
+                            ? `<span class="toc-match-pill" title="${I18n.t('common.occurrences_found', { count: totalTocMatches })}">${totalTocMatches}</span>`
+                            : '';
+
+                        tocCollapsedRow.innerHTML = `${Icons.chevronRight}<span class="toc-icon"${bookmarkIconStyle}>#</span><span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis; flex:1; min-width:0;">${UI.escapeHTML(I18n.t('tree.toc_collapsed_label', { count: validTocItems.length }))}</span>${summaryPillHtml}`;
+                        tocCollapsedRow.onclick = (e) => {
+                            e.stopPropagation();
                             UI._hideTitleOverflowPill();
-                            const st = UI._searchPreviewState;
-                            if (st && st.noteId === node.id && st.chapterHeaderIndex === hIndex) {
-                                UI._cancelHideSearchPreview();
-                                return;
-                            }
-                            if (UI._isSearchPreviewDismissed(e.clientX, e.clientY, tocEl)) return;
-                            clearTimeout(UI._searchPreviewTimer);
-                            UI._searchPreviewTimer = setTimeout(() => {
-                                UI._searchPreviewTimer = null;
-                                UI._showSearchPreviewTooltip(node, tocRawFilter, tocEl, { headerIndex: hIndex, anchorText: hText });
-                            }, 220);
+                            node._tocCollapsed = false;
+                            UI.renderTree();
                         };
-                        tocEl.onmousemove = (e) => {
-                            if (UI._isSearchPreviewDismissed(e.clientX, e.clientY, tocEl)) return;
-                            const st = UI._searchPreviewState;
-                            if (st && st.noteId === node.id && st.chapterHeaderIndex === hIndex) {
-                                UI._cancelHideSearchPreview();
-                                return;
-                            }
-                            if (!UI._searchPreviewTimer) {
-                                UI._searchPreviewTimer = setTimeout(() => {
-                                    UI._searchPreviewTimer = null;
-                                    UI._showSearchPreviewTooltip(node, tocRawFilter, tocEl, { headerIndex: hIndex, anchorText: hText });
-                                }, 220);
-                            }
-                        };
-                        tocEl.onmouseleave = (e) => {
-                            UI._hideTitleOverflowPill();
-                            if (e.relatedTarget && tocEl.contains(e.relatedTarget)) return;
-                            clearTimeout(UI._searchPreviewTimer);
-                            UI._searchPreviewTimer = null;
-                            UI._scheduleHideSearchPreview(260);
-                        };
+
+                        tocContainer.appendChild(tocCollapsedRow);
                     } else {
-                        tocEl.onmouseenter = () => UI._showTocOverflowPill(tocEl);
-                        tocEl.onmouseleave = () => UI._hideTitleOverflowPill();
-                    }
-
-                    tocEl.onclick = (e) => {
-                        e.stopPropagation();
-                        UI._hideTitleOverflowPill();
-                        if (tocHasTerms) UI._saveConsolidatedSearchHistory();
-
-                        if (matchCount > 0) {
-                            let localMarkOffset = 0;
-                            let activeEntry = null;
-                            if (UI._searchPreviewState && UI._searchPreviewState.noteId === node.id && UI._searchPreviewState.chapterHeaderIndex === hIndex) {
-                                const st = UI._searchPreviewState;
-                                if (st.activeEntryIdx >= 0 && st.entries && st.entries[st.activeEntryIdx]) {
-                                    activeEntry = st.entries[st.activeEntryIdx];
-                                    if (typeof activeEntry.firstGlobalMarkIdx === 'number') {
-                                        localMarkOffset = activeEntry.firstGlobalMarkIdx;
-                                    }
+                        const collapseGuide = document.createElement('div');
+                        collapseGuide.className = 'toc-collapse-guide';
+                        collapseGuide.title = I18n.t('tree.toc_collapse_tooltip', { count: validTocItems.length });
+                        collapseGuide.onmouseenter = () => UI._hideTitleOverflowPill();
+                        collapseGuide.onclick = (e) => {
+                            e.stopPropagation();
+                            UI._hideTitleOverflowPill();
+                            node._tocCollapsed = true;
+                            UI.renderTree();
+                            if (hasSubNotes) {
+                                const collapsedEl = document.querySelector(`.toc-collapsed-row[data-toc-collapsed-for="${node.id}"]`);
+                                if (collapsedEl && typeof collapsedEl.scrollIntoView === 'function') {
+                                    collapsedEl.scrollIntoView({ block: 'nearest' });
+                                }
+                            } else {
+                                const noteEl = document.getElementById('tree-node-' + node.id);
+                                if (noteEl && typeof noteEl.scrollIntoView === 'function') {
+                                    noteEl.scrollIntoView({ block: 'nearest' });
                                 }
                             }
-                            UI._dismissSearchPreviewOnClick(e.clientX, e.clientY);
-                            UI.jumpToChapterSearchMatch(node.id, hIndex, hText, localMarkOffset, activeEntry);
-                        } else {
-                            UI.selectNote(node.id, hText);
-                        }
-                    };
+                        };
+                        tocContainer.appendChild(collapseGuide);
 
-                    tocContainer.appendChild(tocEl);
-                });
-                blockInner.appendChild(tocContainer);
+                        validTocItems.forEach(({ h, hIndex, hText, matchCount }) => {
+                            const tagLower = h.tagName.toLowerCase();
+                            let tocClass = 'toc-h1';
+                            if (tagLower === 'h1') {
+                                tocClass = 'toc-h1';
+                            } else if (tagLower === 'h2') {
+                                tocClass = 'toc-h2';
+                            } else if (tagLower === 'h3') {
+                                tocClass = 'toc-h3';
+                            }
+
+                            const pillHtml = matchCount > 0
+                                ? `<span class="toc-match-pill" title="${I18n.t('common.occurrences_found', { count: matchCount })}">${matchCount}</span>`
+                                : '';
+                            const hasChapterBookmark = tocBookmarkIndices.has(hIndex);
+                            const tocIconStyle = hasChapterBookmark ? ' style="color:var(--shell-bookmark-color, var(--tx-c3)); opacity:1; font-weight:bold;"' : '';
+
+                            const tocEl = document.createElement('div');
+                            tocEl.className = `toc-node ${tocClass}`;
+                            tocEl.innerHTML = `<span class="toc-icon"${tocIconStyle}>#</span> <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis; flex:1; min-width:0;">${UI.escapeHTML(hText)}</span>${pillHtml}`;
+
+                            if (matchCount > 0 && tocHasTerms) {
+                                tocEl.onmouseenter = (e) => {
+                                    UI._hideTitleOverflowPill();
+                                    const st = UI._searchPreviewState;
+                                    if (st && st.noteId === node.id && st.chapterHeaderIndex === hIndex) {
+                                        UI._cancelHideSearchPreview();
+                                        return;
+                                    }
+                                    if (UI._isSearchPreviewDismissed(e.clientX, e.clientY, tocEl)) return;
+                                    clearTimeout(UI._searchPreviewTimer);
+                                    UI._searchPreviewTimer = setTimeout(() => {
+                                        UI._searchPreviewTimer = null;
+                                        UI._showSearchPreviewTooltip(node, tocRawFilter, tocEl, { headerIndex: hIndex, anchorText: hText });
+                                    }, 220);
+                                };
+                                tocEl.onmousemove = (e) => {
+                                    if (UI._isSearchPreviewDismissed(e.clientX, e.clientY, tocEl)) return;
+                                    const st = UI._searchPreviewState;
+                                    if (st && st.noteId === node.id && st.chapterHeaderIndex === hIndex) {
+                                        UI._cancelHideSearchPreview();
+                                        return;
+                                    }
+                                    if (!UI._searchPreviewTimer) {
+                                        UI._searchPreviewTimer = setTimeout(() => {
+                                            UI._searchPreviewTimer = null;
+                                            UI._showSearchPreviewTooltip(node, tocRawFilter, tocEl, { headerIndex: hIndex, anchorText: hText });
+                                        }, 220);
+                                    }
+                                };
+                                tocEl.onmouseleave = (e) => {
+                                    UI._hideTitleOverflowPill();
+                                    if (e.relatedTarget && tocEl.contains(e.relatedTarget)) return;
+                                    clearTimeout(UI._searchPreviewTimer);
+                                    UI._searchPreviewTimer = null;
+                                    UI._scheduleHideSearchPreview(260);
+                                };
+                            } else {
+                                tocEl.onmouseenter = () => UI._showTocOverflowPill(tocEl);
+                                tocEl.onmouseleave = () => UI._hideTitleOverflowPill();
+                            }
+
+                            tocEl.onclick = (e) => {
+                                e.stopPropagation();
+                                UI._hideTitleOverflowPill();
+                                if (tocHasTerms) UI._saveConsolidatedSearchHistory();
+
+                                if (matchCount > 0) {
+                                    let localMarkOffset = 0;
+                                    let activeEntry = null;
+                                    if (UI._searchPreviewState && UI._searchPreviewState.noteId === node.id && UI._searchPreviewState.chapterHeaderIndex === hIndex) {
+                                        const st = UI._searchPreviewState;
+                                        if (st.activeEntryIdx >= 0 && st.entries && st.entries[st.activeEntryIdx]) {
+                                            activeEntry = st.entries[st.activeEntryIdx];
+                                            if (typeof activeEntry.firstGlobalMarkIdx === 'number') {
+                                                localMarkOffset = activeEntry.firstGlobalMarkIdx;
+                                            }
+                                        }
+                                    }
+                                    UI._dismissSearchPreviewOnClick(e.clientX, e.clientY);
+                                    UI.jumpToChapterSearchMatch(node.id, hIndex, hText, localMarkOffset, activeEntry);
+                                } else {
+                                    UI.selectNote(node.id, hText);
+                                }
+                            };
+
+                            tocContainer.appendChild(tocEl);
+                        });
+                    }
+
+                    blockInner.appendChild(tocContainer);
+                }
             }
 
             dbElementsToInject.forEach(db => blockInner.appendChild(db));

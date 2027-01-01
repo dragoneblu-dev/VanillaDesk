@@ -97,8 +97,8 @@ Object.assign(ButtonManager, {
         colorSwatchesHtml += `</div>`;
 
         const safeComment = UI.escapeHTML(btnState.comment || '');
-        const commentLabel = I18n.t('buttons.btn_comment_label');
-        const commentPlaceholder = I18n.t('buttons.btn_comment_placeholder');
+        const commentLabel = I18n.t('adv_actions.btn_comment_label');
+        const commentPlaceholder = I18n.t('adv_actions.btn_comment_placeholder');
 
         let html = `
             <div style="display:flex; justify-content:flex-end; align-items:center; margin-bottom:5px;">

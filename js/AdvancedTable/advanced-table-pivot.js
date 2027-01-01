@@ -12,10 +12,28 @@
  * PERF PIVOT PAGINATION: Introdotta paginazione nativa (10/25/50/100/200 righe per pagina) sulla vista Tabella Pivot
  * per prevenire il blocco del DOM su raggruppamenti ad alta cardinalità, lasciando intatti Grafici e CSV.
  * FIX PIVOT TOOLBAR BUTTON: Mostrato il pulsante dedicato "Pivot" (che apre la configurazione vista analitica) quando hasChart è false, riservando il pulsante "Grafico" alla sola vista grafico.
+ * FIX PARSING NUMERICO & ESPLOSIONE TAG/RELAZIONI: Helper _parsePivotNumber condiviso tra tabella e grafico; buildPivotData e buildTimeSeriesChartData esplodono multi-select e relazioni in gruppi/serie singoli deduplicati.
  */
 
 const AdvancedPivot = {
     _lastChartHeights: {},
+
+    _parsePivotNumber: (val) => {
+        if (typeof val === 'number') return isNaN(val) ? NaN : val;
+        let s = String(val ?? '').trim().replace(/[\s\u00A0]/g, '');
+        if (!s) return NaN;
+        const hasComma = s.includes(',');
+        const hasDot = s.includes('.');
+        if (hasComma && hasDot) {
+            s = s.lastIndexOf(',') > s.lastIndexOf('.') ? s.replace(/\./g, '').replace(',', '.') : s.replace(/,/g, '');
+        } else if (hasComma) {
+            s = (s.match(/,/g) || []).length > 1 ? s.replace(/,/g, '') : s.replace(',', '.');
+        } else if (hasDot && (s.match(/\./g) || []).length > 1) {
+            s = s.replace(/\./g, '');
+        }
+        const n = parseFloat(s);
+        return isNaN(n) ? NaN : n;
+    },
 
     _isDateColumnType: (colDef) => {
         return !!(colDef && ['date', 'datetime', 'created_time', 'last_edited_time'].includes(colDef.type));
@@ -154,7 +172,7 @@ const AdvancedPivot = {
         if (vals.length === 0) return 0;
 
         if (agg.type === 'sum' || agg.type === 'avg') {
-            let nums = vals.map(v => parseFloat(String(v).replace(',', '.'))).filter(n => !isNaN(n));
+            let nums = vals.map(v => AdvancedPivot._parsePivotNumber(v)).filter(n => !isNaN(n));
             if (nums.length === 0) return 0;
             const total = nums.reduce((a, b) => a + b, 0);
             const res = agg.type === 'sum' ? total : (total / nums.length);
@@ -162,8 +180,8 @@ const AdvancedPivot = {
         }
 
         if (agg.type === 'max' || agg.type === 'min') {
-            if (!isDateCol && (isNumberCol || vals.every(v => !isNaN(parseFloat(String(v).replace(',', '.')))))) {
-                let nums = vals.map(v => parseFloat(String(v).replace(',', '.'))).filter(n => !isNaN(n));
+            if (!isDateCol && (isNumberCol || vals.every(v => !isNaN(AdvancedPivot._parsePivotNumber(v))))) {
+                let nums = vals.map(v => AdvancedPivot._parsePivotNumber(v)).filter(n => !isNaN(n));
                 if (nums.length === 0) return 0;
                 const res = agg.type === 'max' ? Math.max(...nums) : Math.min(...nums);
                 return res % 1 !== 0 ? Math.round(res * 100) / 100 : res;
@@ -316,26 +334,34 @@ const AdvancedPivot = {
                 return;
             }
 
-            let sKey = '__single__';
+            let sKeys = ['__single__'];
             if (seriesColDef) {
                 let sVal = row.virtualCells[seriesColId];
-                if (seriesColDef.type === 'relation' || seriesColDef.type === 'relation_backlink') {
+                if (seriesColDef.type === 'relation' || (seriesColDef.type === 'relation_backlink' && Array.isArray(sVal))) {
                     const details = AdvancedTable.resolveRelationDetails(seriesColDef, sVal, renderCache);
-                    sKey = details.length > 0 ? details.map(d => d.name).join(', ') : emptyLabel;
+                    const names = [...new Set(details.map(d => String(d.name || '').trim()).filter(Boolean))];
+                    sKeys = names.length > 0 ? names : [emptyLabel];
+                } else if (seriesColDef.type === 'multi-select') {
+                    const arr = Array.isArray(sVal) ? sVal : (sVal ? [sVal] : []);
+                    const items = [...new Set(arr.map(v => String(v || '').trim()).filter(Boolean))];
+                    sKeys = items.length > 0 ? items : [emptyLabel];
                 } else if (seriesColDef.type === 'created_time' || seriesColDef.type === 'last_edited_time') {
-                    sKey = AdvancedTable.formatTime(sVal) || emptyLabel;
+                    sKeys = [AdvancedTable.formatTime(sVal) || emptyLabel];
                 } else if (seriesColDef.type === 'checkbox') {
-                    sKey = sVal ? I18n.t('sidebar_filter.yes') : I18n.t('sidebar_filter.no');
+                    sKeys = [sVal ? I18n.t('sidebar_filter.yes') : I18n.t('sidebar_filter.no')];
                 } else if (Array.isArray(sVal)) {
-                    sKey = sVal.length > 0 ? sVal.join(', ') : emptyLabel;
+                    const items = [...new Set(sVal.map(v => String(v || '').trim()).filter(Boolean))];
+                    sKeys = items.length > 0 ? items : [emptyLabel];
                 } else if (typeof sVal === 'object' && sVal !== null) {
-                    sKey = AdvancedTable.getFormatDisplayValue(seriesColDef, sVal, renderCache) || emptyLabel;
+                    sKeys = [AdvancedTable.getFormatDisplayValue(seriesColDef, sVal, renderCache) || emptyLabel];
                 } else {
-                    sKey = String(sVal || '').trim() || emptyLabel;
+                    sKeys = [String(sVal || '').trim() || emptyLabel];
                 }
             }
 
-            datedItems.push({ row, dateObj: dObj, seriesKey: sKey });
+            sKeys.forEach(sKey => {
+                datedItems.push({ row, dateObj: dObj, seriesKey: sKey });
+            });
         });
 
         const timeWindow = config.timeWindow || 'auto';
@@ -591,44 +617,71 @@ const AdvancedPivot = {
             }
         });
 
+        const emptyLabel = I18n.t('adv_pivot.empty_group_label');
         const groupedData = {};
 
         sourceRows.forEach(row => {
-            let keyParts = state.groupBy.map(gColId => {
+            let keyPartsOptions = state.groupBy.map(gColId => {
                 let val = row.virtualCells[gColId];
+                const sc = sourceState.columns.find(c => c.id === gColId);
 
                 if (relationCache[gColId]) {
                     const tCache = relationCache[gColId];
                     const details = AdvancedTable.resolveRelationDetails(tCache.srcColDef, val, renderCache);
-                    if (details.length > 0) return details.map(d => d.name);
+                    const names = [...new Set(details.map(d => String(d.name || '').trim()).filter(Boolean))];
+                    return names.length > 0 ? names : [emptyLabel];
+                }
+
+                if (sc && (sc.type === 'multi-select' || (sc.type === 'relation_backlink' && Array.isArray(val)))) {
+                    const arr = Array.isArray(val) ? val : (val ? [val] : []);
+                    const items = sc.type === 'relation_backlink'
+                        ? AdvancedTable.resolveRelationDetails(sc, arr, renderCache).map(d => String(d.name || '').trim()).filter(Boolean)
+                        : arr.map(v => String(v || '').trim()).filter(Boolean);
+                    const uniqueItems = [...new Set(items)];
+                    return uniqueItems.length > 0 ? uniqueItems : [emptyLabel];
                 }
 
                 if (dateColsCache[gColId] && val) {
                     const colType = dateColsCache[gColId];
                     if (colType === 'time') {
-                        return String(val).trim() || I18n.t('adv_pivot.empty_group_label');
+                        return [String(val).trim() || emptyLabel];
                     }
                     const d = AdvancedPivot._extractDateObj(val, colType);
                     if (d) {
                         const hasTime = (colType === 'datetime' || colType === 'created_time' || colType === 'last_edited_time') &&
                                         (typeof val === 'number' || String(val).includes('T') || String(val).includes(':'));
                         if (hasTime) {
-                            return d.toLocaleDateString('it-IT') + ' ' + d.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+                            return [d.toLocaleDateString('it-IT') + ' ' + d.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })];
                         }
-                        return d.toLocaleDateString('it-IT');
+                        return [d.toLocaleDateString('it-IT')];
                     }
                 }
 
-                if (Array.isArray(val)) return val.join(', ');
-                return String(val || I18n.t('adv_pivot.empty_group_label')).trim() || I18n.t('adv_pivot.empty_group_label');
+                if (Array.isArray(val)) {
+                    const uniqueVals = [...new Set(val.map(v => String(v || '').trim()).filter(Boolean))];
+                    return uniqueVals.length > 0 ? uniqueVals : [emptyLabel];
+                }
+                return [String(val || emptyLabel).trim() || emptyLabel];
             });
 
-            let compositeKey = JSON.stringify(keyParts);
-
-            if (!groupedData[compositeKey]) {
-                groupedData[compositeKey] = { keys: keyParts, rows:[] };
+            let combos = [[]];
+            for (const partValues of keyPartsOptions) {
+                const nextCombos = [];
+                for (const prefix of combos) {
+                    for (const pv of partValues) {
+                        nextCombos.push([...prefix, pv]);
+                    }
+                }
+                combos = nextCombos;
             }
-            groupedData[compositeKey].rows.push(row);
+
+            combos.forEach(comboKeys => {
+                const compositeKey = JSON.stringify(comboKeys);
+                if (!groupedData[compositeKey]) {
+                    groupedData[compositeKey] = { keys: comboKeys, rows:[] };
+                }
+                groupedData[compositeKey].rows.push(row);
+            });
         });
 
         let pivotRows = [];
@@ -682,7 +735,7 @@ const AdvancedPivot = {
                     if (vals.length === 0) {
                         result = '-';
                     } else if (agg.type === 'sum' || agg.type === 'avg') {
-                        let nums = vals.map(v => parseFloat(v)).filter(n => !isNaN(n));
+                        let nums = vals.map(v => AdvancedPivot._parsePivotNumber(v)).filter(n => !isNaN(n));
                         if (nums.length === 0) result = '-';
                         else if (agg.type === 'sum') result = nums.reduce((a, b) => a + b, 0);
                         else if (agg.type === 'avg') result = (nums.reduce((a, b) => a + b, 0) / nums.length);
@@ -706,9 +759,9 @@ const AdvancedPivot = {
                                     result = AdvancedTable.formatTime(resDate);
                                 }
                             }
-                        } else if (isNumberCol || vals.every(v => !isNaN(parseFloat(v)))) {
-                            let nums = vals.map(v => parseFloat(v));
-                            result = agg.type === 'max' ? Math.max(...nums) : Math.min(...nums);
+                        } else if (isNumberCol || vals.every(v => !isNaN(AdvancedPivot._parsePivotNumber(v)))) {
+                            let nums = vals.map(v => AdvancedPivot._parsePivotNumber(v)).filter(n => !isNaN(n));
+                            result = nums.length === 0 ? '-' : (agg.type === 'max' ? Math.max(...nums) : Math.min(...nums));
                         } else {
                             let strings = vals.map(v => String(v));
                             strings.sort((a, b) => a.localeCompare(b));

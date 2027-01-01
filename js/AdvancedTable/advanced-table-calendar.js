@@ -20,6 +20,7 @@
  * FEAT ADAPTIVE COMPACT PROPS: Impilamento verticale adattivo (label sopra, valore al 100% sotto a sinistra) per date range, relazioni, multi-select e valori lunghi su card affiancate.
  * FEAT VIEW BUTTON LABEL: Il pulsante Vista mostra il nome del campo data selezionato abbinato all'icona Calendario.
  * FEAT HOURLY DROP LINE: Linea guida orizzontale con badge orario snappato a 15m durante il drag & drop su griglia oraria (Settimana / Sett. Lav. / Giorno).
+ * FIX NAV CLAMP, CALC DATES & AUTOMATIONS: Clamp giorno su navigazione mese/anno; ricalcolo virtualCells se dateCol o le proprietà visibili dell'evento sono calcolate; trigger automazioni e cross-DB su drag/resize effettivi.
  */
 
 const AdvancedCalendar = {
@@ -53,13 +54,21 @@ const AdvancedCalendar = {
         if (direction === 0) {
             focusDate = new Date();
         } else if (mode === 'month') {
+            const origDay = focusDate.getDate();
+            focusDate.setDate(1);
             focusDate.setMonth(focusDate.getMonth() + direction);
+            const maxDay = new Date(focusDate.getFullYear(), focusDate.getMonth() + 1, 0).getDate();
+            focusDate.setDate(Math.min(origDay, maxDay));
         } else if (mode === 'week' || mode === 'workweek') {
             focusDate.setDate(focusDate.getDate() + (direction * 7));
         } else if (mode === 'day') {
             focusDate.setDate(focusDate.getDate() + direction);
         } else if (mode === 'year') {
+            const origDay = focusDate.getDate();
+            focusDate.setDate(1);
             focusDate.setFullYear(focusDate.getFullYear() + direction);
+            const maxDay = new Date(focusDate.getFullYear(), focusDate.getMonth() + 1, 0).getDate();
+            focusDate.setDate(Math.min(origDay, maxDay));
         }
 
         state.calendarFocusDate = focusDate.getTime();
@@ -347,6 +356,12 @@ const AdvancedCalendar = {
             const dateCol = state.columns.find(c => c.id === viewState.calendarDateCol);
             if (!dateCol || ['created_time', 'last_edited_time'].includes(dateCol.type)) return;
 
+            const oldRowContext = {
+                ...row,
+                cells: JSON.parse(JSON.stringify(row.cells || {})),
+                virtualCells: JSON.parse(JSON.stringify(row.virtualCells || {}))
+            };
+
             const parseLocalMs = (val) => {
                 if (!val) return null;
                 const str = String(val).trim();
@@ -432,7 +447,10 @@ const AdvancedCalendar = {
                 }
             }
 
-            row.updatedAt = Date.now();
+            const didChange = JSON.stringify(oldRowContext.cells[dateCol.id]) !== JSON.stringify(row.cells[dateCol.id]);
+            if (didChange) {
+                row.updatedAt = Date.now();
+            }
             if (typeof AdvancedTable.buildVirtualRow === 'function') {
                 const freshVRow = AdvancedTable.buildVirtualRow(realTableId, row, state);
                 row.virtualCells = freshVRow.virtualCells;
@@ -442,6 +460,11 @@ const AdvancedCalendar = {
             AdvancedTable.updateDependentViews(realTableId);
             Store.triggerAutoSave();
             AdvancedTable.renderTable(targetTableId);
+
+            if (didChange && typeof AdvancedAutomations !== 'undefined') {
+                AdvancedAutomations.evaluate(realTableId, row.id, false, oldRowContext)
+                    .then(() => AdvancedAutomations.triggerCrossDB(realTableId));
+            }
 
         } catch (err) {
             console.error("Errore drag & drop calendario:", err);
@@ -555,6 +578,12 @@ const AdvancedCalendar = {
         const dateCol = state.columns.find(c => c.id === viewState.calendarDateCol);
         if (!row || !dateCol) return;
 
+        const oldRowContext = {
+            ...row,
+            cells: JSON.parse(JSON.stringify(row.cells || {})),
+            virtualCells: JSON.parse(JSON.stringify(row.virtualCells || {}))
+        };
+
         const formatMs = (ms) => {
             const d = new Date(ms);
             d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
@@ -592,7 +621,10 @@ const AdvancedCalendar = {
             }
         }
 
-        row.updatedAt = Date.now();
+        const didChange = JSON.stringify(oldRowContext.cells[dateCol.id]) !== JSON.stringify(row.cells[dateCol.id]);
+        if (didChange) {
+            row.updatedAt = Date.now();
+        }
         if (typeof AdvancedTable.buildVirtualRow === 'function') {
             const freshVRow = AdvancedTable.buildVirtualRow(rs.realTableId, row, state);
             row.virtualCells = freshVRow.virtualCells;
@@ -602,6 +634,11 @@ const AdvancedCalendar = {
         AdvancedTable.updateDependentViews(rs.realTableId);
         Store.triggerAutoSave();
         AdvancedTable.renderTable(rs.tableId);
+
+        if (didChange && typeof AdvancedAutomations !== 'undefined') {
+            AdvancedAutomations.evaluate(rs.realTableId, row.id, false, oldRowContext)
+                .then(() => AdvancedAutomations.triggerCrossDB(rs.realTableId));
+        }
     },
 
     _buildTooltipHTML: (title, timeLabelText, r, propCols) => {
@@ -843,9 +880,10 @@ const AdvancedCalendar = {
 
         let viewRows = [];
         const renderCache = {};
+        const mustRebuildDateVRow = ['formula', 'rollup', 'relation_backlink'].includes(dateCol.type);
         state.rows.forEach(r => {
-            let vRow = r.virtualCells ? r : AdvancedTable.buildVirtualRow(tableId, r, state, renderCache);
-            if (!r.virtualCells) r.virtualCells = vRow.virtualCells;
+            let vRow = (!mustRebuildDateVRow && r.virtualCells) ? r : AdvancedTable.buildVirtualRow(tableId, r, state, renderCache);
+            r.virtualCells = vRow.virtualCells;
 
             let rawDate = vRow.virtualCells[dateColId];
             if (dateCol.type === 'created_time') rawDate = vRow.createdAt || r.createdAt;
@@ -964,6 +1002,15 @@ const AdvancedCalendar = {
         const visibleCols = state.columns.filter(c => !c.hidden && !hiddenList.includes(c.id));
         const titleCol = visibleCols.length > 0 ? visibleCols[0] : state.columns[0];
         const propCols = visibleCols.filter(c => c.id !== titleCol.id && c.id !== dateColId);
+        const hasCalcVisibleProp = [titleCol, ...propCols].some(c => c && ['formula', 'rollup', 'relation_backlink'].includes(c.type));
+        const refreshedEventIds = new Set();
+        const ensureFreshVisibleRow = (r) => {
+            if (!hasCalcVisibleProp || mustRebuildDateVRow || refreshedEventIds.has(r.id)) return r;
+            const vRow = AdvancedTable.buildVirtualRow(tableId, r, state, renderCache);
+            r.virtualCells = vRow.virtualCells;
+            refreshedEventIds.add(r.id);
+            return r;
+        };
 
         // --- VISTA ANNUALE ---
         if (mode === 'year') {
@@ -1046,6 +1093,7 @@ const AdvancedCalendar = {
         }
 
         const renderEventStandard = (r) => {
+            r = ensureFreshVisibleRow(r);
             let tVal = r.virtualCells[titleCol.id] || I18n.t('editor.untitled');
             if (titleCol.type === 'record_note') {
                 const noteObj = typeof Store !== 'undefined' ? Store.getNote(tVal) : null;
@@ -1093,6 +1141,7 @@ const AdvancedCalendar = {
         };
 
         const renderEventAbsolute = (r, gridDateMs, pxPerHour, colIdx, colCount) => {
+            r = ensureFreshVisibleRow(r);
             let tVal = r.virtualCells[titleCol.id] || I18n.t('editor.untitled');
             if (titleCol.type === 'record_note') {
                 const noteObj = typeof Store !== 'undefined' ? Store.getNote(tVal) : null;
@@ -1402,6 +1451,7 @@ const AdvancedCalendar = {
             html += `<div class="adv-cal-unscheduled">
                         <b class="adv-cal-unscheduled-title">${Icons.alertTriangle} ${I18n.t('calendar_view.unscheduled_records', { count: unscheduledRows.length })}</b> 
                         ${unscheduledRows.map(r => {
+                            r = ensureFreshVisibleRow(r);
                             let tTitle = r.virtualCells[titleCol.id] || I18n.t('editor.untitled');
                             if (titleCol.type === 'record_note') {
                                 const noteObj = typeof Store !== 'undefined' ? Store.getNote(tTitle) : null;

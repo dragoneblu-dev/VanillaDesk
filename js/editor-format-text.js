@@ -12,10 +12,11 @@
  * Esportazione di Editor.cleanDOMTree per condividere la logica di sanificazione con l'evento di Paste (inclusa rimozione di <svg> privi di primitive grafiche).
  * Sanificazione rigorosa del contenuto delle celle delle tabelle semplici,
  * con srotolamento di tutti gli span parassiti, rimozione di classi non native e supporto alle celle selezionate.
-  * Preservazione degli attributi ID con prefisso 'blk_' in cleanDOMTree e riassegnazione automatica in toggleHeader.
+ * Preservazione degli attributi ID con prefisso 'blk_' in cleanDOMTree e riassegnazione automatica in toggleHeader.
  * Conversione in cleanDOMTree di strong/em/del/strike/ins/mark, preservazione 'checked' su input e gestione blocchi HTML5 (figure/figcaption, dl/dt/dd, details/summary).
  * FIX APPLY TEXT FORMAT ANTI-MATRIOSCA & GLOBAL FONT AWARE: Isolamento del canale font/dimensione in tag <font> temporanei prima di execCommand (try-finally) con rimozione di matriosche oscurate, correzione di fs-standard sulla sola selezione, e gestione di .ff-default e del font predefinito globale (evitando <span> ridondanti se coincide col font di base dell'editor).
  * FEAT MULTI-CURSORE: Riuso dei rami multi-container in toggleCase e applyTextFormat per formattare tutti i <mark class="adv-multi-cursor">.
+ * FIX PASTE PRE: cleanDOMTree converte i tag <pre> esterni (non appartenenti a widget Codice protetti) in paragrafi <p> (o <br> in td/th/li) preservando righe vuote e spazi multipli.
  */
 
 Object.assign(Editor, {
@@ -1395,6 +1396,43 @@ Object.assign(Editor, {
 
             let currentEl = el;
             let tag = currentEl.tagName.toUpperCase();
+
+            // Converte <pre> esterni (non appartenenti a widget Codice protetti) in paragrafi <p> o righe separate da <br> in celle/liste
+            if (tag === 'PRE' && !isProtectedWidget) {
+                currentEl.querySelectorAll('code').forEach(c => {
+                    const p = c.parentNode;
+                    while (c.firstChild) p.insertBefore(c.firstChild, c);
+                    c.remove();
+                });
+                const rawHtml = currentEl.innerHTML
+                    .replace(/\r\n/g, '\n')
+                    .replace(/\r/g, '\n')
+                    .replace(/<br\s*\/?>/gi, '\n');
+                const lines = rawHtml.split('\n');
+                const isInlineHost = !!(currentEl.parentNode && currentEl.parentNode.closest && currentEl.parentNode.closest('td, th, li'));
+                const frag = doc.createDocumentFragment();
+                if (isInlineHost) {
+                    lines.forEach((line, idx) => {
+                        if (idx > 0) frag.appendChild(doc.createElement('br'));
+                        const tmp = doc.createElement('div');
+                        tmp.innerHTML = line.replace(/ {2,}/g, m => '&nbsp;'.repeat(m.length));
+                        while (tmp.firstChild) frag.appendChild(tmp.firstChild);
+                    });
+                } else {
+                    lines.forEach(line => {
+                        const p = doc.createElement('p');
+                        const trimmedCheck = line.replace(/&nbsp;/gi, ' ').replace(/<[^>]+>/g, '').trim();
+                        if (!trimmedCheck && !/<img\b/i.test(line)) {
+                            p.innerHTML = '<br>';
+                        } else {
+                            p.innerHTML = line.replace(/ {2,}/g, m => '&nbsp;'.repeat(m.length));
+                        }
+                        frag.appendChild(p);
+                    });
+                }
+                currentEl.parentNode.replaceChild(frag, currentEl);
+                return null;
+            }
 
             // Rimuove <svg> privi di primitive grafiche visibili (es. icone web con <use href="..."> srotolate)
             if (tag === 'SVG' && !isProtectedWidget) {

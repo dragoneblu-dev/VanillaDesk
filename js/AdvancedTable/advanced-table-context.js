@@ -26,6 +26,7 @@
  * SIMBOLO/UNITÀ NUMERICA: Supporto opzionale numberUnit (%, €, $) in getFormatDisplayValue.
  * FIX SELF-REF & MISSING DB: Rilevazione esplicita di auto-riferimento formula in buildVirtualRow (inclusi backtick)
  * ed errore ReferenceError esplicito in _buildTabellaContext per database inesistenti/typo.
+ * FIX CIRCULAR FORMULA PROPAGATION: Propagazione di circularCols in resolveFormula per impedire la sovrascrittura del warning nei cicli indiretti.
  */
 
 Object.assign(AdvancedTable, {
@@ -686,6 +687,7 @@ Object.assign(AdvancedTable, {
             if (formulaCols.length > 0) {
                 const resolved = new Set();
                 const resolving = new Set();
+                const circularCols = new Set();
 
                 const buildColRefRegex = (targetCol) => {
                     const escapedName = targetCol.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -695,13 +697,14 @@ Object.assign(AdvancedTable, {
                 };
 
                 const resolveFormula = (col) => {
-                    if (resolved.has(col.id)) return;
+                    if (resolved.has(col.id)) return circularCols.has(col.id);
                     
                     // Prevenzione Paradossi / Loop Infiniti
                     if (resolving.has(col.id)) {
                         vRow.virtualCells[col.id] = I18n.t('adv_context.circular_ref_warning');
+                        circularCols.add(col.id);
                         resolved.add(col.id);
-                        return;
+                        return true;
                     }
                     
                     resolving.add(col.id);
@@ -709,19 +712,31 @@ Object.assign(AdvancedTable, {
                     // Rilevazione esplicita di auto-riferimento diretto (evita lettura di valori stale da row.cells)
                     if (col.formula && buildColRefRegex(col).test(col.formula)) {
                         vRow.virtualCells[col.id] = I18n.t('adv_context.circular_ref_warning');
+                        circularCols.add(col.id);
                         resolving.delete(col.id);
                         resolved.add(col.id);
-                        return;
+                        return true;
                     }
 
                     // Cerca dipendenze incrociate analizzando il codice sorgente della formula (sia per nome che per ID)
+                    let hasCircularDep = false;
                     formulaCols.forEach(otherCol => {
                         if (otherCol.id !== col.id && col.formula) {
                             if (buildColRefRegex(otherCol).test(col.formula)) {
-                                resolveFormula(otherCol);
+                                if (resolveFormula(otherCol)) {
+                                    hasCircularDep = true;
+                                }
                             }
                         }
                     });
+
+                    if (hasCircularDep || circularCols.has(col.id)) {
+                        vRow.virtualCells[col.id] = I18n.t('adv_context.circular_ref_warning');
+                        circularCols.add(col.id);
+                        resolving.delete(col.id);
+                        resolved.add(col.id);
+                        return true;
+                    }
 
                     // Valuta in sicurezza sapendo che le dipendenze a sinistra o destra sono già calcolate in vRow.virtualCells
                     vRow.virtualCells[col.id] = (typeof AdvancedTable.evaluateFormula === 'function') ? 
@@ -729,6 +744,7 @@ Object.assign(AdvancedTable, {
                     
                     resolving.delete(col.id);
                     resolved.add(col.id);
+                    return false;
                 };
 
                 formulaCols.forEach(col => resolveFormula(col));

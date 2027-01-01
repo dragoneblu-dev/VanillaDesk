@@ -21,6 +21,7 @@
  * - REFACTOR I18N: Rimozione integrale delle stringhe italiane hardcoded tramite chiavi I18n.t().
  * - FIX QUICK-CREATE & PEEK SAFETY: Lock idempotente contro doppio invio/click, abilitazione Quick-Create solo su target
  *   text/number validi, pulizia record_note/riferimenti/_activeRelationPeek su annullamento e avviso su effetti collaterali automazioni.
+ * - FIX PEEK TITLE & RELATION XSS: Titolo Peek risolto tramite buildVirtualRow/getFormatDisplayValue; Quick-Create e Mostra altri usano data-* escapati con UI.escapeHTML.
  */
 
 Object.assign(AdvancedTable, {
@@ -895,8 +896,15 @@ Object.assign(AdvancedTable, {
         };
 
         const titleCol = targetState.columns[0];
-        const rawTitle = titleCol ? (row.cells[titleCol.id] || I18n.t('editor.untitled')) : I18n.t('editor.untitled');
-        const safeTitle = UI.escapeHTML(String(rawTitle));
+        let rawTitle = '';
+        if (titleCol) {
+            const isCalcTitle = ['formula', 'rollup', 'relation_backlink', 'created_time', 'last_edited_time'].includes(titleCol.type);
+            const titleVal = isCalcTitle
+                ? AdvancedTable.buildVirtualRow(targetDbId, row, targetState).virtualCells[titleCol.id]
+                : (row.cells || {})[titleCol.id];
+            rawTitle = AdvancedTable.getFormatDisplayValue(titleCol, titleVal);
+        }
+        const safeTitle = UI.escapeHTML(String(rawTitle || I18n.t('editor.untitled')));
         const safeDbName = UI.escapeHTML(String(targetState.title || I18n.t('editor.database')));
 
         const overlay = document.createElement('div');
@@ -1239,7 +1247,6 @@ Object.assign(AdvancedTable, {
         const canQuickCreate = AdvancedTable._canQuickCreateForTargetCol(targetColDef, cleanFilter);
         if (cleanFilter && !hasExactMatch && AppState.isEditMode && !isProtectedTarget && canQuickCreate) {
             const safeFilter = UI.escapeHTML(cleanFilter);
-            const escapedFilter = cleanFilter.replace(/'/g, "\\'");
             const safeTabName = UI.escapeHTML(targetTabName);
             const quickPrefix = I18n.t('adv_actions.quick_create_prefix').replace(/^\+\s*/, '');
             const quickIn = I18n.t('adv_actions.quick_create_in');
@@ -1250,7 +1257,8 @@ Object.assign(AdvancedTable, {
                      style="border: 1px dashed var(--accent-color); background: var(--accent-soft-bg); margin-bottom: 6px; font-weight: bold; color: var(--accent-color); display: flex; align-items: center; justify-content: space-between; height: 38px; padding: 0 10px; cursor: pointer; border-radius: 4px; transition: background 0.15s ease;"
                      onmouseenter="this.style.background='var(--accent-soft-border)'"
                      onmouseleave="this.style.background='var(--accent-soft-bg)'"
-                     onclick="AdvancedTable.quickCreateRelationRecord('${escapedFilter}')">
+                     data-quick-title="${safeFilter}"
+                     onclick="AdvancedTable.quickCreateRelationRecord(this.getAttribute('data-quick-title'))">
                     <span style="display:flex; align-items:center; gap:6px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
                         <span style="font-size:1.15rem; line-height:1; display:inline-flex;">+</span>
                         <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${quickPrefix} "<b>${safeFilter}</b>" ${quickIn} <i>${safeTabName}</i></span>
@@ -1323,9 +1331,9 @@ Object.assign(AdvancedTable, {
             const diff = totalCount - itemsToShow.length;
             const nextBatch = Math.min(50, diff);
             const nextLimit = currentLimit + 50;
-            const safeFilter = filter.replace(/'/g, "\\'");
+            const safeFilterAttr = UI.escapeHTML(filter || '');
             
-            html += `<button class="btn" style="width:100%; margin-top:8px; justify-content:center; border-style:dashed;" onclick="AdvancedTable.renderRelationOptions('${safeFilter}', ${nextLimit})">${I18n.t('adv_actions.show_more_values', { nextBatch, diff })}</button>`;
+            html += `<button class="btn" style="width:100%; margin-top:8px; justify-content:center; border-style:dashed;" data-rel-filter="${safeFilterAttr}" onclick="AdvancedTable.renderRelationOptions(this.getAttribute('data-rel-filter'), ${nextLimit})">${I18n.t('adv_actions.show_more_values', { nextBatch, diff })}</button>`;
         }
 
         listEl.innerHTML = html;

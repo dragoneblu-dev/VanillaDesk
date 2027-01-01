@@ -18,6 +18,7 @@
  * Centralizzazione aggiornamento evidenziazioni e contatore tramite AppState.refreshSearchHighlights.
  * FIX VIEWPORT-FIRST SEARCH: resolveInitialHighlightFromPosition privilegia il primo match interamente visibile
  * nel viewport, poi uno parzialmente visibile, poi il primo successivo verso il basso e infine il wrap-around a 0.
+ * FIX FALSE POSITIVE BOOKMARK CHECK: _findNextNoteWithMatches() usa Editor.hasBookmarkInHTML() al posto di includes('adv-bookmark-marker').
  */
 
 const AppState = {
@@ -413,7 +414,9 @@ const AppState = {
                 }
                 
                 if (AppState.showBookmarksInTree) {
-                    bookmarkMatch = note.content && note.content.includes('adv-bookmark-marker');
+                    bookmarkMatch = (typeof Editor !== 'undefined' && typeof Editor.hasBookmarkInHTML === 'function')
+                        ? Editor.hasBookmarkInHTML(note.content)
+                        : !!(note.content && /<span\b[^>]*\bclass=["'](?:[^"']*\s)?adv-bookmark-marker(?:\s[^"']*)?["']/i.test(note.content));
                 }
                 if (AppState.showFavoritesInTree) {
                     favoriteMatch = note.isMarked === true;

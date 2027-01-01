@@ -3,6 +3,8 @@
  * Sottomodulo di UI.
  * Gestisce l'evidenziazione dell'Indice Laterale (TOC) sincronizzato con lo scorrimento della pagina.
  * Aggiornato per utilizzare --shell-active-text (con fallback su --accent-color) sul capitolo attivo nella sidebar.
+ * FIX OMONIMI, CLEAN TEXT & SOGLIA: Corrispondenza 1:1 per indice sui soli header non vuoti con UI._getHeaderCleanText,
+ * fallback su confronto trimmato e soglia allineata al 25% di ui-notes-nav.js.
  */
 
 Object.assign(UI, {
@@ -19,18 +21,27 @@ Object.assign(UI, {
         
         if (headers.length === 0 || tocNodes.length === 0) return;
 
-        let activeHeader = null;
+        const validHeaders = [];
+        for (let i = 0; i < headers.length; i++) {
+            const hText = (typeof UI._getHeaderCleanText === 'function')
+                ? UI._getHeaderCleanText(headers[i])
+                : headers[i].innerText.trim();
+            if (hText) validHeaders.push({ el: headers[i], text: hText });
+        }
+        if (validHeaders.length === 0) return;
+
+        let activeIdx = -1;
         const areaRect = scrollArea.getBoundingClientRect();
         
-        // Linea di innesco posizionata al 20% dello schermo (Rende l'aggancio più naturale e anticipato)
-        const triggerLine = areaRect.top + (areaRect.height * 0.2); 
+        // Linea di innesco posizionata al 25% dello schermo (coerente con la cronologia/anteprima)
+        const triggerLine = areaRect.top + (areaRect.height * 0.25); 
 
         // Scorriamo all'indietro: Il primo header (partendo dal basso) che ha superato la linea di innesco
         // verso l'alto, è quello attualmente in lettura.
-        for (let i = headers.length - 1; i >= 0; i--) {
-            const rect = headers[i].getBoundingClientRect();
+        for (let i = validHeaders.length - 1; i >= 0; i--) {
+            const rect = validHeaders[i].el.getBoundingClientRect();
             if (rect.top <= triggerLine) {
-                activeHeader = headers[i];
+                activeIdx = i;
                 break;
             }
         }
@@ -41,25 +52,40 @@ Object.assign(UI, {
             node.style.fontWeight = '';
         });
 
-        if (activeHeader) {
-            const activeText = activeHeader.innerText.trim();
-            for (let node of tocNodes) {
-                const titleSpan = node.querySelector('span:not(.toc-icon)');
-                if (titleSpan && titleSpan.innerText === activeText) {
-                    node.style.color = 'var(--shell-active-text, var(--accent-color))';
-                    node.style.fontWeight = 'bold';
-                    
-                    // Se l'albero è molto lungo, facciamo scorrere morbidamente la sidebar
-                    // affinché il capitolo evidenziato sia sempre visibile
-                    const treeContainer = document.getElementById('treeContainer');
-                    if (treeContainer) {
-                        const nodeRect = node.getBoundingClientRect();
-                        const treeRect = treeContainer.getBoundingClientRect();
-                        if (nodeRect.top < treeRect.top || nodeRect.bottom > treeRect.bottom) {
-                            node.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-                        }
+        if (activeIdx !== -1) {
+            const activeText = validHeaders[activeIdx].text;
+            let matchedNode = null;
+
+            if (tocNodes[activeIdx]) {
+                const candidateSpan = tocNodes[activeIdx].querySelector('span:not(.toc-icon)');
+                if (candidateSpan && candidateSpan.innerText.trim() === activeText) {
+                    matchedNode = tocNodes[activeIdx];
+                }
+            }
+
+            if (!matchedNode) {
+                for (let node of tocNodes) {
+                    const titleSpan = node.querySelector('span:not(.toc-icon)');
+                    if (titleSpan && titleSpan.innerText.trim() === activeText) {
+                        matchedNode = node;
+                        break;
                     }
-                    break;
+                }
+            }
+
+            if (matchedNode) {
+                matchedNode.style.color = 'var(--shell-active-text, var(--accent-color))';
+                matchedNode.style.fontWeight = 'bold';
+                
+                // Se l'albero è molto lungo, facciamo scorrere morbidamente la sidebar
+                // affinché il capitolo evidenziato sia sempre visibile
+                const treeContainer = document.getElementById('treeContainer');
+                if (treeContainer) {
+                    const nodeRect = matchedNode.getBoundingClientRect();
+                    const treeRect = treeContainer.getBoundingClientRect();
+                    if (nodeRect.top < treeRect.top || nodeRect.bottom > treeRect.bottom) {
+                        matchedNode.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                    }
                 }
             }
         }

@@ -16,6 +16,7 @@
  * Preservazione dello storico Undo/Redo della nota corrente in LRU al ritorno alla Dashboard (goHome) e tutela di _lastScroll durante isSwitchingNote.
  * FEAT LOCAL NOTE SEARCH: Ripristino automatico di AppState.searchCurrentNoteOnly = false e aggiornamento pillole ricerca su goHome() quando nessuna nota resta aperta.
  * FIX HISTORY CHAPTER RESTORE: Fallback su entry.chapter in navHistoryBack, navHistoryForward e jumpToNavHistoryIndex quando note._lastScroll non è valorizzato, allineando l'apertura alla posizione mostrata dall'anteprima.
+ * FIX GO UP ORPHAN/TRASHED PARENT: Risalita oltre genitori cestinati o mancanti tramite _findValidAncestorNote in updateNavHistoryUI, goUpOneLevel e openGoUpMenu, con fallback a Home.
  */
 
 Object.assign(UI, {
@@ -28,6 +29,20 @@ Object.assign(UI, {
 
     _getNavHistoryId: (entry) => (entry && typeof entry === 'object') ? entry.id : entry,
     _getNavHistoryChapter: (entry) => (entry && typeof entry === 'object') ? (entry.chapter || null) : null,
+
+    _findValidAncestorNote: (startNote) => {
+        const visited = new Set();
+        if (startNote && startNote.id) visited.add(startNote.id);
+        let currId = startNote ? startNote.parentId : null;
+        while (currId && !visited.has(currId)) {
+            visited.add(currId);
+            const parentNote = Store.getNote(currId);
+            if (!parentNote) break;
+            if (!parentNote.deletedAt) return parentNote;
+            currId = parentNote.parentId;
+        }
+        return null;
+    },
 
     getCurrentActiveChapterTitle: () => {
         const editor = document.getElementById('noteContent');
@@ -119,7 +134,7 @@ Object.assign(UI, {
         if (btnUp) {
             if (AppState.currentNoteId) {
                 const currentNote = Store.getNote(AppState.currentNoteId);
-                const canGoUp = currentNote && (currentNote.parentId || (currentNote.isRecordNote && currentNote.linkedTableId));
+                const canGoUp = currentNote && ((currentNote.isRecordNote && currentNote.linkedTableId) || !!UI._findValidAncestorNote(currentNote));
                 btnUp.disabled = !canGoUp;
                 btnUp.style.opacity = canGoUp ? '1' : '0.3';
                 btnUp.style.cursor = canGoUp ? 'pointer' : 'default';
@@ -556,15 +571,17 @@ Object.assign(UI, {
 
             if (curr.parentId && !visited.has(curr.parentId)) {
                 const parentNote = Store.getNote(curr.parentId);
-                if (parentNote && !parentNote.deletedAt) {
+                if (parentNote) {
                     visited.add(parentNote.id);
-                    const pTitle = parentNote.title || I18n.t('editor.untitled');
-                    const pLabel = pTitle.length > 45 ? pTitle.slice(0, 42) + '...' : pTitle;
-                    items.push({
-                        icon: parentNote.isRecordNote ? Icons.recordPage : Icons.file,
-                        label: UI.escapeHTML(pLabel),
-                        onClick: () => UI.selectNote(parentNote.id)
-                    });
+                    if (!parentNote.deletedAt) {
+                        const pTitle = parentNote.title || I18n.t('editor.untitled');
+                        const pLabel = pTitle.length > 45 ? pTitle.slice(0, 42) + '...' : pTitle;
+                        items.push({
+                            icon: parentNote.isRecordNote ? Icons.recordPage : Icons.file,
+                            label: UI.escapeHTML(pLabel),
+                            onClick: () => UI.selectNote(parentNote.id)
+                        });
+                    }
                     curr = parentNote;
                     continue;
                 }
@@ -572,8 +589,8 @@ Object.assign(UI, {
             break;
         }
 
-        if (items.length > 0) {
-            items.push({ type: 'divider' });
+        if (items.length > 0 || startNote.parentId || (startNote.isRecordNote && startNote.linkedTableId)) {
+            if (items.length > 0) items.push({ type: 'divider' });
             items.push({
                 icon: Icons.book || Icons.file,
                 label: UI.escapeHTML(I18n.t('home_dashboard.title')),
@@ -653,8 +670,11 @@ Object.assign(UI, {
         }
 
         if (note.parentId) {
-            UI.selectNote(note.parentId);
-            return;
+            const validParent = UI._findValidAncestorNote(note);
+            if (validParent) {
+                UI.selectNote(validParent.id);
+                return;
+            }
         }
 
         UI.goHome();

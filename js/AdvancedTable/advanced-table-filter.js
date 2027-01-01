@@ -19,11 +19,12 @@
  * voce cliccabile "Mostra altri {batch} di {remaining}" per caricare i successivi a blocchi, scrematura incrementale in memoria
  * sull'elenco completo non troncato e ordinamento accelerato tramite Intl.Collator.
  * FIX TOGGLE CLOSE: Chiusura pulita dei menu Filtra e Viste Salvate al secondo click sullo stesso pulsante tramite UI.Menu.consumeToggleClose.
+ * FIX PER-TABLE DEBOUNCE: Sostituito _filterTimeout globale con mappa _filterTimeouts per tabella in applyFilter.
  */
 
 Object.assign(AdvancedTable, {
 
-    _filterTimeout: null,
+    _filterTimeouts: {},
     _currentFilterInput: null,
     _activeAutocompleteData: null,
 
@@ -859,8 +860,10 @@ Object.assign(AdvancedTable, {
 
         AdvancedTable.setState(tableId, state);
         
-        clearTimeout(AdvancedTable._filterTimeout);
-        AdvancedTable._filterTimeout = setTimeout(() => {
+        if (!AdvancedTable._filterTimeouts) AdvancedTable._filterTimeouts = {};
+        clearTimeout(AdvancedTable._filterTimeouts[tableId]);
+        AdvancedTable._filterTimeouts[tableId] = setTimeout(() => {
+            delete AdvancedTable._filterTimeouts[tableId];
             AdvancedTable.renderTable(tableId);
             Store.triggerAutoSave();
         }, 350);

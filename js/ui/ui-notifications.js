@@ -12,6 +12,7 @@
  * FIX DOM DEFENSIVE RESILIENCE: Risoluzione sicura del target di montaggio (document.body con fallback su document.documentElement)
  * e guardie perenni su contains() e remove() nei timer asincroni per prevenire eccezioni in ambienti di test.
  * FIX AUDIO AUTOPLAY WARNING: Catch difensivo su AudioContext.resume() per eliminare errori console durante test headless.
+ * FIX SNOOZE FALLBACK: Fallback al timer temporaneo in memoria (con toast di conferma) se Editor.snoozeBookmark restituisce false.
  */
 
 Object.assign(UI, {
@@ -333,8 +334,11 @@ Object.assign(UI, {
 
             // Se l'allarme proviene da un segnalibro fisico, posticipa direttamente sulla nota
             if (noteId && typeof Editor !== 'undefined' && typeof Editor.snoozeBookmark === 'function') {
-                Editor.snoozeBookmark(noteId, bookmarkId, minutes);
-                return;
+                const snoozed = Editor.snoozeBookmark(noteId, bookmarkId, minutes);
+                if (snoozed !== false) return;
+                if (typeof UI.showToast === 'function') {
+                    UI.showToast(I18n.t('bookmarks.toast_snoozed', { minutes: minutes }), "info");
+                }
             }
 
             // Fallback per promemoria non vincolati a un segnalibro specifico

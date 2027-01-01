@@ -565,6 +565,9 @@ conflict: {
     toast_reloaded: "Nota ricaricata da disco. Le tue modifiche sono recuperabili con Ctrl+Z."
 },
 tree: {
+    toc_collapsed_label: "Indice ({count})",
+    toc_collapse_tooltip: "Comprimi indice ({count})",
+    toc_expand_tooltip: "Espandi indice ({count})",
     scope_local_note: "Questa nota",
     scope_local_note_title: "Ricerca limitata alla nota aperta (Ctrl+F) — Clicca per cercare in tutto il Workspace",
     scope_workspace: "Workspace",
@@ -2685,6 +2688,9 @@ conflict: {
     toast_reloaded: "Note reloaded from disk. Your edits can be restored with Ctrl+Z."
 },
 tree: {
+    toc_collapsed_label: "Outline ({count})",
+    toc_collapse_tooltip: "Collapse outline ({count})",
+    toc_expand_tooltip: "Expand outline ({count})",
     scope_local_note: "This note",
     scope_local_note_title: "Search limited to open note (Ctrl+F) — Click to search entire Workspace",
     scope_workspace: "Workspace",
@@ -4803,6 +4809,9 @@ conflict: {
     toast_reloaded: "Nota recargada desde el disco. Tus cambios se pueden recuperar con Ctrl+Z."
 },
 tree: {
+    toc_collapsed_label: "Índice ({count})",
+    toc_collapse_tooltip: "Contraer índice ({count})",
+    toc_expand_tooltip: "Expandir índice ({count})",
     scope_local_note: "Esta nota",
     scope_local_note_title: "Búsqueda limitada a la nota abierta (Ctrl+F) — Haz clic para buscar en todo el Workspace",
     scope_workspace: "Workspace",
@@ -6921,6 +6930,9 @@ conflict: {
     toast_reloaded: "Notiz von Festplatte neu geladen. Änderungen können mit Strg+Z wiederhergestellt werden."
 },
 tree: {
+    toc_collapsed_label: "Gliederung ({count})",
+    toc_collapse_tooltip: "Gliederung einklappen ({count})",
+    toc_expand_tooltip: "Gliederung ausklappen ({count})",
     scope_local_note: "Diese Notiz",
     scope_local_note_title: "Suche auf geöffnete Notiz beschränkt (Ctrl+F) — Klicken für gesamten Workspace",
     scope_workspace: "Workspace",
