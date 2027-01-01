@@ -71,7 +71,7 @@ menu: {
     no_backup_warning: "Nessun backup offline",
     confirm_delete: "Sei sicuro di voler eliminare questo Workspace dal browser? Tutti i dati non esportati andranno persi.",
     browser_workspaces: "Workspace nel Browser (IDB)...",
-    fsaa_unsupported_tooltip: "Non supportato su questo browser. Richiede Google Chrome, Microsoft Edge, Brave o Opera con supporto File System Access API."
+    fsaa_unsupported_tooltip: "Non supportato su questo browser. Richiede Google Chrome, Microsoft Edge o Opera con supporto File System Access API."
 },
 obsidian_importer: {
     drawer_title: "Importa Vault Obsidian",
@@ -2138,7 +2138,6 @@ workflow: {
 
     en: {
 common: {
-    done_editing: "Listo",
     done_editing: "Done",
     save: "Save",
     saved: "Saved",
@@ -2197,7 +2196,7 @@ menu: {
     no_backup_warning: "No offline backup",
     confirm_delete: "Are you sure you want to delete this Workspace from the browser? All unexported data will be lost.",
     browser_workspaces: "Browser Workspaces (IDB)...",
-    fsaa_unsupported_tooltip: "Not supported on this browser. Requires Google Chrome, Microsoft Edge, Brave, or Opera with File System Access API support."
+    fsaa_unsupported_tooltip: "Not supported on this browser. Requires Google Chrome, Microsoft Edge, or Opera with File System Access API support."
 },
 obsidian_importer: {
     drawer_title: "Import Obsidian Vault",
@@ -4260,7 +4259,7 @@ workflow: {
 
     es: {
 common: {
-    done_editing: "Fertig",
+    done_editing: "Listo",
     save: "Guardar",
     saved: "Guardado",
     saving: "Guardando...",
@@ -4318,7 +4317,7 @@ menu: {
     no_backup_warning: "Sin copia sin conexión",
     confirm_delete: "¿Estás seguro de que deseas eliminar este Espacio de Trabajo del navegador? Se perderán todos los datos no exportados.",
     browser_workspaces: "Espacios en el Navegador (IDB)...",
-    fsaa_unsupported_tooltip: "No compatible con este navegador. Requiere Google Chrome, Microsoft Edge, Brave u Opera con soporte para File System Access API."
+    fsaa_unsupported_tooltip: "No compatible con este navegador. Requiere Google Chrome, Microsoft Edge u Opera con soporte para File System Access API."
 },
 obsidian_importer: {
     drawer_title: "Importar Vault de Obsidian",
@@ -6049,7 +6048,6 @@ buttons: {
     warn_no_rows_matched: "Ningún registro cumplió las condiciones. Operación ignorada."
 },
 columns_widget: {
-    insert_line_below: "Zeile darunter einfügen",
     insert_line_below: "Insertar línea debajo",
     opt_title: "Configurar Columnas",
     col_count_group: "Número de Columnas",
@@ -6382,6 +6380,7 @@ workflow: {
 
     de: {
 common: {
+    done_editing: "Fertig",
     save: "Speichern",
     saved: "Gespeichert",
     saving: "Wird gespeichert...",
@@ -6439,7 +6438,7 @@ menu: {
     no_backup_warning: "Kein Offline-Backup",
     confirm_delete: "Möchten Sie diesen Workspace wirklich aus dem Browser löschen? Alle nicht exportierten Daten gehen verloren.",
     browser_workspaces: "Browser-Workspaces (IDB)...",
-    fsaa_unsupported_tooltip: "In diesem Browser nicht unterstützt. Erfordert Google Chrome, Microsoft Edge, Brave oder Opera mit File System Access API-Unterstützung."
+    fsaa_unsupported_tooltip: "In diesem Browser nicht unterstützt. Erfordert Google Chrome, Microsoft Edge oder Opera mit Unterstützung für die File System Access API."
 },
 obsidian_importer: {
     drawer_title: "Obsidian-Vault importieren",
@@ -8170,6 +8169,7 @@ buttons: {
     warn_no_rows_matched: "Kein Datensatz erfüllt die Bedingungen. Vorgang übersprungen."
 },
 columns_widget: {
+    insert_line_below: "Zeile darunter einfügen",
     opt_title: "Spalten konfigurieren",
     col_count_group: "Anzahl der Spalten",
     col_1: "Normaler Text (Spalten löschen)",

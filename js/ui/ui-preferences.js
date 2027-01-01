@@ -70,7 +70,7 @@ Object.assign(UI, {
         // Rilevamento supporto File System Access API (Chromium vs Firefox/Safari)
         const hasFsaa = typeof window.showDirectoryPicker === 'function';
         const fsaaUnsupportedTooltip = I18n.t('menu.fsaa_unsupported_tooltip') || 
-            "Non supportato su questo browser. Richiede Google Chrome, Microsoft Edge, Brave o Opera.";
+            "Non supportato su questo browser. Richiede Google Chrome, Microsoft Edge o Opera.";
 
         const items = [
             {

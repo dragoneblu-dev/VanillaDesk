@@ -17,6 +17,7 @@
  * - FIX A02/A03/A04/A06/A07/A09: Risoluzione asset e note anti-collisione, aggancio diretto data-image-ref/data-audio-ref
  *   senza onerror inline né src relativo morto, elenco embed non supportati, rollback atomico su errore in RAM/DB/asset.
  * - FIX A07b: Verifica esplicita dell'esito di Store.saveToFile per attivare il rollback in caso di errori di scrittura su disco.
+ * - FIX A01 NODO ASSETS VUOTO: Escluse da dirEntries le directory prive di note Markdown nel proprio sotto-albero (es. assets/).
  * CLEAN I18N CALLS: Chiamate dirette a I18n.t() senza stringhe di fallback duplicate o testi hardcoded.
  */
 
@@ -259,11 +260,22 @@ const ObsidianImporter = {
                 updateProgress(I18n.t('obsidian_importer.copying_assets', { current: processedAssets, total: totalAssets }), assetPct, 100);
             }
 
-            // 5. Creazione nodi cartella come note genitore in VanillaDesk
-            const folderNoteMap = new Map();
-            dirEntries.sort((a, b) => a.path.split('/').length - b.path.split('/').length);
+            // 5. Creazione nodi cartella come note genitore in VanillaDesk (solo directory che contengono note .md nel sotto-albero)
+            const dirsWithMarkdown = new Set();
+            for (const f of fileEntries) {
+                let p = f.parentPath;
+                while (p) {
+                    dirsWithMarkdown.add(p);
+                    const slashIdx = p.lastIndexOf('/');
+                    p = slashIdx > -1 ? p.slice(0, slashIdx) : '';
+                }
+            }
+            const foldersToCreate = dirEntries.filter(d => dirsWithMarkdown.has(d.path));
 
-            for (const dir of dirEntries) {
+            const folderNoteMap = new Map();
+            foldersToCreate.sort((a, b) => a.path.split('/').length - b.path.split('/').length);
+
+            for (const dir of foldersToCreate) {
                 const folderNoteId = Store.generateId();
                 const parentFolderId = dir.parentPath ? folderNoteMap.get(dir.parentPath) : vaultRootNoteId;
                 const now = new Date().toISOString();
@@ -488,7 +500,7 @@ const ObsidianImporter = {
 
             const toastMsg = I18n.t('obsidian_importer.toast_success', { 
                 notes: totalFiles, 
-                folders: dirEntries.length, 
+                folders: foldersToCreate.length, 
                 assets: savedAssets.length 
             });
 
