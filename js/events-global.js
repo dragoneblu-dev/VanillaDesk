@@ -28,6 +28,7 @@
  * FIX CTRL+F VIEWPORT ANCHOR: Resetta _currentHighlightIndex = -1 su riattivazione di Ctrl+F/Ctrl+Shift+F con testo già presente per ripartire dalla parte visibile della nota.
  * FIX SIMPLE TABLE SCROLL TRIGGERS: Aggiornamento in tempo reale dei trigger delle tabelle semplici su scroll di #editorScrollContent anziché nasconderli.
  * FIX MULTI-CURSORE EXIT & ENTER: Delega Enter a Editor.handleMultiCursorEnter per andare a capo su tutte le occorrenze selezionate; chiude pulitamente su Tab, ArrowUp, ArrowDown, Ctrl+Z, Ctrl+Shift+Z e Ctrl+Y; aggiunta scorciatoia Ctrl+Shift+L per Editor.selectAllMultiCursor().
+ * FEAT MULTI-CURSORE ARROWS & DELETE: Delega ArrowLeft/ArrowRight (con/senza Shift) a handleMultiCursorArrow e Backspace/Delete a handleMultiCursorDelete quando il multi-cursore è attivo.
  */
 
 window.EventsGlobal = window.EventsGlobal || {};
@@ -403,13 +404,23 @@ Object.assign(EventsGlobal, {
 
             const isInsideAdvDb = !!(e.target && e.target.closest && e.target.closest('.adv-table-wrapper, .widget-type-database, .widget-type-pivot'));
 
-            // Uscita pulita o gestione Invio nel multi-cursore
+            // Uscita pulita o gestione Invio/Frecce/Backspace/Delete nel multi-cursore
             if (typeof Editor !== 'undefined' && Editor.multiSelectActive) {
                 if (e.key === 'Enter') {
                     if (typeof Editor.handleMultiCursorEnter === 'function') {
                         Editor.handleMultiCursorEnter(e);
                     }
                     return;
+                }
+                if (!isCtrlOrCmd && !e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+                    if (typeof Editor.handleMultiCursorArrow === 'function' && Editor.handleMultiCursorArrow(e)) {
+                        return;
+                    }
+                }
+                if (!isCtrlOrCmd && !e.altKey && (e.key === 'Backspace' || e.key === 'Delete')) {
+                    if (typeof Editor.handleMultiCursorDelete === 'function' && Editor.handleMultiCursorDelete(e)) {
+                        return;
+                    }
                 }
                 if (e.key === 'Tab' || e.key === 'ArrowUp' || e.key === 'ArrowDown') {
                     Editor.clearMultiCursor();

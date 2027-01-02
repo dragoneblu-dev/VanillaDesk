@@ -1851,6 +1851,8 @@ inline_notes: {
     btn_save: "Salva Appunto"
 },
 editor_alerts: {
+    multicursor_boundary_blocked: "Spostamento bloccato: una delle occorrenze ha raggiunto il limite del blocco o un elemento protetto.",
+    multicursor_moved_locked: "Impossibile aggiungere altre occorrenze dopo aver spostato o modificato la selezione.",
     multicursor_whole_word: "Parola intera",
     multicursor_whole_word_title: "Attiva/disattiva la corrispondenza per parola intera",
     multicursor_case_sensitive: "Maiusc./Minusc.",
@@ -3972,6 +3974,8 @@ inline_notes: {
     btn_save: "Save Footnote"
 },
 editor_alerts: {
+    multicursor_boundary_blocked: "Movement blocked: one of the occurrences reached a block boundary or a protected element.",
+    multicursor_moved_locked: "Cannot add more occurrences after moving or modifying the selection.",
     multicursor_whole_word: "Whole word",
     multicursor_whole_word_title: "Toggle whole word matching",
     multicursor_case_sensitive: "Case sensitive",
@@ -6093,6 +6097,8 @@ inline_notes: {
     btn_save: "Guardar Nota"
 },
 editor_alerts: {
+    multicursor_boundary_blocked: "Movimiento bloqueado: una de las ocurrencias alcanzó el límite del bloque o un elemento protegido.",
+    multicursor_moved_locked: "No se pueden añadir más ocurrencias después de mover o modificar la selección.",
     multicursor_whole_word: "Palabra completa",
     multicursor_whole_word_title: "Activar/desactivar coincidencia de palabra completa",
     multicursor_case_sensitive: "Mayús./Minús.",
@@ -8214,6 +8220,8 @@ inline_notes: {
     btn_save: "Fußnote speichern"
 },
 editor_alerts: {
+    multicursor_boundary_blocked: "Bewegung blockiert: Eines der Vorkommen hat eine Blockgrenze oder ein geschütztes Element erreicht.",
+    multicursor_moved_locked: "Nach dem Verschieben oder Ändern der Auswahl können keine weiteren Vorkommen hinzugefügt werden.",
     multicursor_whole_word: "Ganzes Wort",
     multicursor_whole_word_title: "Übereinstimmung für ganze Wörter umschalten",
     multicursor_case_sensitive: "Groß-/Kleinschr.",

@@ -19,6 +19,10 @@
  * pulizia selettiva di \u200B e re-highlight differito su CodeManager.
  * FEAT FORMATTAZIONE IN MULTI-CURSORE: Espone getMultiCursorTargets() e _suspendMultiCursorSync e mantiene visibili
  * i comandi B/I/U/S, Maiusc./Minusc., colori e font nella toolbar quando il multi-cursore è fuori da pre.code-content.
+ * FEAT SPOSTAMENTO & ESPANSIONE MULTI-CURSORE: Supporto ad ArrowLeft/ArrowRight (collasso e spostamento sincronizzato
+ * di tutti i cursori), Shift+ArrowLeft/ArrowRight (espansione/riduzione selezione) e Backspace/Delete su cursori
+ * collassati, con blocco sicuro sui confini di tag inline/blocchi/widget, tooltip di avviso e inibizione di nuovi Ctrl+D.
+ * FEAT CARET VISIVO CLONI: Cursore fittizio verticale (--accent-color) tramite ::after su cloni collassati (data-collapsed="true").
  */
 
 Object.assign(Editor, {
@@ -33,7 +37,39 @@ Object.assign(Editor, {
     _multiCursorTotalMatches: 0,
     _toolbarHiddenChildren: null,
     _suspendMultiCursorSync: false,
+    _multiCursorMoved: false,
+    _multiCursorAnchorEdge: 'left',
+    _multiCursorTipTimer: null,
     MAX_MULTI_CURSOR_MATCHES: 200,
+
+    _ensureMultiCursorCaretStyle: () => {
+        if (document.getElementById('adv-multicursor-caret-style')) return;
+        const st = document.createElement('style');
+        st.id = 'adv-multicursor-caret-style';
+        st.textContent = `
+            mark.adv-multi-cursor:not(.master)[data-collapsed="true"] {
+                position: relative;
+                background: transparent !important;
+            }
+            mark.adv-multi-cursor:not(.master)[data-collapsed="true"]::after {
+                content: "";
+                display: inline-block;
+                width: 2px;
+                height: 1.4em;
+                background-color: var(--accent-color);
+                vertical-align: text-bottom;
+                margin-left: -1px;
+                margin-right: -1px;
+                pointer-events: none;
+                animation: adv-mc-caret-blink 1s step-end infinite;
+            }
+            @keyframes adv-mc-caret-blink {
+                0%, 100% { opacity: 1; }
+                50% { opacity: 0; }
+            }
+        `;
+        document.head.appendChild(st);
+    },
 
     getMultiCursorTargets: () => {
         if (!Editor.multiSelectActive || Editor._multiCursorCodePre) return null;
@@ -55,10 +91,16 @@ Object.assign(Editor, {
         const cleanText = raw.replace(/\u200B/g, '');
         const hasNewline = cleanText.includes('\n');
         const htmlVal = hasNewline ? Editor._escapeForClone(cleanText).replace(/\n/g, '<br>') : null;
+        const isCollapsed = cleanText.length === 0 && !hasNewline;
 
         document.querySelectorAll('.adv-multi-cursor:not(.master)').forEach(el => {
+            if (isCollapsed) el.setAttribute('data-collapsed', 'true');
+            else el.removeAttribute('data-collapsed');
+
             if (hasNewline) {
                 if (el.innerHTML !== htmlVal) el.innerHTML = htmlVal;
+            } else if (isCollapsed) {
+                if (el.textContent !== '\u200B') el.textContent = '\u200B';
             } else {
                 if (el.textContent !== cleanText) el.textContent = cleanText;
             }
@@ -142,6 +184,304 @@ Object.assign(Editor, {
         sel.addRange(newRange);
 
         Editor._syncClonesFromMaster(master);
+    },
+
+    _showMultiCursorBoundaryTooltip: (master) => {
+        const msg = I18n.t('editor_alerts.multicursor_boundary_blocked');
+        if (typeof UI !== 'undefined' && typeof UI.showCustomTooltipNow === 'function' && master && document.body.contains(master)) {
+            clearTimeout(Editor._multiCursorTipTimer);
+            UI.showCustomTooltipNow(master, msg);
+            Editor._multiCursorTipTimer = setTimeout(() => {
+                if (typeof UI.hideCustomTooltip === 'function') UI.hideCustomTooltip();
+            }, 2400);
+        } else if (typeof UI !== 'undefined' && typeof UI.showToast === 'function') {
+            UI.showToast(msg, 'info');
+        }
+    },
+
+    _getAdjacentTextChar: (mark, dir) => {
+        if (!mark) return null;
+        const sib = dir === 'right' ? mark.nextSibling : mark.previousSibling;
+        if (!sib || sib.nodeType !== 3 || !sib.nodeValue || sib.nodeValue.length === 0) {
+            return null;
+        }
+        const ch = dir === 'right'
+            ? sib.nodeValue.charAt(0)
+            : sib.nodeValue.charAt(sib.nodeValue.length - 1);
+        if (ch === '\u200B' || ch === '\uFEFF') {
+            return null;
+        }
+        return { node: sib, char: ch };
+    },
+
+    _insertTextOutsideMark: (mark, dir, text) => {
+        if (!mark || !mark.parentNode || !text) return;
+        const sib = dir === 'left' ? mark.previousSibling : mark.nextSibling;
+        if (sib && sib.nodeType === 3) {
+            sib.nodeValue = dir === 'left' ? (sib.nodeValue + text) : (text + sib.nodeValue);
+        } else {
+            const tn = document.createTextNode(text);
+            mark.parentNode.insertBefore(tn, dir === 'left' ? mark : mark.nextSibling);
+        }
+    },
+
+    _collapseAllMarks: (marks, master, edgeDir) => {
+        marks.forEach(m => {
+            const txt = (m.textContent || '').replace(/\u200B/g, '');
+            if (txt.length > 0) {
+                Editor._insertTextOutsideMark(m, edgeDir === 'right' ? 'left' : 'right', txt);
+                m.textContent = '\u200B';
+            } else if (m.textContent !== '\u200B') {
+                m.textContent = '\u200B';
+            }
+            m.setAttribute('data-collapsed', 'true');
+            if (m.parentNode) m.parentNode.normalize();
+        });
+        Editor._placeCaretInMaster(master, true);
+    },
+
+    _selectMasterContents: (master, sel) => {
+        if (!master || !sel) return;
+        const clean = (master.textContent || '').replace(/\u200B/g, '');
+        if (clean === '') {
+            Editor._placeCaretInMaster(master, true);
+            return;
+        }
+        const r = document.createRange();
+        r.selectNodeContents(master);
+        sel.removeAllRanges();
+        sel.addRange(r);
+    },
+
+    handleMultiCursorArrow: (e) => {
+        if (!Editor.multiSelectActive || e.ctrlKey || e.metaKey || e.altKey) return false;
+        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return false;
+
+        Editor._ensureMultiCursorCaretStyle();
+
+        const master = document.querySelector('.adv-multi-cursor.master');
+        const scopeRoot = Editor._multiCursorScope || document.getElementById('noteContent');
+        const sel = window.getSelection();
+        if (!master || !scopeRoot || !sel || !sel.rangeCount) {
+            Editor.clearMultiCursor();
+            return false;
+        }
+
+        const range = Editor._normalizeRangeIntoMaster(master, sel);
+        if (!range) {
+            Editor.clearMultiCursor();
+            return false;
+        }
+
+        const marks = Array.from(scopeRoot.querySelectorAll('.adv-multi-cursor'));
+        if (marks.length === 0) {
+            Editor.clearMultiCursor();
+            return false;
+        }
+
+        // Non interferire con le righe multilinea interne create da Invio
+        if (marks.some(m => m.querySelector('br'))) {
+            return false;
+        }
+
+        const dir = e.key === 'ArrowRight' ? 'right' : 'left';
+        const masterText = (master.textContent || '').replace(/\u200B/g, '');
+        const hasAnyText = marks.some(m => (m.textContent || '').replace(/\u200B/g, '').length > 0);
+
+        e.preventDefault();
+        e.stopPropagation();
+
+        const prevSuspend = Editor._suspendMultiCursorSync;
+        Editor._suspendMultiCursorSync = true;
+        try {
+            if (!e.shiftKey) {
+                // SPOSTAMENTO SENZA SHIFT:
+                // 1. Se la selezione in master non è collassata o contiene testo, collassa tutti i cursori al bordo scelto
+                if (!sel.isCollapsed || masterText.length > 0 || hasAnyText) {
+                    Editor._collapseAllMarks(marks, master, dir);
+                    Editor._multiCursorMoved = true;
+                    Editor._updateMultiCursorBadge(marks.length, marks.length);
+                    return true;
+                }
+
+                // 2. I cursori sono già collassati (\u200B): sposta tutti di 1 carattere se nessun bordo è bloccato
+                const adjList = marks.map(m => Editor._getAdjacentTextChar(m, dir));
+                if (adjList.some(a => !a)) {
+                    Editor._showMultiCursorBoundaryTooltip(master);
+                    return true;
+                }
+
+                marks.forEach((m, idx) => {
+                    const adj = adjList[idx];
+                    if (dir === 'right') {
+                        adj.node.nodeValue = adj.node.nodeValue.slice(1);
+                        if (adj.node.nodeValue === '') adj.node.remove();
+                        Editor._insertTextOutsideMark(m, 'left', adj.char);
+                    } else {
+                        adj.node.nodeValue = adj.node.nodeValue.slice(0, -1);
+                        if (adj.node.nodeValue === '') adj.node.remove();
+                        Editor._insertTextOutsideMark(m, 'right', adj.char);
+                    }
+                    m.setAttribute('data-collapsed', 'true');
+                    if (m.parentNode) m.parentNode.normalize();
+                });
+
+                Editor._placeCaretInMaster(master, true);
+                Editor._multiCursorMoved = true;
+                Editor._updateMultiCursorBadge(marks.length, marks.length);
+                return true;
+            }
+
+            // ESPANSIONE / RIDUZIONE CON SHIFT:
+            if (masterText.length === 0 && !hasAnyText) {
+                Editor._multiCursorAnchorEdge = dir === 'right' ? 'left' : 'right';
+            }
+
+            const isExpanding = (dir === 'right' && Editor._multiCursorAnchorEdge === 'left') ||
+                                (dir === 'left' && Editor._multiCursorAnchorEdge === 'right');
+
+            if (isExpanding) {
+                const adjList = marks.map(m => Editor._getAdjacentTextChar(m, dir));
+                if (adjList.some(a => !a)) {
+                    Editor._showMultiCursorBoundaryTooltip(master);
+                    return true;
+                }
+
+                marks.forEach((m, idx) => {
+                    const adj = adjList[idx];
+                    const cleanM = (m.textContent || '').replace(/\u200B/g, '');
+                    if (dir === 'right') {
+                        adj.node.nodeValue = adj.node.nodeValue.slice(1);
+                        if (adj.node.nodeValue === '') adj.node.remove();
+                        m.textContent = cleanM + adj.char;
+                    } else {
+                        adj.node.nodeValue = adj.node.nodeValue.slice(0, -1);
+                        if (adj.node.nodeValue === '') adj.node.remove();
+                        m.textContent = adj.char + cleanM;
+                    }
+                    m.removeAttribute('data-collapsed');
+                });
+            } else {
+                // Riduzione della selezione verso l'ancora
+                marks.forEach(m => {
+                    const cleanM = (m.textContent || '').replace(/\u200B/g, '');
+                    if (cleanM.length === 0) return;
+                    if (Editor._multiCursorAnchorEdge === 'left') {
+                        const popped = cleanM.charAt(cleanM.length - 1);
+                        const rem = cleanM.slice(0, -1);
+                        Editor._insertTextOutsideMark(m, 'right', popped);
+                        m.textContent = rem.length > 0 ? rem : '\u200B';
+                        if (rem.length === 0) m.setAttribute('data-collapsed', 'true');
+                        else m.removeAttribute('data-collapsed');
+                    } else {
+                        const popped = cleanM.charAt(0);
+                        const rem = cleanM.slice(1);
+                        Editor._insertTextOutsideMark(m, 'left', popped);
+                        m.textContent = rem.length > 0 ? rem : '\u200B';
+                        if (rem.length === 0) m.setAttribute('data-collapsed', 'true');
+                        else m.removeAttribute('data-collapsed');
+                    }
+                    if (m.parentNode) m.parentNode.normalize();
+                });
+            }
+
+            Editor._selectMasterContents(master, sel);
+            Editor._multiCursorMoved = true;
+            Editor._updateMultiCursorBadge(marks.length, marks.length);
+            return true;
+        } finally {
+            Editor._suspendMultiCursorSync = prevSuspend;
+        }
+    },
+
+    handleMultiCursorDelete: (e) => {
+        if (!Editor.multiSelectActive || e.ctrlKey || e.metaKey || e.altKey) return false;
+        if (e.key !== 'Backspace' && e.key !== 'Delete') return false;
+
+        Editor._ensureMultiCursorCaretStyle();
+
+        const master = document.querySelector('.adv-multi-cursor.master');
+        const scopeRoot = Editor._multiCursorScope || document.getElementById('noteContent');
+        const sel = window.getSelection();
+        if (!master || !scopeRoot || !sel || !sel.rangeCount) {
+            Editor.clearMultiCursor();
+            return false;
+        }
+
+        const range = Editor._normalizeRangeIntoMaster(master, sel);
+        if (!range) {
+            Editor.clearMultiCursor();
+            return false;
+        }
+
+        const marks = Array.from(scopeRoot.querySelectorAll('.adv-multi-cursor'));
+        if (marks.length === 0) {
+            Editor.clearMultiCursor();
+            return false;
+        }
+
+        if (marks.some(m => m.querySelector('br'))) {
+            return false;
+        }
+
+        const cleanMaster = (master.textContent || '').replace(/\u200B/g, '');
+        const dir = e.key === 'Backspace' ? 'left' : 'right';
+
+        // Se c'è selezione piena o testo parziale selezionato dentro master, svuota tutti i mark a cursore collassato
+        if (!sel.isCollapsed) {
+            e.preventDefault();
+            e.stopPropagation();
+            const prevSuspend = Editor._suspendMultiCursorSync;
+            Editor._suspendMultiCursorSync = true;
+            try {
+                marks.forEach(m => {
+                    m.textContent = '\u200B';
+                    m.setAttribute('data-collapsed', 'true');
+                });
+                Editor._placeCaretInMaster(master, true);
+                Editor._multiCursorMoved = true;
+                Editor._updateMultiCursorBadge(marks.length, marks.length);
+            } finally {
+                Editor._suspendMultiCursorSync = prevSuspend;
+            }
+            return true;
+        }
+
+        // Se master contiene testo e non è collassato, lascia alla gestione nativa/beforeinput
+        if (cleanMaster.length > 0) {
+            return false;
+        }
+
+        // Master e cloni sono collassati (\u200B): cancella 1 carattere adiacente su tutte le occorrenze
+        e.preventDefault();
+        e.stopPropagation();
+
+        const prevSuspend = Editor._suspendMultiCursorSync;
+        Editor._suspendMultiCursorSync = true;
+        try {
+            const adjList = marks.map(m => Editor._getAdjacentTextChar(m, dir));
+            if (adjList.some(a => !a)) {
+                Editor._showMultiCursorBoundaryTooltip(master);
+                return true;
+            }
+
+            marks.forEach((m, idx) => {
+                const adj = adjList[idx];
+                if (dir === 'left') {
+                    adj.node.nodeValue = adj.node.nodeValue.slice(0, -1);
+                } else {
+                    adj.node.nodeValue = adj.node.nodeValue.slice(1);
+                }
+                if (adj.node.nodeValue === '') adj.node.remove();
+            });
+
+            Editor._placeCaretInMaster(master, true);
+            Editor._multiCursorMoved = true;
+            Editor._updateMultiCursorBadge(marks.length, marks.length);
+            return true;
+        } finally {
+            Editor._suspendMultiCursorSync = prevSuspend;
+        }
     },
 
     _findTermInText: (text, term, fromIndex = 0, wordBoundary = false, caseSensitive = true) => {
@@ -323,6 +663,8 @@ Object.assign(Editor, {
         Editor._multiCursorCodePre = ctx.codePre;
         Editor._multiCursorWordBoundary = useWordBoundary;
         Editor._multiCursorCaseSensitive = true;
+        Editor._multiCursorMoved = false;
+        Editor._multiCursorAnchorEdge = 'left';
 
         if (ctx.isCode && typeof CodeManager !== 'undefined' && CodeManager._typingTimer) {
             clearTimeout(CodeManager._typingTimer);
@@ -414,13 +756,14 @@ Object.assign(Editor, {
             toolbar.appendChild(badge);
         }
 
-        const total = Math.max(selectedCount, totalCount || selectedCount);
+        const isLockedByMove = !!Editor._multiCursorMoved;
+        const total = isLockedByMove ? selectedCount : Math.max(selectedCount, totalCount || selectedCount);
         const master = document.querySelector('.adv-multi-cursor.master');
-        const canToggleWord = !!Editor.multiSelectTerm && Array.from(Editor.multiSelectTerm).every(ch => Editor._isWordChar(ch));
+        const canToggleWord = !isLockedByMove && !!Editor.multiSelectTerm && Array.from(Editor.multiSelectTerm).every(ch => Editor._isWordChar(ch));
         const isWordOn = !!Editor._multiCursorWordBoundary;
         const isCaseOn = !!Editor._multiCursorCaseSensitive;
-        const canSkip = !!(selectedCount < total && Editor._lastAddedMark && master && Editor._lastAddedMark !== master && document.body.contains(Editor._lastAddedMark));
-        const canSelectAll = selectedCount < total && selectedCount < Editor.MAX_MULTI_CURSOR_MATCHES;
+        const canSkip = !isLockedByMove && !!(selectedCount < total && Editor._lastAddedMark && master && Editor._lastAddedMark !== master && document.body.contains(Editor._lastAddedMark));
+        const canSelectAll = !isLockedByMove && selectedCount < total && selectedCount < Editor.MAX_MULTI_CURSOR_MATCHES;
 
         const wordLabel = I18n.t('editor_alerts.multicursor_whole_word');
         const wordTitle = I18n.t('editor_alerts.multicursor_whole_word_title');
@@ -438,9 +781,9 @@ Object.assign(Editor, {
             <div style="display:flex; align-items:center; gap:4px;">
                 ${allowFormatting ? `<div class="separator"></div>` : ''}
                 <span style="${counterStyle}">${selectedCount} / ${total}</span>
-                <div class="separator"></div>
+                ${!isLockedByMove ? `<div class="separator"></div>` : ''}
                 ${canToggleWord ? `<button type="button" class="${isWordOn ? 'active-format' : ''}" aria-pressed="${isWordOn ? 'true' : 'false'}" style="${tbBtnStyle}${isWordOn ? ' font-weight:600;' : ''}" title="${wordTitle}" onclick="Editor.toggleMultiCursorWordBoundary()">${wordLabel}</button>` : ''}
-                <button type="button" class="${isCaseOn ? 'active-format' : ''}" aria-pressed="${isCaseOn ? 'true' : 'false'}" style="${tbBtnStyle}${isCaseOn ? ' font-weight:600;' : ''}" title="${caseTitle}" onclick="Editor.toggleMultiCursorCaseSensitive()"><span style="font-family:serif; font-weight:700; margin-right:4px;">Aa</span>${caseLabel}</button>
+                ${!isLockedByMove ? `<button type="button" class="${isCaseOn ? 'active-format' : ''}" aria-pressed="${isCaseOn ? 'true' : 'false'}" style="${tbBtnStyle}${isCaseOn ? ' font-weight:600;' : ''}" title="${caseTitle}" onclick="Editor.toggleMultiCursorCaseSensitive()"><span style="font-family:serif; font-weight:700; margin-right:4px;">Aa</span>${caseLabel}</button>` : ''}
                 ${(canSkip || canSelectAll) ? `<div class="separator"></div>` : ''}
                 ${canSkip ? `<button type="button" style="${tbBtnStyle}" onclick="Editor.skipCurrentMultiCursor()">${skipLabel}</button>` : ''}
                 ${canSelectAll ? `<button type="button" style="${tbBtnStyle} color:var(--accent-color); font-weight:600;" title="${allTitle}" onclick="Editor.selectAllMultiCursor()">${allLabel}</button>` : ''}
@@ -493,6 +836,8 @@ Object.assign(Editor, {
     },
 
     initMultiCursor: (editorEl) => {
+        Editor._ensureMultiCursorCaretStyle();
+
         Editor._multiCursorObserver = new MutationObserver(() => {
             if (!Editor.multiSelectActive || Editor._suspendMultiCursorSync) return;
 
@@ -512,6 +857,8 @@ Object.assign(Editor, {
                 Editor._multiCursorCodePre = null;
                 Editor._multiCursorWordBoundary = false;
                 Editor._multiCursorCaseSensitive = true;
+                Editor._multiCursorMoved = false;
+                Editor._multiCursorAnchorEdge = 'left';
                 Editor._lastAddedMark = null;
                 Editor._multiCursorTotalMatches = 0;
                 Editor._updateMultiCursorBadge(0, 0);
@@ -574,6 +921,11 @@ Object.assign(Editor, {
 
         if (!Editor.multiSelectActive) {
             if (!Editor._initMasterFromSelection()) return;
+        } else if (Editor._multiCursorMoved) {
+            if (typeof UI !== 'undefined' && UI.showToast) {
+                UI.showToast(I18n.t('editor_alerts.multicursor_moved_locked'), "info");
+            }
+            return;
         }
 
         const term = Editor.multiSelectTerm;
@@ -625,7 +977,7 @@ Object.assign(Editor, {
     },
 
     skipCurrentMultiCursor: () => {
-        if (!Editor.multiSelectActive) return;
+        if (!Editor.multiSelectActive || Editor._multiCursorMoved) return;
         const master = document.querySelector('.adv-multi-cursor.master');
         const markToSkip = Editor._lastAddedMark;
         const scopeRoot = Editor._multiCursorScope || document.getElementById('noteContent');
@@ -675,6 +1027,8 @@ Object.assign(Editor, {
     selectAllMultiCursor: () => {
         if (!Editor.multiSelectActive) {
             if (!Editor._initMasterFromSelection()) return;
+        } else if (Editor._multiCursorMoved) {
+            return;
         }
 
         const scopeRoot = Editor._multiCursorScope || document.getElementById('noteContent');
@@ -746,7 +1100,7 @@ Object.assign(Editor, {
     },
 
     toggleMultiCursorWordBoundary: () => {
-        if (!Editor.multiSelectActive) return;
+        if (!Editor.multiSelectActive || Editor._multiCursorMoved) return;
         if (!Editor.multiSelectTerm || !Array.from(Editor.multiSelectTerm).every(ch => Editor._isWordChar(ch))) return;
 
         const scopeRoot = Editor._multiCursorScope || document.getElementById('noteContent');
@@ -790,7 +1144,7 @@ Object.assign(Editor, {
     },
 
     toggleMultiCursorCaseSensitive: () => {
-        if (!Editor.multiSelectActive) return;
+        if (!Editor.multiSelectActive || Editor._multiCursorMoved) return;
         const scopeRoot = Editor._multiCursorScope || document.getElementById('noteContent');
         if (!scopeRoot || !document.body.contains(scopeRoot)) {
             Editor.clearMultiCursor();
@@ -827,6 +1181,11 @@ Object.assign(Editor, {
     clearMultiCursor: () => {
         if (!Editor.multiSelectActive) return;
 
+        clearTimeout(Editor._multiCursorTipTimer);
+        if (typeof UI !== 'undefined' && typeof UI.hideCustomTooltip === 'function') {
+            UI.hideCustomTooltip();
+        }
+
         Editor.multiSelectActive = false;
         Editor._suspendMultiCursorSync = false;
         Editor.multiSelectTerm = '';
@@ -835,6 +1194,8 @@ Object.assign(Editor, {
         Editor._multiCursorCodePre = null;
         Editor._multiCursorWordBoundary = false;
         Editor._multiCursorCaseSensitive = true;
+        Editor._multiCursorMoved = false;
+        Editor._multiCursorAnchorEdge = 'left';
         Editor._lastAddedMark = null;
         Editor._multiCursorTotalMatches = 0;
         Editor._updateMultiCursorBadge(0, 0);
@@ -890,6 +1251,15 @@ Object.assign(Editor, {
 
         if (cursors.length > 0) {
             cursors.forEach(c => {
+                if (c !== master) {
+                    const cTw = document.createTreeWalker(c, NodeFilter.SHOW_TEXT, null, false);
+                    let cTn;
+                    while ((cTn = cTw.nextNode())) {
+                        if (cTn.nodeValue && cTn.nodeValue.includes('\u200B')) {
+                            cTn.nodeValue = cTn.nodeValue.replace(/\u200B/g, '');
+                        }
+                    }
+                }
                 const parent = c.parentNode;
                 if (!parent) return;
                 while (c.firstChild) parent.insertBefore(c.firstChild, c);

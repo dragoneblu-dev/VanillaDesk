@@ -13,6 +13,7 @@
  * per prevenire il blocco del DOM su raggruppamenti ad alta cardinalità, lasciando intatti Grafici e CSV.
  * FIX PIVOT TOOLBAR BUTTON: Mostrato il pulsante dedicato "Pivot" (che apre la configurazione vista analitica) quando hasChart è false, riservando il pulsante "Grafico" alla sola vista grafico.
  * FIX PARSING NUMERICO & ESPLOSIONE TAG/RELAZIONI: Helper _parsePivotNumber condiviso tra tabella e grafico; buildPivotData e buildTimeSeriesChartData esplodono multi-select e relazioni in gruppi/serie singoli deduplicati.
+ * FIX SELEZIONE POST-INSERIMENTO: createOrUpdate collassa la selezione sul paragrafo successivo dopo insertNode per evitare che l'intera Pivot/Grafico appaia evidenziata.
  */
 
 const AdvancedPivot = {
@@ -252,9 +253,19 @@ const AdvancedPivot = {
             const sel = window.getSelection();
             if (sel.rangeCount) {
                 let range = sel.getRangeAt(0);
+                range.deleteContents();
                 range.insertNode(wrapper);
                 const p = document.createElement('p'); p.innerHTML = '<br>';
                 wrapper.parentNode.insertBefore(p, wrapper.nextSibling);
+
+                const newRange = document.createRange();
+                newRange.setStart(p, 0);
+                newRange.collapse(true);
+                sel.removeAllRanges();
+                sel.addRange(newRange);
+                if (typeof Editor !== 'undefined') {
+                    Editor.savedRange = newRange.cloneRange();
+                }
             }
         }
 
