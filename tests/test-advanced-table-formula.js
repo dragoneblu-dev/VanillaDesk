@@ -2,8 +2,6 @@
  * tests/test-advanced-table-formula.js
  * Suite Modulare di Collaudo Unitario e di Integrazione.
  * Modulo testato: advanced-table-formula
- * Conteggio test case: 103
- * Generato automaticamente il: 2026-09-25 11:19:11
  */
 
 describe("AdvancedTable Formula: Motore Sandbox, IIFE & Wrapper Aritmetici (103 Test)", () => {
@@ -371,8 +369,8 @@ describe("AdvancedTable Formula: Motore Sandbox, IIFE & Wrapper Aritmetici (103 
             Assert.strictEqual(AdvancedTable.evaluateFormula(null, row, cols, 'tbl', 'Ordini', row.cells), '');
         });
 
-    test("Sandbox: NaN viene intercettato e convertito in 'NaN' testuale senza crash", () => {
-            Assert.strictEqual(AdvancedTable.evaluateFormula('0 / 0', row, cols, 'tbl', 'Ordini', row.cells), 'NaN');
+    test("Sandbox: NaN viene intercettato e convertito in 'ERROR: NaN' senza crash", () => {
+            Assert.strictEqual(AdvancedTable.evaluateFormula('0 / 0', row, cols, 'tbl', 'Ordini', row.cells), 'ERROR: NaN');
         });
 
     test("Sandbox: errore di sintassi produce badge HTML di errore", () => {
@@ -426,9 +424,9 @@ describe("AdvancedTable Formula: Motore Sandbox, IIFE & Wrapper Aritmetici (103 
             Assert.isTrue(addedLeap.startsWith("2024-03-01"));
         });
 
-    test("Sandbox Formula: divisione per zero restituisce 'Infinity' senza eccezioni non gestite", () => {
+    test("Sandbox Formula: divisione per zero restituisce 'ERROR: Infinity' senza eccezioni non gestite", () => {
             const res = AdvancedTable.evaluateFormula('10 / 0', {}, [], 't', 'T', {});
-            Assert.strictEqual(Number(res), Infinity);
+            Assert.strictEqual(res, 'ERROR: Infinity');
         });
 
     test("Sandbox Formula: arrotondamento floating-point tipico (0.1 + 0.2)", () => {

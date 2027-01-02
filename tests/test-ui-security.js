@@ -92,42 +92,64 @@ describe("UI Security: Password Manager, Modali Sblocco & Allarmi (test-ui-secur
         }
     });
 
-    test("UI.PasswordManager: saveNewPassword con password valida cifra il Workspace e invalida gli hash", () => {
+    test("UI.PasswordManager: saveNewPassword con password valida cifra il Workspace e invalida gli hash", async () => {
         UI.PasswordManager.openSettings();
 
-        document.getElementById('newDocPassword').value = 'PassConfermata123';
-        document.getElementById('newDocPasswordConfirm').value = 'PassConfermata123';
+        const p1El = document.getElementById('newDocPassword');
+        const p2El = document.getElementById('newDocPasswordConfirm');
+        p1El.value = 'PassConfermata123!';
+        p2El.value = 'PassConfermata123!';
 
-        let autoSaved = false;
-        const origSave = Store.triggerAutoSave;
-        Store.triggerAutoSave = () => { autoSaved = true; };
+        let persisted = false;
+        const origStorageMode = AppState.storageMode;
+        const origHandle = AppState.workspaceHandle;
+        const origSaveLocalBackup = Store.saveLocalBackup;
+        AppState.storageMode = 'ram';
+        AppState.workspaceHandle = null;
+        Store.saveLocalBackup = async () => {
+            persisted = true;
+            return true;
+        };
 
         try {
-            UI.PasswordManager.saveNewPassword();
-            Assert.strictEqual(AppState.documentPassword, 'PassConfermata123');
-            Assert.isTrue(autoSaved);
+            await UI.PasswordManager.saveNewPassword();
+            Assert.strictEqual(AppState.documentPassword, 'PassConfermata123!');
+            Assert.strictEqual(p1El.value, '');
+            Assert.strictEqual(p2El.value, '');
+            Assert.isTrue(persisted);
         } finally {
-            Store.triggerAutoSave = origSave;
+            AppState.storageMode = origStorageMode;
+            AppState.workspaceHandle = origHandle;
+            Store.saveLocalBackup = origSaveLocalBackup;
         }
     });
 
-    test("UI.PasswordManager: removePassword chiede conferma e azzera la protezione", () => {
-        AppState.documentPassword = 'VecchiaPassword';
+    test("UI.PasswordManager: removePassword chiede conferma e azzera la protezione", async () => {
+        AppState.documentPassword = 'VecchiaPassword1!';
 
         const origConfirm = window.confirm;
+        const origStorageMode = AppState.storageMode;
+        const origHandle = AppState.workspaceHandle;
+        const origSaveLocalBackup = Store.saveLocalBackup;
         window.confirm = () => true;
+        AppState.storageMode = 'ram';
+        AppState.workspaceHandle = null;
 
-        let autoSaved = false;
-        const origSave = Store.triggerAutoSave;
-        Store.triggerAutoSave = () => { autoSaved = true; };
+        let persisted = false;
+        Store.saveLocalBackup = async () => {
+            persisted = true;
+            return true;
+        };
 
         try {
-            UI.PasswordManager.removePassword();
+            await UI.PasswordManager.removePassword();
             Assert.isNull(AppState.documentPassword);
-            Assert.isTrue(autoSaved);
+            Assert.isTrue(persisted);
         } finally {
             window.confirm = origConfirm;
-            Store.triggerAutoSave = origSave;
+            AppState.storageMode = origStorageMode;
+            AppState.workspaceHandle = origHandle;
+            Store.saveLocalBackup = origSaveLocalBackup;
         }
     });
 

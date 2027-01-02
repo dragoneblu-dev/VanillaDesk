@@ -321,12 +321,14 @@ describe("Store: Core Storage Engine, Hashing, Live Change Detection & Scanner R
         }
     });
 
-    test("Store: downloadSnapshot genera un elemento anchor con download e timestamp corretto", () => {
+    test("Store: downloadSnapshot genera un elemento anchor con download e timestamp corretto", async () => {
         AppState.fileName = "MioWorkspace";
         let clicked = false;
         let downloadedFilename = "";
 
+        const origPicker = window.showSaveFilePicker;
         const origCreate = document.createElement;
+        window.showSaveFilePicker = undefined;
         document.createElement = function(tag) {
             const el = origCreate.call(document, tag);
             if (tag === 'a') {
@@ -341,11 +343,12 @@ describe("Store: Core Storage Engine, Hashing, Live Change Detection & Scanner R
         };
 
         try {
-            Store.downloadSnapshot();
+            await Store.downloadSnapshot();
             Assert.isTrue(clicked, "Deve simulare il click sul tag <a> per avviare il download");
             Assert.isTrue(downloadedFilename.startsWith("MioWorkspace_Backup_"));
             Assert.isTrue(downloadedFilename.endsWith(".json"));
         } finally {
+            window.showSaveFilePicker = origPicker;
             document.createElement = origCreate;
         }
     });

@@ -241,7 +241,7 @@ describe("ExportMarkdown: Frontmatter YAML, MD Translation & Obsidian Vault (tes
             AppState.databases = {};
             AppState.notes = [
                 { id: 'n_folder_empty', parentId: null, title: 'CartellaVuota', content: '<p><br></p>' },
-                { id: 'n_child', parentId: 'n_folder_empty', title: 'NotaInterna', content: '<p>Contenuto figlio</p>' },
+                { id: 'n_child', parentId: 'n_folder_empty', title: 'NotaInterna', content: '<p>Contenuto figlio <img data-image-ref="img_test.webp"></p>' },
                 { id: 'n_folder_full', parentId: null, title: 'CartellaConTesto', content: '<p>Intro cartella</p>' },
                 { id: 'n_child_2', parentId: 'n_folder_full', title: 'Figlio2', content: '<p>Due</p>' }
             ];

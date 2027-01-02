@@ -2,10 +2,9 @@
  * tests/test-crypto-utils.js
  * Suite Modulare di Collaudo Unitario e di Integrazione Completa per lo Storage di VanillaDesk.
  * Modulo testato: CryptoUtils
- * Conteggio test case: 10
  */
 
-describe("Store: Crypto (10 Test)", () => {
+describe("Store: Crypto (test-crypto-utils.js)", () => {
 
     // =========================================================================
     // 1. CRITTOGRAFIA DI BASE (AES-GCM & PBKDF2)
@@ -33,7 +32,7 @@ describe("Store: Crypto (10 Test)", () => {
         const pwd = "MasterPasswordForte#2026";
 
         const cipherText = await CryptoUtils.encrypt(plainText, pwd);
-        Assert.isTrue(cipherText.startsWith("PRONOTES_ENC_V1|"), "L'intestazione deve rispettare il protocollo PRONOTES_ENC_V1");
+        Assert.isTrue(cipherText.startsWith("PRONOTES_ENC_V2|"), "L'intestazione deve rispettare il protocollo PRONOTES_ENC_V2");
 
         const decrypted = await CryptoUtils.decrypt(cipherText, pwd);
         Assert.strictEqual(decrypted, plainText);
@@ -122,9 +121,9 @@ describe("Store: Crypto (10 Test)", () => {
         const firstDuration = t1 - t0;
         const subsequentDuration = (tEnd - t1) / 2;
 
-        Assert.isTrue(enc1.startsWith("PRONOTES_ENC_V1|"));
-        Assert.isTrue(enc2.startsWith("PRONOTES_ENC_V1|"));
-        Assert.isTrue(enc3.startsWith("PRONOTES_ENC_V1|"));
+        Assert.isTrue(enc1.startsWith("PRONOTES_ENC_V2|"));
+        Assert.isTrue(enc2.startsWith("PRONOTES_ENC_V2|"));
+        Assert.isTrue(enc3.startsWith("PRONOTES_ENC_V2|"));
         Assert.isTrue(subsequentDuration < firstDuration, "I salvataggi successivi con chiave cached devono essere drasticamente più veloci");
     });
 

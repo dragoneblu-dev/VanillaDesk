@@ -5,7 +5,7 @@
  * Conteggio test case: 57
  */
 
-describe("AdvancedTable Context: Virtual Rows, Rollup, Sandbox Helpers & Cross-DB Resolution (57 Test)", () => {
+describe("AdvancedTable Context: Virtual Rows, Rollup, Sandbox Helpers & Cross-DB Resolution (test-advanced-table-context.js)", () => {
 
     test("Virtual Row: estrazione automatica timestamp di sistema", () => {
         const state = {
@@ -822,7 +822,8 @@ describe("AdvancedTable Context: Virtual Rows, Rollup, Sandbox Helpers & Cross-D
 
     test("Proxy tabella: accesso a database o colonne inesistenti restituisce array vuoto o undefined senza eccezioni", () => {
         const formulaNonExistentDb = 'tabella["DatabaseFantasma"].length';
-        Assert.strictEqual(Number(AdvancedTable.evaluateFormula(formulaNonExistentDb, { cells: {} }, [], 'tbl', 'T')), 0);
+        const resMissingDb = AdvancedTable.evaluateFormula(formulaNonExistentDb, { cells: {} }, [], 'tbl', 'T');
+        Assert.isTrue(typeof resMissingDb === 'string' && resMissingDb.startsWith('ERROR:') && resMissingDb.includes('DatabaseFantasma'));
 
         AppState.databases['db_empty_probe'] = { title: 'Probe', columns: [], rows: [{ cells: {} }] };
         const formulaNonExistentCol = 'tabella["Probe"][0]["ColonnaFantasma"]';

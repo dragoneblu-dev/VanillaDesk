@@ -5,11 +5,9 @@
  * Copertura completa: allineamento, overlay di ridimensionamento e drag, eliminazione sicura,
  * descrizione (data-tooltip) e drawer, menu contestuale, link padre, download/copia, Lightbox (zoom/caption),
  * Editor Canvas (preferenze, crop, annotazioni, undo, salvataggio) e compressione WebP.
- * FIX TEST COMPRESSIMAGE: Generato un vero Blob URL (URL.createObjectURL) per img.src/Editor.imageCache con timeout di sicurezza anti-deadlock.
- * FIX CLEANUP DRAG: Aggiunto handleDragEnd() nel blocco finally del test di drag per evitare che userSelect='none' resti attivo su body in caso di errore.
  */
 
-describe("ImageManager: Resizing, Allineamento, Lightbox, Editor Canvas & Compressione", () => {
+describe("ImageManager: Resizing, Allineamento, Lightbox, Editor Canvas & Compressione (test-image-manager.js)", () => {
 
     const SAMPLE_PNG_DATA_URL = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 
@@ -162,7 +160,10 @@ describe("ImageManager: Resizing, Allineamento, Lightbox, Editor Canvas & Compre
             Assert.isTrue(callbackInvoked);
             Assert.isNotNull(savedCall);
             Assert.strictEqual(savedCall.wsId, 'ws_compress');
-            Assert.strictEqual(savedCall.assetName, ref);
+            Assert.isTrue(savedCall.assetName.startsWith('img_') && savedCall.assetName.endsWith('.webp'));
+            Assert.isFalse(savedCall.assetName === ref);
+            Assert.strictEqual(img.getAttribute('data-image-ref'), savedCall.assetName);
+            Assert.strictEqual(Editor.imageCache[savedCall.assetName], img.src);
             Assert.strictEqual(savedCall.mime, 'image/webp');
             Assert.isTrue(img.src.startsWith('blob:'));
         } finally {
@@ -172,6 +173,10 @@ describe("ImageManager: Resizing, Allineamento, Lightbox, Editor Canvas & Compre
             AppState.storageMode = origMode;
             AppState.workspaceId = origWsId;
             URL.revokeObjectURL(initialBlobUrl);
+            if (savedCall && savedCall.assetName !== ref && Editor.imageCache[savedCall.assetName]) {
+                URL.revokeObjectURL(Editor.imageCache[savedCall.assetName]);
+                delete Editor.imageCache[savedCall.assetName];
+            }
             if (Editor.imageCache[ref]) {
                 URL.revokeObjectURL(Editor.imageCache[ref]);
                 delete Editor.imageCache[ref];

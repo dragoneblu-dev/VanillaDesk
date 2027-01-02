@@ -17,7 +17,7 @@ describe("Store & Trash Data Safety (Fix #1, #2, #3, #4, #5, #6, #8, #9)", () =>
             getFileHandle: async (name) => {
                 if (!(name in filesMap)) {
                     const err = new Error('NotFoundError');
-                    err.name = 'NotFoundError';
+                    err.name = 'NotFoundError'; 
                     throw err;
                 }
                 return makeFileHandle(name, filesMap[name]);
@@ -306,10 +306,21 @@ describe("Store & Trash Data Safety (Fix #1, #2, #3, #4, #5, #6, #8, #9)", () =>
         });
 
         let capturedHref = '';
+        let capturedBlob = null;
+        const origSavePicker = window.showSaveFilePicker;
+        const origCreateObjUrl = URL.createObjectURL;
+        const origRevokeObjUrl = URL.revokeObjectURL;
         const origCreateEl = document.createElement.bind(document);
+        window.showSaveFilePicker = undefined;
+        URL.createObjectURL = (blob) => {
+            capturedBlob = blob;
+            return 'blob:mock-snapshot';
+        };
+        URL.revokeObjectURL = () => {};
         document.createElement = (tag) => {
             if (tag === 'a') {
                 return {
+                    style: {},
                     setAttribute: (k, v) => { if (k === 'href') capturedHref = v; },
                     click: () => {},
                     remove: () => {}
@@ -322,14 +333,17 @@ describe("Store & Trash Data Safety (Fix #1, #2, #3, #4, #5, #6, #8, #9)", () =>
 
         try {
             await Store.downloadSnapshot();
-            const prefix = 'data:text/plain;charset=utf-8,';
-            Assert.isTrue(capturedHref.startsWith(prefix));
-            const parsed = JSON.parse(decodeURIComponent(capturedHref.slice(prefix.length)));
+            Assert.isTrue(capturedHref.startsWith('blob:'));
+            Assert.isNotNull(capturedBlob);
+            const parsed = JSON.parse(await capturedBlob.text());
             Assert.isNotNull(parsed.assets);
             Assert.isTrue(String(parsed.assets['img_t1.png']).startsWith('data:image/png'));
             Assert.isTrue(String(parsed.assets['aud_t1.mp3']).startsWith('data:audio/mp3'));
             Assert.isFalse('other.txt' in parsed.assets);
         } finally {
+            window.showSaveFilePicker = origSavePicker;
+            URL.createObjectURL = origCreateObjUrl;
+            URL.revokeObjectURL = origRevokeObjUrl;
             document.createElement = origCreateEl;
             document.body.appendChild = origAppend;
             restoreGlobals(snap);

@@ -36,7 +36,7 @@ describe("ExportHTML: Generazione Documento HTML & Idratazione Citazioni (test-e
         }
     });
 
-    test("generateHTMLDocument: genera TOC, media assets, snippet, note inline, checkbox e rimuove elementi UI", () => {
+    test("generateHTMLDocument: genera TOC, media assets, snippet, note inline, checkbox e rimuove elementi UI", async () => {
         const prevOpen = window.open;
         let writtenHtml = '';
         let closed = false;
@@ -45,6 +45,7 @@ describe("ExportHTML: Generazione Documento HTML & Idratazione Citazioni (test-e
         try {
             window.open = () => ({
                 document: {
+                    open: () => {},
                     write: (h) => { writtenHtml += h; },
                     close: () => { closed = true; }
                 },
@@ -79,7 +80,7 @@ describe("ExportHTML: Generazione Documento HTML & Idratazione Citazioni (test-e
                 }
             ];
 
-            ExportManager.generateHTMLDocument('Titolo Export', flatList);
+            await ExportManager.generateHTMLDocument('Titolo Export', flatList);
 
             Assert.isTrue(closed);
             Assert.isTrue(focused);
@@ -103,7 +104,7 @@ describe("ExportHTML: Generazione Documento HTML & Idratazione Citazioni (test-e
         }
     });
 
-    test("generateHTMLDocument: converte widget database, pivot con grafico, diario, codice, barra pulsanti e citazione", () => {
+    test("generateHTMLDocument: converte widget database, pivot con grafico, diario, codice, barra pulsanti e citazione", async () => {
         const prevOpen = window.open;
         const prevDbs = AppState.databases;
         const prevNotes = [...AppState.notes];
@@ -111,7 +112,7 @@ describe("ExportHTML: Generazione Documento HTML & Idratazione Citazioni (test-e
 
         try {
             window.open = () => ({
-                document: { write: (h) => { writtenHtml += h; }, close: () => {} },
+                document: { open: () => {}, write: (h) => { writtenHtml += h; }, close: () => {} },
                 focus: () => {}
             });
 
@@ -185,7 +186,7 @@ describe("ExportHTML: Generazione Documento HTML & Idratazione Citazioni (test-e
                 }
             ];
 
-            ExportManager.generateHTMLDocument('Test Widget HTML', flatList);
+            await ExportManager.generateHTMLDocument('Test Widget HTML', flatList);
 
             Assert.isTrue(writtenHtml.includes('DB Esportato'));
             Assert.isTrue(writtenHtml.includes('Voce 1'));

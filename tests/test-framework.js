@@ -6,10 +6,23 @@
  * Supporta nativamente beforeEach, afterEach, resetAppState e test asincroni (async/await).
  */
 
+const _formatAssertVal = (val) => {
+    if (typeof val === 'number' && !Number.isFinite(val)) return String(val);
+    if (val === undefined) return 'undefined';
+    return JSON.stringify(val);
+};
+
+const _escapeReportHtml = (str) => String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+
 const Assert = {
     strictEqual: (actual, expected, msg) => {
         if (actual !== expected) {
-            throw new Error(`${msg || 'Fallita asserzione strictEqual'}\nAtteso: ${JSON.stringify(expected)}\nRicevuto: ${JSON.stringify(actual)}`);
+            throw new Error(`${msg || 'Fallita asserzione strictEqual'}\nAtteso: ${_formatAssertVal(expected)}\nRicevuto: ${_formatAssertVal(actual)}`);
         }
     },
     deepEqual: (actual, expected, msg) => {
@@ -31,7 +44,7 @@ const Assert = {
     },
     isNull: (value, msg) => {
         if (value !== null) {
-            throw new Error(`${msg || 'Valore atteso null'}: Ricevuto ${JSON.stringify(value)}`);
+            throw new Error(`${msg || 'Valore atteso null'}: Ricevuto ${_formatAssertVal(value)}`);
         }
     },
     isNotNull: (value, msg) => {
@@ -191,7 +204,7 @@ const TestFramework = {
 
             const header = document.createElement('div');
             header.className = 'suite-header';
-            header.innerHTML = `<span>${suite.title}</span><span style="font-size:0.75rem; opacity:0.8;">Esecuzione...</span>`;
+            header.innerHTML = `<span>${_escapeReportHtml(suite.title)}</span><span style="font-size:0.75rem; opacity:0.8;">Esecuzione...</span>`;
 
             const testList = document.createElement('ul');
             testList.className = 'test-list';
@@ -237,12 +250,12 @@ const TestFramework = {
                 const li = document.createElement('li');
                 li.className = `test-item ${err ? 'fail-row' : ''}`;
 
-                const trace = err ? `<div class="error-trace">${err.message}</div>` : '';
+                const trace = err ? `<div class="error-trace">${_escapeReportHtml(err.message)}</div>` : '';
                 li.innerHTML = `
                     <div style="flex:1;">
                         <div class="test-info">
                             <span class="badge ${err ? 'fail' : 'pass'}">${err ? 'FAIL' : 'PASS'}</span>
-                            <span>${t.title}</span>
+                            <span>${_escapeReportHtml(t.title)}</span>
                         </div>
                         ${trace}
                     </div>

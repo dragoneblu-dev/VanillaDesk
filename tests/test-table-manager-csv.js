@@ -2,11 +2,9 @@
  * tests/test-table-manager-csv.js
  * Suite Modulare di Collaudo Unitario e di Integrazione.
  * Modulo testato: table-manager-csv
- * Conteggio test case: 19
- * Generato automaticamente il: 2026-09-25 11:19:11
  */
 
-describe("TableManager CSV: Import/Export, RFC 4180 & Conversione DB (19 Test)", () => {
+describe("TableManager CSV: Import/Export, RFC 4180 & Conversione DB (test-table-manager-csv.js)", () => {
 
     test("TableManager: _updateTablePreservingFormatting preserva colori (hl-c*), allineamenti e tag TH", () => {
             const container = document.createElement('div');
@@ -168,7 +166,7 @@ describe("TableManager CSV: Import/Export, RFC 4180 & Conversione DB (19 Test)",
         });
 
     test("CSV Escape: testo HTML viene purificato dai tag prima dell'escape", () => {
-            Assert.strictEqual(TableManager.CSV.escapeCSV("<b>Grassetto</b>", ";"), "Grassetto");
+            Assert.strictEqual(TableManager.CSV.escapeCSV("<b>Grassetto</b>", ";", true), "Grassetto");
         });
 
     test("SimpleTable: convertToDatabase blocca la conversione se la tabella contiene immagini o audio", () => {
